@@ -6,6 +6,7 @@ import { useBlocker } from "react-router";
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
 import { AdminStatusBadge, SettingsSectionCard } from "@/pages/admin/components/admin-ui";
 import { cn } from "@/lib/utils";
+import { policeFilingQueryURL } from "@/lib/police-filing";
 import { CanvasAppearanceEditor } from "./components/canvas-appearance-editor";
 import { DEFAULT_CANVAS_APPEARANCE, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
 import { deleteAdminResources } from "@/services/api/admin-storage";
@@ -45,6 +46,8 @@ export default function AppearanceSettingsPage() {
     const [footerCopyright, setFooterCopyright] = useState("");
     const [icpFilingEnabled, setIcpFilingEnabled] = useState(false);
     const [icpFilingNumber, setIcpFilingNumber] = useState("");
+    const [policeFilingEnabled, setPoliceFilingEnabled] = useState(false);
+    const [policeFilingNumber, setPoliceFilingNumber] = useState("");
     const [files, setFiles] = useState<DraftFiles>(EMPTY_FILES);
     const [resets, setResets] = useState<ResetState>(EMPTY_RESETS);
     const [loading, setLoading] = useState(true);
@@ -83,6 +86,8 @@ export default function AppearanceSettingsPage() {
             normalizeSingleLine(footerCopyright) !== setting?.footerCopyright ||
             icpFilingEnabled !== setting?.icpFilingEnabled ||
             normalizeSingleLine(icpFilingNumber) !== setting?.icpFilingNumber ||
+            policeFilingEnabled !== setting?.policeFilingEnabled ||
+            normalizeSingleLine(policeFilingNumber) !== setting?.policeFilingNumber ||
             Object.values(files).some(Boolean) ||
             Object.values(resets).some(Boolean));
     const blocker = useBlocker(dirty && !saving && !restoring);
@@ -109,6 +114,8 @@ export default function AppearanceSettingsPage() {
         setFooterCopyright(value.footerCopyright);
         setIcpFilingEnabled(value.icpFilingEnabled);
         setIcpFilingNumber(value.icpFilingNumber);
+        setPoliceFilingEnabled(value.policeFilingEnabled);
+        setPoliceFilingNumber(value.policeFilingNumber);
         setFiles(EMPTY_FILES);
         setResets(EMPTY_RESETS);
         setLoadError("");
@@ -224,6 +231,8 @@ export default function AppearanceSettingsPage() {
         setFooterCopyright(setting.footerCopyright);
         setIcpFilingEnabled(setting.icpFilingEnabled);
         setIcpFilingNumber(setting.icpFilingNumber);
+        setPoliceFilingEnabled(setting.policeFilingEnabled);
+        setPoliceFilingNumber(setting.policeFilingNumber);
         setFiles(EMPTY_FILES);
         setResets(EMPTY_RESETS);
         Object.values(inputRefs).forEach((ref) => {
@@ -299,6 +308,7 @@ export default function AppearanceSettingsPage() {
         const nextSeoKeywords = normalizeSingleLine(seoKeywords);
         const nextFooterCopyright = normalizeSingleLine(footerCopyright);
         const nextIcpFilingNumber = normalizeSingleLine(icpFilingNumber);
+        const nextPoliceFilingNumber = normalizeSingleLine(policeFilingNumber);
         if (!nextBrandName || Array.from(nextBrandName).length > 40) {
             setActiveTab("brand");
             message.error("品牌名称必须为 1 到 40 个字符");
@@ -324,7 +334,8 @@ export default function AppearanceSettingsPage() {
             [nextSeoDescription, "SEO 描述", 200, "seo"],
             [nextSeoKeywords, "SEO 关键词", 300, "seo"],
             [nextFooterCopyright, "版权信息", 160, "footer"],
-            [nextIcpFilingNumber, "备案号", 64, "footer"],
+            [nextIcpFilingNumber, "ICP备案号", 64, "footer"],
+            [nextPoliceFilingNumber, "公安联网备案号", 64, "footer"],
         ] as const) {
             if (Array.from(value).length > max || hasUnsupportedControlCharacter(value)) {
                 setActiveTab(tab);
@@ -334,7 +345,17 @@ export default function AppearanceSettingsPage() {
         }
         if (icpFilingEnabled && !nextIcpFilingNumber) {
             setActiveTab("footer");
-            message.error("显示备案号前请先填写备案号");
+            message.error("显示 ICP 备案号前请先填写 ICP 备案号");
+            return;
+        }
+        if (policeFilingEnabled && !nextPoliceFilingNumber) {
+            setActiveTab("footer");
+            message.error("显示公安联网备案号前请先填写公安联网备案号");
+            return;
+        }
+        if (nextPoliceFilingNumber && !policeFilingQueryURL(nextPoliceFilingNumber)) {
+            setActiveTab("footer");
+            message.error("公安联网备案号须包含地区简称、公网安备、14 位数字和号，请填写公安机关核发的完整号码");
             return;
         }
         setSaving(true);
@@ -378,6 +399,8 @@ export default function AppearanceSettingsPage() {
                 footerCopyright: nextFooterCopyright,
                 icpFilingEnabled,
                 icpFilingNumber: nextIcpFilingNumber,
+                policeFilingEnabled,
+                policeFilingNumber: nextPoliceFilingNumber,
             });
             applySetting(updated);
             commitPublicAppearance(updated.public);
@@ -790,8 +813,8 @@ export default function AppearanceSettingsPage() {
                                         className="admin-appearance-section"
                                         icon={<Globe2 className="size-4" aria-hidden="true" />}
                                         title="首页页尾与备案"
-                                        description="配置网站首页页尾及独立登录、注册、找回密码页面底部的版权和备案信息；首页滚动至页尾即可查看，备案号启用后固定链接工信部备案管理系统。"
-                                        status={<AdminStatusBadge label={icpFilingEnabled ? "展示备案号" : "未展示备案号"} tone={icpFilingEnabled ? "success" : "neutral"} />}
+                                        description="配置首页及独立登录、注册、找回密码页的版权、ICP备案和公安联网备案信息；两类备案独立控制，分别链接工信部和全国公安备案查询平台。"
+                                        status={<AdminStatusBadge label={icpFilingEnabled || policeFilingEnabled ? "展示备案信息" : "未展示备案信息"} tone={icpFilingEnabled || policeFilingEnabled ? "success" : "neutral"} />}
                                     >
                                         <div className="admin-appearance-section-form admin-appearance-footer-settings">
                                             <Form className="admin-appearance-form" layout="vertical" requiredMark={false} disabled={saving || refreshing || restoring}>
@@ -805,13 +828,16 @@ export default function AppearanceSettingsPage() {
                                                         onChange={(event) => setFooterCopyright(event.target.value)}
                                                     />
                                                 </Form.Item>
-                                                <Form.Item label="备案号" extra="请填写真实备案号，例如“蜀ICP备XXXXXXXX号”；系统不会替你申请或核验备案。">
-                                                    <Input value={icpFilingNumber} maxLength={64} showCount placeholder="例如：蜀ICP备XXXXXXXX号" onChange={(event) => setIcpFilingNumber(event.target.value)} />
+                                                <Form.Item label="ICP备案号" extra="请填写工信部核发的真实完整备案号；系统不会替你申请或核验备案。">
+                                                    <Input value={icpFilingNumber} maxLength={64} showCount placeholder="例如：豫ICP备XXXXXXXX号" onChange={(event) => setIcpFilingNumber(event.target.value)} />
+                                                </Form.Item>
+                                                <Form.Item label="公安联网备案号" extra="请填写公安机关核发的完整号码，包含地区简称、“公网安备”、14 位数字和“号”。系统自动配备案图标及查询链接，不代办或核验备案。">
+                                                    <Input value={policeFilingNumber} maxLength={64} showCount placeholder="豫公网安备 + 14 位备案数字 + 号" onChange={(event) => setPoliceFilingNumber(event.target.value)} />
                                                 </Form.Item>
                                             </Form>
                                             <div className="admin-appearance-logo-frame-option">
                                                 <div className="admin-appearance-logo-frame-copy">
-                                                    <strong>在首页底部显示备案号</strong>
+                                                    <strong>在首页底部显示 ICP 备案号</strong>
                                                     <p id="appearance-icp-help">
                                                         启用后，备案号会显示在网站首页灵感大厅之后，滚动至页尾即可查看，对话工作区不显示；独立登录、注册、找回密码页仍在底部展示，登录弹窗模式下可在首页页尾查看，并链接至 https://beian.miit.gov.cn/
                                                         供公众查询。已备案并公开运行的网站应保持开启，填写对应网站的真实完整备案号。
@@ -819,7 +845,19 @@ export default function AppearanceSettingsPage() {
                                                 </div>
                                                 <div className="admin-appearance-logo-frame-control">
                                                     <span>{icpFilingEnabled ? "已显示" : "未显示"}</span>
-                                                    <Switch checked={icpFilingEnabled} disabled={saving || refreshing || restoring} aria-label="在首页底部显示备案号" aria-describedby="appearance-icp-help" onChange={setIcpFilingEnabled} />
+                                                    <Switch checked={icpFilingEnabled} disabled={saving || refreshing || restoring} aria-label="在首页底部显示 ICP 备案号" aria-describedby="appearance-icp-help" onChange={setIcpFilingEnabled} />
+                                                </div>
+                                            </div>
+                                            <div className="admin-appearance-logo-frame-option">
+                                                <div className="admin-appearance-logo-frame-copy">
+                                                    <strong>在首页底部显示公安联网备案号</strong>
+                                                    <p id="appearance-police-help">
+                                                        启用后，首页及独立登录、注册、找回密码页的页尾会展示官方备案图标和完整公安联网备案号，点击可前往全国互联网安全管理服务平台查询。关闭展示会保留号码，与 ICP 备案开关互不影响。
+                                                    </p>
+                                                </div>
+                                                <div className="admin-appearance-logo-frame-control">
+                                                    <span>{policeFilingEnabled ? "已显示" : "未显示"}</span>
+                                                    <Switch checked={policeFilingEnabled} disabled={saving || refreshing || restoring} aria-label="在首页底部显示公安联网备案号" aria-describedby="appearance-police-help" onChange={setPoliceFilingEnabled} />
                                                 </div>
                                             </div>
                                         </div>

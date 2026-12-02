@@ -24,6 +24,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
             loadFailed: "Ankündigungen konnten nicht geladen werden",
         },
         footer: {
+            policeLink: "{{number}}, auf der nationalen Plattform für öffentliche Sicherheitsregistrierungen nachschlagen",
             label: "Urheberrechts- und Registrierungsinformationen der Website",
             icpLink: "{{number}}, im ICP-Registrierungssystem des MIIT nachschlagen",
         },

@@ -22,6 +22,7 @@ export const zhCN = {
             loadFailed: "读取公告失败",
         },
         footer: {
+            policeLink: "{{number}}，前往全国互联网安全管理服务平台查询",
             label: "站点版权与备案信息",
             icpLink: "{{number}}，前往工业和信息化部备案管理系统查询",
         },

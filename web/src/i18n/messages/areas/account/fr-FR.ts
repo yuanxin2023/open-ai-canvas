@@ -24,6 +24,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
             loadFailed: "Échec du chargement des annonces",
         },
         footer: {
+            policeLink: "{{number}}, consulter la plateforme nationale d’enregistrement de la sécurité publique",
             label: "Droits d'auteur et informations d'enregistrement du site",
             icpLink: "{{number}}, consulter le système d'enregistrement ICP du MIIT",
         },

@@ -24,6 +24,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
             loadFailed: "Failed to load announcements",
         },
         footer: {
+            policeLink: "{{number}}, look up on the national public security filing platform",
             label: "Site copyright and registration information",
             icpLink: "{{number}}, look up on the MIIT ICP filing system",
         },

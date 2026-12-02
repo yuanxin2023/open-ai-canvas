@@ -3,9 +3,49 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { SiteComplianceFooter } from "../src/components/layout/site-compliance-footer";
+import { policeFilingQueryURL } from "../src/lib/police-filing";
 import { applyAppearanceMetadata, normalizePublicAppearance, useAppearanceStore } from "../src/stores/use-appearance-store";
 
 describe("site appearance", () => {
+    test.each(["workspace", "auth", "default"] as const)("%s footer displays official police icon and a fixed query link independently of ICP", (variant) => {
+        const snapshot = useAppearanceStore.getInitialState();
+        const previous = snapshot.appearance;
+        try {
+            for (const icpEnabled of [true, false]) {
+                for (const policeEnabled of [true, false]) {
+                    snapshot.appearance = normalizePublicAppearance({
+                        icpFilingEnabled: icpEnabled,
+                        icpFilingNumber: "豫ICP备2026000000号",
+                        policeFilingEnabled: policeEnabled,
+                        policeFilingNumber: "豫公网安备 41010202000001号",
+                    });
+                    const markup = renderToStaticMarkup(createElement(SiteComplianceFooter, { variant }));
+                    expect(markup.includes('href="https://beian.miit.gov.cn/"')).toBe(icpEnabled);
+                    expect(markup.includes('href="https://beian.mps.gov.cn/#/query/webSearch?code=41010202000001"')).toBe(policeEnabled);
+                    expect(markup.includes('src="/police-filing.png"')).toBe(policeEnabled);
+                    if (policeEnabled) {
+                        expect(markup.indexOf('<img class="site-compliance-police-icon"')).toBeLessThan(markup.indexOf("<span>豫公网安备"));
+                        expect(markup).toContain('target="_blank" rel="noopener noreferrer"');
+                    }
+                    expect(snapshot.appearance.policeFilingNumber).toBe("豫公网安备 41010202000001号");
+                }
+            }
+        } finally {
+            snapshot.appearance = previous;
+        }
+    });
+
+    test.each(["", "41010202000001", "豫公网安备4101020200000号", "豫公网安备410102020000011号", "豫ICP备2026000000号", "https://example.com/41010202000001", "豫公网安备41010202000001号?redirect=evil"])("invalid police filing is hidden: %s", (number) => {
+        expect(policeFilingQueryURL(number)).toBeNull();
+        expect(normalizePublicAppearance({ policeFilingEnabled: true, policeFilingNumber: number }).policeFilingEnabled).toBe(false);
+    });
+
+    test("police filing defaults and normalization", () => {
+        expect(normalizePublicAppearance({})).toMatchObject({ policeFilingEnabled: false, policeFilingNumber: "" });
+        expect(normalizePublicAppearance({ policeFilingEnabled: true, policeFilingNumber: "  豫公网安备  41010202000001号  " })).toMatchObject({ policeFilingEnabled: true, policeFilingNumber: "豫公网安备  41010202000001号" });
+        expect(policeFilingQueryURL("豫公网安备41010202000001号")).toBe("https://beian.mps.gov.cn/#/query/webSearch?code=41010202000001");
+    });
+
     test.each([
         { enabled: true, number: "蜀ICP备2026000000号-1", visible: true },
         { enabled: false, number: "蜀ICP备2026000000号-1", visible: false },

@@ -29,6 +29,8 @@ export type PublicAppearance = {
     footerCopyright: string;
     icpFilingEnabled: boolean;
     icpFilingNumber: string;
+    policeFilingEnabled: boolean;
+    policeFilingNumber: string;
     logoConfigured: boolean;
     darkLogoConfigured: boolean;
     authVideoConfigured: boolean;
@@ -64,6 +66,8 @@ export type AdminAppearance = {
     footerCopyright: string;
     icpFilingEnabled: boolean;
     icpFilingNumber: string;
+    policeFilingEnabled: boolean;
+    policeFilingNumber: string;
     public: PublicAppearance;
     configured: boolean;
     updatedBy?: string;
@@ -119,6 +123,8 @@ export async function updateAdminAppearance(
         | "footerCopyright"
         | "icpFilingEnabled"
         | "icpFilingNumber"
+        | "policeFilingEnabled"
+        | "policeFilingNumber"
     >,
 ) {
     const result = await http.patch<{ setting: AdminAppearance }>("/admin/settings/appearance", input);

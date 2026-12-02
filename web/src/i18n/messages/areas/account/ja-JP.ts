@@ -24,6 +24,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
             loadFailed: "お知らせの読み込みに失敗しました",
         },
         footer: {
+            policeLink: "{{number}}、全国公安インターネット登録プラットフォームで確認",
             label: "サイトの著作権および登録情報",
             icpLink: "{{number}}、工業情報化部の ICP 登録管理システムで確認",
         },

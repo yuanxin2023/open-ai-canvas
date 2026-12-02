@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { policeFilingQueryURL } from "@/lib/police-filing";
 import { DEFAULT_CANVAS_APPEARANCE } from "@/lib/canvas/agent-appearance";
 import { DEFAULT_UPDATE_ANNOUNCEMENT, normalizeUpdateAnnouncement } from "@/lib/update-announcement";
 
@@ -32,6 +33,8 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     footerCopyright: `© ${new Date().getFullYear()} AI 创作工作台. All rights reserved.`,
     icpFilingEnabled: false,
     icpFilingNumber: "",
+    policeFilingEnabled: false,
+    policeFilingNumber: "",
     logoConfigured: false,
     darkLogoConfigured: false,
     authVideoConfigured: false,
@@ -78,6 +81,7 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
     const seoKeywords = normalizeAppearanceCopy(value?.seoKeywords, "", true);
     const footerCopyright = normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`);
     const icpFilingNumber = normalizeAppearanceCopy(value?.icpFilingNumber, "", true);
+    const policeFilingNumber = normalizeAppearanceCopy(value?.policeFilingNumber, "", true);
     return {
         ...DEFAULT_PUBLIC_APPEARANCE,
         ...value,
@@ -105,6 +109,8 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
         footerCopyright,
         icpFilingEnabled: Boolean(value?.icpFilingEnabled && icpFilingNumber),
         icpFilingNumber,
+        policeFilingEnabled: Boolean(value?.policeFilingEnabled && policeFilingQueryURL(policeFilingNumber)),
+        policeFilingNumber,
         logoConfigured: Boolean(value?.logoConfigured),
         darkLogoConfigured: Boolean(value?.darkLogoConfigured),
         authVideoConfigured: customVideo,

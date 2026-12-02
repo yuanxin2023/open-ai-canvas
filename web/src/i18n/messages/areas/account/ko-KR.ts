@@ -24,6 +24,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
             loadFailed: "공지를 불러오지 못했습니다",
         },
         footer: {
+            policeLink: "{{number}}, 전국 공안 인터넷 등록 플랫폼에서 조회",
             label: "사이트 저작권 및 등록 정보",
             icpLink: "{{number}}, 공업정보화부 ICP 등록 관리 시스템에서 조회",
         },

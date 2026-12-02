@@ -428,6 +428,93 @@ func TestUpdateAppearanceValidatesLoginCopy(t *testing.T) {
 	}
 }
 
+func TestAppearancePoliceFilingValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		number  string
+		enabled bool
+		valid   bool
+	}{
+		{"default", "", false, true},
+		{"missing", "", true, false},
+		{"complete", "豫公网安备41010202000001号", true, true},
+		{"spaces", "豫公网安备 41010202000001 号", true, true},
+		{"hidden", "豫公网安备41010202000001号", false, true},
+		{"short", "豫公网安备4101020200000号", true, false},
+		{"long", "豫公网安备410102020000011号", true, false},
+		{"digits only", "41010202000001", false, false},
+		{"icp", "豫ICP备2026000000号", true, false},
+		{"url", "https://example.com/41010202000001", true, false},
+		{"suffix", "豫公网安备41010202000001号?redirect=evil", true, false},
+		{"control", "豫公网安备41010202000001号\x00", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := defaultAppearanceSetting()
+			value.PoliceFilingEnabled, value.PoliceFilingNumber = tc.enabled, tc.number
+			err := validateAppearanceSetting(value)
+			if (err == nil) != tc.valid {
+				t.Fatalf("validation = %v, want valid %v", err, tc.valid)
+			}
+		})
+	}
+}
+
+func TestAppearancePoliceFilingPersistenceAndPermissions(t *testing.T) {
+	svc, _, _, admin := newAppearanceTestService(t)
+	value := defaultAppearanceSetting()
+	value.PoliceFilingEnabled = true
+	value.PoliceFilingNumber = "  豫公网安备  41010202000001号  "
+	value.ICPFilingNumber = "豫ICP备2026000000号"
+	user := &model.User{ID: "ordinary-user", Role: model.UserRoleUser, Status: model.UserStatusActive}
+	if _, err := svc.UpdateAppearance(user, value); err == nil {
+		t.Fatal("ordinary user saved appearance")
+	}
+	if _, err := svc.AdminAppearance(user); err == nil {
+		t.Fatal("ordinary user read admin appearance")
+	}
+	if _, err := svc.UpdateAppearance(admin, value); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := svc.AdminAppearance(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.PoliceFilingEnabled || saved.PoliceFilingNumber != "豫公网安备  41010202000001号" {
+		t.Fatalf("saved = %#v", saved)
+	}
+	public, err := svc.Appearance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !public.PoliceFilingEnabled || public.PoliceFilingNumber != saved.PoliceFilingNumber || public.ICPFilingEnabled {
+		t.Fatalf("public = %#v", public)
+	}
+	value = saved.AppearanceSetting
+	value.PoliceFilingEnabled = false
+	value.ICPFilingEnabled = true
+	updated, err := svc.UpdateAppearance(admin, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Public.PoliceFilingEnabled || updated.PoliceFilingNumber != saved.PoliceFilingNumber || !updated.Public.ICPFilingEnabled {
+		t.Fatalf("disabled = %#v", updated)
+	}
+}
+
+func TestAppearancePoliceFilingAbsentInExistingSettings(t *testing.T) {
+	svc, db, _, _ := newAppearanceTestService(t)
+	if err := db.Create(&model.SystemSetting{Key: appearanceSettingKey, ValueJSON: `{"schemaVersion":14,"brandName":"已有站点","icpFilingEnabled":true,"icpFilingNumber":"豫ICP备2026000000号"}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	public, err := svc.Appearance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if public.PoliceFilingEnabled || public.PoliceFilingNumber != "" || !public.ICPFilingEnabled || public.BrandName != "已有站点" {
+		t.Fatalf("existing settings = %#v", public)
+	}
+}
+
 func TestValidateAppearanceUploadSniffsBytesInsteadOfDeclaredMIME(t *testing.T) {
 	pngHeader := multipartFileHeader(t, "logo.png", "text/plain", append([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, bytes.Repeat([]byte{0}, 32)...))
 	if mimeType, err := validateAppearanceUpload(AppearanceAssetLogo, pngHeader); err != nil || mimeType != "image/png" {

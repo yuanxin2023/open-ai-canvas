@@ -432,6 +432,8 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 ## 画布配置、更新公告与 Live2D（外观合同版本 14）
 
+站点页尾备案沿用 `GET /public/appearance`、`GET /admin/settings/appearance` 和 `PATCH /admin/settings/appearance`：外观对象增加 `policeFilingEnabled: boolean`、`policeFilingNumber: string`，默认关闭、空号码。保存仍需外观管理权限并提交当前完整外观配置；公安号码非空时须包含地区简称、“公网安备”、14 位数字和“号”，开启展示时不得留空，校验失败返回 400 标准错误信封。关闭展示保留号码，与 `icpFilingEnabled/icpFilingNumber` 独立。公开配置供游客读取；前端从完整号码提取数字，固定生成全国公安备案查询链接，不接受自定义查询域名。
+
 `GET /public/appearance` 的 `data.appearance.canvas.avatarType` 与管理员外观读取/保存合同支持 `bundle`（官方内置动画）、`orb`（动态球）、`live2d`（已导入模型）。管理员从当前完整配置修改 `canvas.avatarType` 后，通过 `PATCH /admin/settings/appearance` 保存，沿用现有外观权限检查；切换不会清除 Live2D 引用或改变其他外观字段。新安装默认 `bundle`，既有明确配置不自动改写。内置 `/doll/avatar.json` 和 MP4 是前端静态资源，不增加后端上传 API 或数据库 Schema。
 
 外观设置新增 `updates: { enabled, currentVersion, releases }`，由管理员通过 `PATCH /admin/settings/appearance` 保存；关闭开关保留草稿，但 `GET /public/appearance` 返回关闭状态与空公告列表，前端恢复内置更新日志。开启时公开版本与内容块，当前版本须对应公告版本。媒体上传、管理员预览、公开引用读取及限制详见 [自定义更新公告](/docs/backend/update-announcements)。JSON 请求上限为 512KB；无数据表迁移。

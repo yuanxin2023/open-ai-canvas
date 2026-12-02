@@ -831,7 +831,7 @@ paths:
     get:
       tags: [public]
       summary: 读取公开站点与 Agent 外观
-      description: 标准信封 data.appearance.canvas.avatarType 为 bundle（官方内置动画）、orb（动态球）或 live2d。内置动画由前端同源 /doll/ 静态资源提供。
+      description: 标准信封 data.appearance.canvas.avatarType 为 bundle（官方内置动画）、orb（动态球）或 live2d。内置动画由前端同源 /doll/ 静态资源提供。data.appearance.policeFilingEnabled 与 policeFilingNumber 分别为公安联网备案展示开关与完整号码，缺省为 false 和空字符串，与 ICP 备案独立。
       responses:
         "200": {description: 标准信封 data 包含 appearance}
         "500": {$ref: "#/components/responses/Error"}
@@ -855,6 +855,15 @@ paths:
               type: object
               additionalProperties: true
               properties:
+                policeFilingEnabled:
+                  type: boolean
+                  default: false
+                  description: 是否显示公安联网备案号；开启时须填写完整号码，关闭保留号码。
+                policeFilingNumber:
+                  type: string
+                  maxLength: 64
+                  default: ""
+                  description: 公安机关核发的完整号码，含地区简称、公网安备、14 位数字和号。
                 canvas:
                   type: object
                   additionalProperties: true

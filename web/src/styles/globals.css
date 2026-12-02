@@ -624,6 +624,7 @@
 
 .site-compliance-footer {
     display: flex;
+    flex-wrap: wrap;
     min-width: 0;
     align-items: center;
     justify-content: center;
@@ -643,6 +644,8 @@
 
 .site-compliance-footer a {
     display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
     align-items: center;
     gap: var(--space-1);
     color: inherit;
@@ -676,18 +679,20 @@
     color: var(--user-ink-muted);
 }
 
-.site-compliance-footer.is-workspace a {
-    min-width: 0;
-    max-width: 100%;
-}
-
-.site-compliance-footer.is-workspace a span {
+.site-compliance-footer a span {
     min-width: 0;
     overflow-wrap: anywhere;
 }
 
 .site-compliance-footer.is-workspace svg {
     flex-shrink: 0;
+}
+
+.site-compliance-footer .site-compliance-police-icon {
+    width: var(--space-5);
+    height: var(--space-5);
+    flex-shrink: 0;
+    object-fit: contain;
 }
 
 .site-compliance-footer.is-auth {
