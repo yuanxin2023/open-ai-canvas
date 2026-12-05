@@ -1,0 +1,19 @@
+root = "."
+tmp_dir = "../.local/cache/air"
+
+[build]
+bin = "../.local/cache/air/server.exe"
+cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-local-backend.ps1'
+delay = 800
+exclude_dir = ["data", "tmp", "vendor", "agent-runtime", "third_party"]
+exclude_regex = ["_test\\.go"]
+include_ext = ["go", "mod", "sum"]
+kill_delay = "2s"
+send_interrupt = true
+stop_on_error = true
+
+[log]
+time = true
+
+[misc]
+clean_on_exit = true

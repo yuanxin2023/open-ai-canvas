@@ -2,13 +2,6 @@
 
 FROM node:22.19-alpine
 
-ARG BUILD_VERSION=unknown
-ARG BUILD_COMMIT=unknown
-ARG BUILD_TIME=unknown
-LABEL org.opencontainers.image.version="${BUILD_VERSION}" \
-    org.opencontainers.image.revision="${BUILD_COMMIT}" \
-    org.opencontainers.image.created="${BUILD_TIME}"
-
 RUN apk add --no-cache ca-certificates wget \
     && addgroup -S app \
     && adduser -S app -G app
@@ -18,6 +11,13 @@ COPY backend/agent-runtime/pi/package.json backend/agent-runtime/pi/package-lock
 RUN npm ci --omit=dev --ignore-scripts --prefix /app/agent-runtime
 COPY backend/agent-runtime/pi/agent-runtime.mjs /app/agent-runtime/agent-runtime.mjs
 COPY yingce-agent/server.mjs /app/server.mjs
+
+ARG BUILD_VERSION=unknown
+ARG BUILD_COMMIT=unknown
+ARG BUILD_TIME=unknown
+LABEL org.opencontainers.image.version="${BUILD_VERSION}" \
+    org.opencontainers.image.revision="${BUILD_COMMIT}" \
+    org.opencontainers.image.created="${BUILD_TIME}"
 
 ENV NODE_ENV=production
 USER app

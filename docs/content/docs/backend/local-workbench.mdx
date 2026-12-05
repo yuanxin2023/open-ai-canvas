@@ -1,0 +1,70 @@
+---
+title: 本机开发与版本维护
+description: 单一源码目录、热更新、隔离 Docker 验收和恢复规则
+---
+
+## 日常开发
+
+本机只保留一个主仓库和当前开发分支。版本以根目录 `VERSION`、Git 提交和未提交修改为准，不再为每次升级复制一个长期保留的源码目录。
+
+使用 PowerShell 7，在仓库根目录运行：
+
+```powershell
+pwsh -File scripts/local-workbench.ps1 -Action Start
+pwsh -File scripts/local-workbench.ps1 -Action Status
+pwsh -File scripts/local-workbench.ps1 -Action Stop
+```
+
+网页入口固定为 `http://localhost:3143`，Vite 自动更新页面；后端监听 `127.0.0.1:8143`，Air 监听 Go 代码后重新编译并重启，连接可能短暂中断。编译失败时查看 `.local/logs/Backend.stdout.log` 和 `.local/logs/Backend.stderr.log`，不会静默使用旧构建。停止入口只结束核实身份的本项目进程树，不按端口或程序名称结束其他服务。
+
+Windows 也可双击根目录的 `一键启动.bat` 和 `一键结束.bat`。批处理依次查找标准安装目录、PATH 中的 PowerShell 7 和当前用户的 Codex 托管 PowerShell；均不存在时明确报错。启动默认打开浏览器，传入 `--no-browser` 可只启动服务；结束传入 `--no-pause` 可在成功或失败后直接返回退出码，便于脚本调用。
+
+Docker 日常只运行 `open-ai-canvas-dev` 的 PostgreSQL 17 和 Redis，分别绑定本机 `55432`、`56379`，停止前后端不会删除数据库。后端使用内嵌 Node Agent；完整容器验收使用独立 Agent。
+
+若 Redis 默认端口被 Windows 保留，在私有 `.local/workbench/dev.env` 中设置 `CANVAS_REDIS_HOST_PORT` 为可用端口，并同步修改 `REDIS_URL` 的端口，再运行 `Start`。
+
+## 首次配置与依赖
+
+私有配置位于 `.local/workbench/dev.env`，不得提交或打印。至少明确设置 PostgreSQL 驱动、`DATABASE_URL`、`REDIS_URL`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`。业务文件和 `.settings-key` 位于 `.local/project-workbench-debug`；缺少配置或数据时启动器报错，不生成空 SQLite 库。
+
+前端使用 `bun install --frozen-lockfile`；Agent 在 `backend/agent-runtime/pi` 使用其独立锁文件执行 `npm ci`。Windows Go 编译器使用 `.local/tools/w64devkit/bin/gcc.exe`，Air 固定安装 `github.com/air-verse/air@v1.63.0` 到 `.local/bin`。媒体工具放在 `.local/tools/ffmpeg`，包含 `ffmpeg.exe` 和 `ffprobe.exe`，配置 `CANVAS_FFMPEG_PATH` 指向前者。不要混用其他前端包管理器覆盖同一套依赖。
+
+启动器不会自动迁移。先对数据库和业务文件做配套备份、在副本验证，再运行：
+
+```powershell
+pwsh -File scripts/local-workbench.ps1 -Action Infra
+pwsh -File scripts/local-workbench.ps1 -Action Migrate
+```
+
+## Docker 完整验收
+
+```powershell
+pwsh -File scripts/local-workbench.ps1 -Action Test
+pwsh -File scripts/local-workbench.ps1 -Action TestStop
+```
+
+`Test` 固定使用 `open-ai-canvas-test`，入口为 `http://localhost:3144`。它将当前代码生成独立快照，记录提交、未提交内容摘要、版本和构建时间，复用部署及自有构建编排构建 Web、Backend、迁移程序和独立 Agent。
+
+本机保留的 `open-ai-canvas-test-toolchain:go1.25-node22` 仅包含 Linux Go/Node 工具，不包含业务源码，也不常驻运行；专项测试挂载当前源码执行。文件型 SQLite 专项使用容器临时内存目录，避免机械盘同步写入拖慢测试，不使用日常数据库。
+
+数据库由日常库导出后恢复到测试专属 PostgreSQL；业务文件复制到 `.local/docker-test`，仅对测试副本调整容器用户的读写权限，测试不写日常资源目录。测试 PostgreSQL 和 Redis 使用临时内存存储，停止或移除容器即丢弃测试写入；日常数据库继续使用持久卷，并单独验收备份恢复与安全重启。测试资源副本、原始数据库导出和源码快照保留供检查，下一次测试替换上一套材料，不长期累积多个版本。
+
+测试编排也从冻结源码读取，构建期间修改日常代码不会改变本轮构建；复制期间检测到源码变化时明确失败。Compose 调用临时载入选定环境，结束后还原进程环境，避免日常连接地址和凭据覆盖测试配置。数据库、Redis、后端、迁移程序和 Agent 只连接内部网络，防止副本中的配置触发付费调用或写入真实对象存储。只有不持有业务凭据的 Web 网关额外连接入口网络，以便 Docker Desktop 发布本机 3144 端口。真实上游验收须单独配置测试凭据与测试资源，不能直接解除副本的网络隔离。
+
+## 升级、归档和恢复
+
+每次更新继续使用主仓库。临时工作区记录用途，任务结束后归档独有修改并通过 Git 移除；历史由分支和标签保留，不维持旧服务常驻。旧镜像必须检查所有容器和编排引用后再清理，不使用全局 Docker prune。
+
+备份存放在源码目录之外并限制访问权限，包含数据库、业务文件、密钥文件、私有配置、源码提交和未提交修改。保留最近三份恢复验证通过的备份；整理前快照至少保留 30 天。数据库结构发生升级时，恢复必须使用同一份数据库和资源备份，不只替换旧程序。
+
+备份有效性的依据是隔离恢复、数据统计与内容核对、资源校验和业务验收，不能只看压缩文件存在或健康检查成功。应用和环境清单保存在 `.local/workbench`，其中私有配置不进入公共文档。
+
+### 手工备份与恢复顺序
+
+1. 先运行 `Stop` 停止应用写入；记录提交、工作区修改、镜像与卷名。对数据库执行 `pg_dump -Fc`，使用私有配置中的数据库名和用户，导出文件复制到仓库外的新快照目录。备份目录限制为本人和 SYSTEM 访问。
+2. 同一快照保存完整 `.local/project-workbench-debug`、`.local/workbench/dev.env`、`git bundle create <备份文件> --all` 的产物，以及暂存/未暂存补丁和未跟踪的必要文件。保留 `.settings-key`、插件文件和注册表；只导出 SQL 无法恢复这些文件。
+3. 需要队列回退材料时先让 Redis 落盘，再停止本项目的 Redis，保存该卷的冷备；PostgreSQL 冷备也须先正常停止对应容器。冷备只能使用相同数据库大版本恢复。备份后通过 `Start` 恢复日常环境。
+4. 恢复时先保留故障现场，再创建独立 PostgreSQL 17 卷和资源副本。用 `pg_restore --no-owner --no-acl --single-transaction --exit-on-error` 导入逻辑备份，配对还原资源与密钥；不要直接覆盖正在使用的日常卷。
+5. 在隔离环境核对 Schema、各表数量与内容、资源哈希、登录和业务链路。恢复演练禁止外连付费上游，先核对未完成任务。验证后停止日常应用，再切换其数据库连接和配套资源；失败则切回原连接与原资源目录。
+
+维护者在每次备份后记录恢复验证结果；仅在新快照恢复通过、且满足整理前快照至少保留 30 天的条件后，手工淘汰超出最近三份的旧快照。本项目不创建定时清理任务。

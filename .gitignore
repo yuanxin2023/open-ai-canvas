@@ -32,6 +32,7 @@ docs/content/docs/backend/*
 !docs/content/docs/backend/video-token-billing.mdx
 !docs/content/docs/backend/plugin-packages.mdx
 !docs/content/docs/backend/self-hosted-deployment.mdx
+!docs/content/docs/backend/local-workbench.mdx
 !docs/content/docs/backend/credit-rewards.mdx
 !docs/content/docs/backend/creative-agent-runtime.mdx
 !docs/content/docs/backend/upstream-v1737-integration.mdx

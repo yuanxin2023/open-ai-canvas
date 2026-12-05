@@ -2,6 +2,8 @@ package protocol
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -33,7 +35,7 @@ func TestKacangMidjourneyRouteDefaultsAndReferenceOrder(t *testing.T) {
 			}
 		}
 		if tc.model == "mj-v8.2" {
-			if body["quality"] != float64(1) || body["stylize"] != float64(100) || body["chaos"] != float64(0) || body["raw"] != false || body["hd"] != false {
+			if body["quality"] != "1" || body["stylize"] != float64(100) || body["chaos"] != float64(0) || body["raw"] != false || body["hd"] != false {
 				t.Fatalf("stable defaults = %#v", body)
 			}
 		} else if _, exists := body["quality"]; exists {
@@ -54,6 +56,33 @@ func TestKacangMidjourneyRouteDefaultsAndReferenceOrder(t *testing.T) {
 		poll, err := adapter.BuildPoll(context.Background(), PollContext{Request: request, TaskID: "task-42"})
 		if err != nil || poll.Path != "/v1/tasks/task-42" {
 			t.Fatalf("poll = %#v, error=%v", poll, err)
+		}
+	}
+}
+
+func TestKacangMidjourneyQualityJSONString(t *testing.T) {
+	adapter := kacangAdapter(t, "kacang-midjourney")
+	for _, tc := range []struct {
+		quality any
+		want    string
+	}{
+		{0.25, "0.25"},
+		{0.5, "0.5"},
+		{1, "1"},
+		{2, "2"},
+		{"0.25", "0.25"},
+		{"1", "1"},
+		{"1.0", "1"},
+	} {
+		spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+			Model: "mj-v8.2", Prompt: "portrait",
+			ProviderOptions: map[string]map[string]any{"kacang-midjourney": {"quality": tc.quality}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := manifestTestBody(t, spec)["quality"]; got != tc.want {
+			t.Fatalf("quality input %#v encoded as %#v, want JSON string %q", tc.quality, got, tc.want)
 		}
 	}
 }
@@ -113,5 +142,79 @@ func TestKacangMidjourneyPendingFailureAndAllPictures(t *testing.T) {
 	special, err := kacangAdapter(t, "kacang-midjourney-special").ParseCreate(context.Background(), []byte(`{"data":[{"url":"https://example.com/1.png"}]}`))
 	if err != nil || special.Status != StatusSucceeded || special.Result == nil || len(special.Result.Images) != 1 {
 		t.Fatalf("special = %#v, %v", special, err)
+	}
+}
+
+func TestKacangMidjourneyActualResponseEnvelopes(t *testing.T) {
+	a := kacangAdapter(t, "kacang-midjourney")
+	wrap := []struct {
+		name string
+		body string
+	}{
+		{"documented", `{"data":%s}`},
+		{"actual array", `{"code":200,"data":[%s]}`},
+		{"root", `%s`},
+	}
+	for _, envelope := range wrap {
+		t.Run(envelope.name, func(t *testing.T) {
+			pending, err := a.ParseCreate(context.Background(), []byte(fmt.Sprintf(envelope.body, `{"task_id":"task-actual","status":"submitted"}`)))
+			if err != nil || pending.TaskID != "task-actual" || pending.Status != StatusPending || pending.Result != nil {
+				t.Fatalf("submission = %#v, %v", pending, err)
+			}
+			poll, err := a.BuildPoll(context.Background(), PollContext{TaskID: pending.TaskID})
+			if err != nil || poll.Method != "GET" || poll.Path != "/v1/tasks/task-actual" {
+				t.Fatalf("poll = %#v, %v", poll, err)
+			}
+			for _, status := range []string{"queued", "processing"} {
+				result, err := a.ParsePoll(context.Background(), PollContext{TaskID: pending.TaskID}, []byte(fmt.Sprintf(envelope.body, `{"status":"`+status+`"}`)))
+				if err != nil || result.Status == StatusSucceeded || result.Status == StatusFailed || result.TaskID != pending.TaskID || result.Result != nil {
+					t.Fatalf("in progress = %#v, %v", result, err)
+				}
+			}
+			for _, grid := range []string{"", `,"grid_image_url":"https://example.com/grid.png"`, `,"grid_image_url":"https://example.com/1.png"`} {
+				completed := `{"status":"completed","result":{"data":{"image_urls":["https://example.com/1.png","https://example.com/2.png","https://example.com/3.png","https://example.com/4.png"]` + grid + `}}}`
+				result, err := a.ParsePoll(context.Background(), PollContext{TaskID: pending.TaskID}, []byte(fmt.Sprintf(envelope.body, completed)))
+				want := 4
+				if strings.Contains(grid, "/grid.png") {
+					want = 5
+				}
+				if err != nil || result.Status != StatusSucceeded || result.Result == nil || len(result.Result.Images) != want || result.TaskID != pending.TaskID {
+					t.Fatalf("completed = %#v, %v; want %d images", result, err, want)
+				}
+			}
+			failed, err := a.ParsePoll(context.Background(), PollContext{TaskID: pending.TaskID}, []byte(fmt.Sprintf(envelope.body, `{"status":"failed","error_code":"task_failed","error_message":"upstream failed"}`)))
+			if err != nil || failed.Status != StatusFailed || failed.Message != "upstream failed" {
+				t.Fatalf("failed = %#v, %v", failed, err)
+			}
+		})
+	}
+	for _, body := range []string{
+		`{"code":400,"msg":"bad request"}`,
+		`{"code":500,"msg":"bad request","data":[{"status":"submitted","task_id":"task-actual"}]}`,
+	} {
+		result, err := a.ParseCreate(context.Background(), []byte(body))
+		if err != nil || result.Status != StatusFailed || result.Message != "bad request" {
+			t.Fatalf("business failure = %#v, %v", result, err)
+		}
+	}
+	for _, body := range []string{`{"code":200,"data":[]}`, `{"data":{"status":"completed","result":{"data":{}}}}`} {
+		result, err := a.ParseCreate(context.Background(), []byte(body))
+		if err != nil || result.Result != nil {
+			t.Fatalf("empty response fabricated a result = %#v, %v", result, err)
+		}
+	}
+}
+
+func TestKacangMidjourneyPromptLength(t *testing.T) {
+	a := kacangAdapter(t, "kacang-midjourney")
+	for _, prompt := range []string{"a", strings.Repeat("a", 1023), strings.Repeat("画", 1023)} {
+		if _, err := a.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "mj-v8.2", Prompt: prompt}}); err != nil {
+			t.Fatalf("valid %d-character prompt rejected: %v", len([]rune(prompt)), err)
+		}
+	}
+	for _, prompt := range []string{strings.Repeat("a", 1024), strings.Repeat("画", 1024), strings.Repeat(" ", 1023) + "a"} {
+		if _, err := a.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "mj-v8.2", Prompt: prompt}}); err == nil {
+			t.Fatal("oversized prompt accepted")
+		}
 	}
 }
