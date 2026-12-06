@@ -61,7 +61,6 @@
 | `create.headers.X-DashScope-Async` | `"enable"` |
 | `poll.method` | `"GET"` |
 | `poll.path` | `"/api/v1/tasks/{{taskId}}"` |
-| `poll.contentType` | `"application/json"` |
 
 ## Provider 扩展键
 
@@ -105,10 +104,9 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "dashscope-wan-video",
   "name": "DashScope Wan Video",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "author": "Alibaba Cloud / AI 创作工作台",
   "description": "DashScope Wan Video 独立请求协议插件。",
-  "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
   "permissions": [
     "generation.run",
     "media.read"
@@ -143,6 +141,10 @@
         "auth": {
           "type": "bearer",
           "field": "apiKey"
+        },
+        "videoReferences": {
+          "layout": "input-reference-images",
+          "token": "参考图{n}"
         },
         "parameters": [
           {
@@ -796,7 +798,8 @@
         }
       }
     ]
-  }
+  },
+  "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>"
 }
 ```
 <!-- OPEN_AI_CANVAS_MANIFEST_CONTRACT_END -->

@@ -1,11 +1,23 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { useUserStore } from "@/stores/use-user-store";
+import { getActiveUserScope, setActiveUserScope } from "@/lib/user-scope";
 import { ApiError, apiClient } from "@/services/api/request";
 import { createSkillLibraryCategory, deleteSkillLibraryCategory, listSkillLibraryCategories, setSkillLibraryCategory } from "@/services/api/skills";
 import { getSkillCuration, updateSkillCuration } from "@/services/api/skill-curation";
 
 const original = apiClient.request;
+let previousScope: string;
+let previousState: ReturnType<typeof useUserStore.getState>;
+beforeEach(() => {
+    previousScope = getActiveUserScope();
+    previousState = useUserStore.getState();
+    setActiveUserScope("classification-admin");
+    useUserStore.setState({ hydrated: true, user: { id: "classification-admin", username: "admin", displayName: "Admin", role: "admin", status: "active", adminAccess: { level: "full", permissions: [] } } });
+});
 afterEach(() => {
     apiClient.request = original;
+    setActiveUserScope(previousScope);
+    useUserStore.setState(previousState);
 });
 
 test("classification writes preserve identities, explicit personal scope and empty category", async () => {

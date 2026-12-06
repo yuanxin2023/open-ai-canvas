@@ -140,7 +140,7 @@ func (r *Repository) AdminRedeemBatches(keyword string, validity string, lifecyc
 	}
 	now := time.Now()
 	listQuery := query.Select(`redeem_batches.id, redeem_batches.amount_microcredits, redeem_batches.count,
-		redeem_batches.note, redeem_batches.created_by, redeem_batches.funding_source, redeem_batches.expires_at,
+		redeem_batches.note, redeem_batches.one_per_user, redeem_batches.allowed_capability, redeem_batches.created_by, redeem_batches.funding_source, redeem_batches.expires_at,
 		redeem_batches.terminal_at, redeem_batches.code_secrets_cleared_at, redeem_batches.created_at,
 		users.username AS creator_username,
 		(redeem_batches.amount_microcredits * redeem_batches.count) AS total_microcredits,
@@ -264,6 +264,14 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 	var account model.CreditAccount
 	invalid := false
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		// 先创建并锁定当前用户积分账户行，使同一用户的并发兑换严格串行，防止绕过单批次限兑校验。
+		account = model.CreditAccount{UserID: userID}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, "user_id = ?", userID).Error; err != nil {
+			return err
+		}
 		var code model.RedeemCode
 		codeQuery := tx.Where("code_hash = ?", codeHash)
 		if tx.Dialector.Name() == "postgres" {
@@ -291,6 +299,18 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			}
 			invalid = true
 			return nil
+		}
+		allowedCapability := strings.ToLower(strings.TrimSpace(batch.AllowedCapability))
+		if batch.OnePerUser {
+			var redeemedCount int64
+			if err := tx.Model(&model.RedeemCode{}).
+				Where("batch_id = ? AND status = ? AND redeemed_by = ?", code.BatchID, model.RedeemCodeRedeemed, userID).
+				Count(&redeemedCount).Error; err != nil {
+				return err
+			}
+			if redeemedCount > 0 {
+				return ErrRedeemBatchAlreadyRedeemed
+			}
 		}
 		query := tx.Model(&model.RedeemCode{}).Where("id = ? AND status = ?", code.ID, model.RedeemCodeUnused)
 		if code.ExpiresAt != nil {
@@ -331,14 +351,23 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 				return err
 			}
 		}
-		account = model.CreditAccount{UserID: userID}
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
-			return err
+		balanceColumn := "available_microcredits"
+		generalDelta := code.AmountMicrocredits
+		note := "兑换码充值"
+		switch allowedCapability {
+		case model.RedeemCapabilityImage:
+			balanceColumn = "image_available_microcredits"
+			generalDelta = 0
+			note = "兑换码充值（仅限图片）"
+		case model.RedeemCapabilityVideo:
+			balanceColumn = "video_available_microcredits"
+			generalDelta = 0
+			note = "兑换码充值（仅限视频）"
 		}
 		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(map[string]any{
-			"available_microcredits": gorm.Expr("available_microcredits + ?", code.AmountMicrocredits),
-			"version":                gorm.Expr("version + 1"),
-			"updated_at":             now,
+			balanceColumn: gorm.Expr(balanceColumn+" + ?", code.AmountMicrocredits),
+			"version":     gorm.Expr("version + 1"),
+			"updated_at":  now,
 		}).Error; err != nil {
 			return err
 		}
@@ -350,12 +379,12 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			UserID:                     userID,
 			Type:                       model.CreditLedgerRedeem,
 			AmountMicrocredits:         code.AmountMicrocredits,
-			AvailableDeltaMicrocredits: code.AmountMicrocredits,
+			AvailableDeltaMicrocredits: generalDelta,
 			AvailableAfterMicrocredits: account.AvailableMicrocredits,
 			ReservedAfterMicrocredits:  account.ReservedMicrocredits,
 			RedeemCodeID:               code.ID,
 			RedeemBatchID:              batch.ID,
-			Note:                       "兑换码充值",
+			Note:                       note,
 		}).Error; err != nil {
 			return err
 		}

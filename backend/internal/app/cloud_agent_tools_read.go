@@ -68,6 +68,7 @@ func cloudAgentReadCacheKey(call cloudAgentCall) string {
 					object[field] = float64(0)
 				}
 			}
+			canonicalizeAgentDirectoryArguments(call.Function.Name, object)
 			value = object
 		}
 		if normalized, err := json.Marshal(value); err == nil {
@@ -75,6 +76,42 @@ func cloudAgentReadCacheKey(call cloudAgentCall) string {
 		}
 	}
 	return call.Function.Name + ":" + arguments
+}
+
+func canonicalizeAgentDirectoryArguments(toolName string, object map[string]any) {
+	if toolName == agenttool.AdminChannelRead {
+		if _, exists := object["search"]; !exists {
+			object["search"] = ""
+		}
+		if _, exists := object["page"]; !exists {
+			object["page"] = float64(1)
+		}
+		return
+	}
+	if toolName != agenttool.WorkspaceRead {
+		return
+	}
+	section, _ := object["section"].(string)
+	switch section {
+	case "pages", "storage":
+		delete(object, "search")
+		delete(object, "page")
+		delete(object, "days")
+	case "canvases":
+		if _, exists := object["search"]; !exists {
+			object["search"] = ""
+		}
+		if _, exists := object["page"]; !exists {
+			object["page"] = float64(1)
+		}
+		delete(object, "days")
+	case "consumption":
+		if _, exists := object["days"]; !exists {
+			object["days"] = float64(30)
+		}
+		delete(object, "search")
+		delete(object, "page")
+	}
 }
 
 // cloudAgentReadCacheKeyForState binds snapshot reads to the resource version
@@ -106,6 +143,9 @@ func cloudAgentReadCacheKeyForState(repo *repository.Repository, userID string, 
 }
 
 func cloudAgentReadToolCached(repo *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, services ...*Service) (any, error) {
+	if err := cloudAgentRequireSkillToolAccess(repo, userID, call.Function.Name, services...); err != nil {
+		return nil, err
+	}
 	if !cloudAgentReadToolReadOnly(call.Function.Name) {
 		return cloudAgentReadTool(repo, userID, state, call, services...)
 	}
@@ -120,6 +160,14 @@ func cloudAgentReadToolCached(repo *repository.Repository, userID string, state 
 		return cloudAgentReadTool(repo, userID, state, call, services...)
 	}
 	key := cloudAgentReadCacheKeyForState(repo, userID, state, call)
+	if call.Function.Name == agenttool.ModelList && cloudAgentUsesProjectWorkflow(state) {
+		service := cloudAgentToolService(services)
+		version, err := service.cloudAgentCurrentProjectWorkflow(userID, state)
+		if err != nil {
+			return nil, err
+		}
+		key += ":project-workflow:" + version
+	}
 	if state.ToolReadResults != nil {
 		if cached, ok := state.ToolReadResults[key]; ok {
 			if cached.Error != "" {
@@ -131,6 +179,19 @@ func cloudAgentReadToolCached(repo *repository.Repository, userID string, state 
 				}
 				delete(state.ToolReadResults, key)
 			} else {
+				if agenttool.Of(call.Function.Name).CacheScope == agenttool.CacheSkillVersion {
+					service := cloudAgentToolService(services)
+					if service == nil {
+						return nil, BadAuthRequest("技能服务不可用")
+					}
+					var args agenttool.SkillReadArgs
+					if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
+						return nil, cloudAgentJSONArgumentError(err)
+					}
+					if _, err := service.cloudAgentSkillForRead(userID, state, args.SkillID); err != nil {
+						return nil, err
+					}
+				}
 				if state.ToolReadReplays == nil {
 					state.ToolReadReplays = map[string]int{}
 				}
@@ -196,11 +257,32 @@ func cloudAgentReadToolCached(repo *repository.Repository, userID string, state 
 }
 
 func cloudAgentReadTool(repo *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, services ...*Service) (any, error) {
+	if err := cloudAgentRequireSkillToolAccess(repo, userID, call.Function.Name, services...); err != nil {
+		return nil, err
+	}
 	binding, known := cloudAgentRegistry().Lookup(call.Function.Name)
 	if !known || binding.Handler.Read == nil {
 		return nil, BadAuthRequest("未知或不可读取的工具")
 	}
-	return binding.Handler.Read(repo, userID, state, call, services...)
+	result, err := binding.Handler.Read(repo, userID, state, call, services...)
+	if err != nil || !cloudAgentUsesProjectWorkflow(state) {
+		return result, err
+	}
+	fields, ok := result.(map[string]any)
+	if !ok {
+		return result, nil
+	}
+	switch call.Function.Name {
+	case agenttool.DramaGetContext:
+	case agenttool.ModelList:
+		intent, _ := fields["intent"].(*ModelRequestIntent)
+		if intent == nil || (intent.Capability != "image" && intent.Capability != "video") {
+			return result, nil
+		}
+	default:
+		return result, nil
+	}
+	return cloudAgentToolService(services).cloudAgentAttachProjectWorkflow(userID, state, fields)
 }
 
 func isReadableTextResource(resource *model.Resource) bool {

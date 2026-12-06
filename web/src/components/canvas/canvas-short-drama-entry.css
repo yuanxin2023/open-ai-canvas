@@ -25,16 +25,6 @@
     pointer-events: none;
 }
 
-.canvas-entry-ripple::before {
-    content: "";
-    position: absolute;
-    width: 720px;
-    height: 720px;
-    border-radius: var(--r-full);
-    background: radial-gradient(circle, color-mix(in srgb, var(--canvas-entry-text) 7%, transparent) 0%, transparent 62%);
-    transform: translate(-50%, -50%);
-}
-
 .canvas-entry-ripple > span {
     position: absolute;
     width: 920px;
@@ -95,7 +85,7 @@
 }
 
 /* 交互期暂停涟漪，不和画布平移/缩放争抢合成。 */
-[data-canvas-viewport-interacting="true"] .canvas-entry-ripple > span {
+[data-canvas-viewport-interacting="true"] .canvas-entry-ripple-ring {
     animation-play-state: paused;
 }
 

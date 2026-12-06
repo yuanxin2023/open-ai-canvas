@@ -16,7 +16,7 @@ import { GenerationSuccessNotifier } from "@/components/layout/generation-succes
 import { useWorkspaceDocumentTitle } from "@/hooks/use-workspace-document-title";
 import { ImageCreditShortfallHost } from "@/components/layout/image-credit-shortfall-host";
 import { cn } from "@/lib/utils";
-import { isSpatialWorkbenchPath } from "@/lib/workspace-routes";
+import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
 
 const WorkspaceCommandPalette = lazy(() => import("@/components/layout/workspace-command-palette").then((module) => ({ default: module.WorkspaceCommandPalette })));
 const sidebarMobileQuery = "(max-width: 1023px)";
@@ -31,7 +31,7 @@ const sidebarServerSnapshot = () => false;
 export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     useWorkspaceDocumentTitle();
     const { t } = useTranslation();
-    const { pathname } = useLocation();
+    const { pathname, search } = useLocation();
     const navigate = useNavigate();
     const [mobileSidebarExpanded, setMobileSidebarExpanded] = useState(false);
     const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(readWorkspaceSidebarCollapsed);
@@ -43,10 +43,19 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         requestAnimationFrame(() => sidebarTriggerRef.current?.focus({ preventScroll: true }));
     };
 
-    const hideChrome = pathname.startsWith("/admin") || /^\/canvas\/[^/]+/.test(pathname);
+    const pagePath = workspacePagePath(pathname);
+    const dramaStudio = pagePath !== "/projects/new" && /^\/projects\/[^/]+(?:\/e\/[^/]+)?$/.test(pagePath);
+    const params = new URLSearchParams(search);
+    const episodeCut = dramaStudio && pagePath.includes("/e/") && params.get("tab") === "final" && !["cast", "inbox", "settings"].includes(params.get("view") ?? "");
+    const hideChrome = pathname.startsWith("/admin") || /^\/canvas\/[^/]+/.test(pagePath) || dramaStudio;
     const showGlobalTopBar = !hideChrome;
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
-    const creationWorkspace = pathname === "/" || pathname === "/create";
+    const creationWorkspace = pagePath === "/" || pagePath === "/create";
+    const teamWorkspace = pathname.startsWith("/teams/");
+
+    useEffect(() => {
+        if (dramaStudio) setMobileSidebarExpanded(false);
+    }, [dramaStudio]);
 
     const isMobileViewport = sidebarMobileSnapshot;
 
@@ -79,6 +88,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     // ⌘K / Ctrl+K 全局呼出搜索面板。
     useEffect(() => {
         const handler = (event: KeyboardEvent) => {
+            if (teamWorkspace) return;
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
                 event.preventDefault();
                 setPaletteOpen((open) => !open);
@@ -86,7 +96,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         };
         window.addEventListener("keydown", handler);
         return () => window.removeEventListener("keydown", handler);
-    }, []);
+    }, [teamWorkspace]);
 
     useEffect(() => {
         const handleWorkspaceNavigation = (rawEvent: Event) => {
@@ -119,11 +129,11 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
                         <div className="app-workspace-stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                             {showGlobalTopBar ? <WorkspaceTopBar sidebarTriggerRef={sidebarTriggerRef} sidebarOpen={mobile ? mobileSidebarExpanded : !desktopSidebarCollapsed} onToggleSidebar={toggleSidebar} /> : null}
-                            <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
+                            <div className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", showGlobalTopBar && "workspace-route-content")}>{children}</div>
                         </div>
                     </div>
 
-                    {paletteOpen ? (
+                    {paletteOpen && !teamWorkspace ? (
                         <Suspense fallback={null}>
                             <WorkspaceCommandPalette open onClose={() => setPaletteOpen(false)} />
                         </Suspense>
@@ -161,7 +171,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
             <ImageCreditShortfallHost />
             <WorkspaceStorageLimitNotice />
             <GenerationSuccessNotifier />
-            <ModelSetupGuide hidden={pathname === "/login" || pathname === "/register" || pathname.startsWith("/admin")} />
+            <ModelSetupGuide hidden={episodeCut || pathname === "/login" || pathname === "/register" || pathname.startsWith("/admin") || pathname.startsWith("/teams")} />
         </>
     );
 }

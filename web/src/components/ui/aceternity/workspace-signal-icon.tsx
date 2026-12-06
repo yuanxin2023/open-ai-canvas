@@ -2,16 +2,17 @@ import { motion, useReducedMotion } from "motion/react";
 
 import { cn } from "@/lib/utils";
 
-export type WorkspaceSignalIconVariant = "home" | "canvas" | "projects" | "assets" | "skills" | "tasks" | "wallet" | "settings" | "empty" | "error" | "loading";
+export type WorkspaceSignalIconVariant = "home" | "canvas" | "projects" | "assets" | "film" | "skills" | "tasks" | "wallet" | "settings" | "empty" | "error" | "loading";
 
 /**
  * 页面空态、加载与错误的统一图标：单色低饱和线条 + 一个强调点（主色；错误为危险色）。
  * 不使用多色渐变，不在悬停时缩放；入场总时长不超过 300ms，减少动态效果时直接显示。
  */
 export function WorkspaceSignalIcon({ variant, size = "md", className }: { variant: WorkspaceSignalIconVariant; size?: "sm" | "md" | "lg"; className?: string }) {
-    const reducedMotion = useReducedMotion();
+    const reducedMotion = Boolean(useReducedMotion());
     const dimension = size === "sm" ? 32 : size === "lg" ? 64 : 44;
     const dotColor = variant === "error" ? "var(--status-error)" : "var(--workspace-accent)";
+    const [dotX, dotY] = signalDot(variant);
 
     return (
         <motion.span
@@ -34,7 +35,7 @@ export function WorkspaceSignalIcon({ variant, size = "md", className }: { varia
                     animate={{ pathLength: 1, opacity: 1 }}
                     transition={{ duration: 0.25, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
                 />
-                <motion.circle cx={signalDot(variant)[0]} cy={signalDot(variant)[1]} r="2.5" fill={dotColor} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15, delay: 0.15, ease: "easeOut" }} />
+                <motion.circle cx={dotX} cy={dotY} r="2.5" fill={dotColor} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15, delay: 0.15, ease: "easeOut" }} />
             </svg>
         </motion.span>
     );
@@ -45,6 +46,7 @@ function signalPath(variant: WorkspaceSignalIconVariant) {
     if (variant === "canvas") return "M12 15H27V27H12V15ZM21 27V35H36V22H27M16 20H23";
     if (variant === "projects") return "M11 18H22L25 21H37V35H11V18ZM17 14H29";
     if (variant === "assets") return "M11 14H37V34H11V14ZM15 29L21 23L26 28L30 24L36 31";
+    if (variant === "film") return "M11 15H37V34H11ZM11 20H37M17 15L14 20M25 15L22 20M33 15L30 20M22 24L28 27L22 30Z";
     if (variant === "skills") return "M24 10L27 19L36 22L27 26L24 36L21 26L12 22L21 19L24 10Z";
     if (variant === "tasks") return "M12 16H30M12 24H25M12 32H22M31 29L34 32L39 25";
     if (variant === "wallet") return "M12 17H36V34H12V17ZM12 21H36M29 27H34";
@@ -59,6 +61,7 @@ function signalDot(variant: WorkspaceSignalIconVariant): [number, number] {
     if (variant === "canvas") return [35, 22];
     if (variant === "projects") return [35, 21];
     if (variant === "assets") return [30, 20];
+    if (variant === "film") return [37, 15];
     if (variant === "skills") return [35, 13];
     if (variant === "tasks") return [38, 25];
     if (variant === "wallet") return [31, 27];

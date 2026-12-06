@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +20,7 @@ const defaultVideoPollInterval = 30 * time.Second
 type videoPollPolicy struct {
 	InitialDelay          time.Duration
 	Interval              time.Duration
+	PendingInterval       time.Duration
 	MaxNotFoundMisses     int
 	MaxMalformedResponses int
 	MaxDownloadTries      int
@@ -38,8 +40,9 @@ const (
 )
 
 type videoPollOutcome struct {
-	Done   bool
-	Result map[string]interface{}
+	Done       bool
+	Result     map[string]interface{}
+	RetryAfter time.Duration
 }
 
 type videoDownloadError struct {
@@ -128,7 +131,7 @@ func runVideoPollLoop(ctx context.Context, taskID string, policy videoPollPolicy
 		notFoundMisses = 0
 		malformedResponses = 0
 		transientFailures = 0
-		nextDelay = policy.Interval
+		nextDelay = max(policy.PendingInterval, outcome.RetryAfter)
 		if retrying {
 			retrying = false
 			policy.Notify(ctx, taskID, videoPollEventRecovered, nil)
@@ -146,6 +149,9 @@ func runVideoPollLoop(ctx context.Context, taskID string, policy videoPollPolicy
 func normalizeVideoPollPolicy(policy videoPollPolicy) videoPollPolicy {
 	if policy.Interval <= 0 {
 		policy.Interval = defaultVideoPollInterval
+	}
+	if policy.PendingInterval <= 0 {
+		policy.PendingInterval = policy.Interval
 	}
 	if policy.MaxNotFoundMisses <= 0 {
 		policy.MaxNotFoundMisses = 3
@@ -250,6 +256,14 @@ func isTransientTransportError(err error) bool {
 	for _, target := range []error{io.EOF, syscall.ECONNRESET, syscall.ECONNABORTED, syscall.EPIPE} {
 		if errors.Is(err, target) {
 			return true
+		}
+	}
+	if runtime.GOOS == "windows" {
+		// Winsock uses WSA error numbers rather than the POSIX errno constants.
+		for _, target := range []error{syscall.Errno(10054), syscall.Errno(10053), syscall.Errno(10058)} {
+			if errors.Is(err, target) {
+				return true
+			}
 		}
 	}
 	return false

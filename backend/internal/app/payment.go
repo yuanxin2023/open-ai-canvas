@@ -268,6 +268,9 @@ func (s *Service) PaymentOrder(actor *model.User, id string) (*PaymentOrderView,
 		return nil, Unauthorized("请先登录")
 	}
 	order, err := s.repo.PaymentOrderForUser(actor.ID, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("订单不存在")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -315,6 +318,10 @@ func paymentOrderStatusesForUserFilter(status string) ([]model.PaymentOrderStatu
 	default:
 		return nil, BadAuthRequest("无效的订单状态筛选")
 	}
+}
+
+func (s *Service) PaymentOrders(actor *model.User, page, limit int) (*PaymentOrderPage, error) {
+	return s.PaymentOrderPage(actor, "", page, limit)
 }
 
 func (s *Service) PaymentCheckout(actor *model.User, id string) (string, error) {

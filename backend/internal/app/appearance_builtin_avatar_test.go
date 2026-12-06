@@ -1,6 +1,9 @@
 package app
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestCanvasAppearanceBuiltinAvatarPreservesExistingChoices(t *testing.T) {
 	if defaultCanvasAppearance().AvatarType != "bundle" {
@@ -13,7 +16,7 @@ func TestCanvasAppearanceBuiltinAvatarPreservesExistingChoices(t *testing.T) {
 		value.Live2DResourceID = "retained-model"
 		value.Live2DEntry = "model.model3.json"
 		actual, err := normalizeCanvasAppearance(value)
-		if err != nil || actual != value {
+		if err != nil || !reflect.DeepEqual(actual, value) {
 			t.Fatalf("existing identity or model was overwritten for %s: %+v %v", avatarType, actual, err)
 		}
 	}

@@ -10,9 +10,9 @@ describe("workspace credit entry", () => {
         const css = readFileSync(resolve(import.meta.dir, "../src/styles/globals.css"), "utf8");
 
         expect(topBar).toContain('<WorkspaceCreditPopover key={user.id} userId={user.id} variant="topbar" />');
-        expect(topBar).not.toContain("openWorkspaceWallet()");
         expect(popover).toContain("<WorkspaceCreditGiftMark />");
-        expect(topBar).not.toContain("Coins");
+        expect(topBar).not.toContain("useThemePack");
+        expect(topBar).toContain("openSpaceDirectory");
         expect(canvas).toContain("<WorkspaceCreditPopover key={user.id} userId={user.id} />");
         expect(canvas).not.toContain("Coins");
         expect(popover).toContain('"app-workspace-credit-button"');

@@ -29,6 +29,7 @@ const app = {
 mock.module("antd", () => ({
     App: { useApp: () => app },
     Skeleton: () => null,
+    Select: () => null,
     Input: { TextArea: () => null },
     Button: ({ children, disabled, onClick }: any) => (
         <button disabled={disabled} onClick={onClick}>
@@ -77,6 +78,8 @@ mock.module("@/services/api/system-update", () => ({
         return { ...ready, updateAvailable: false, operation: { phase: "succeeded", logs: [] } };
     },
     rollbackSystemUpdate: async () => ready,
+    saveSystemUpdateSources: async () => ready,
+    testSystemUpdateSources: async () => ready,
 }));
 const { default: SystemUpdatePage } = await import("@/pages/admin/settings/system-update-page");
 const host = document.createElement("div");

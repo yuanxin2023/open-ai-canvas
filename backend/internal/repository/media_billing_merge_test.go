@@ -187,12 +187,12 @@ func TestMeasuredRouteFallbackCannotIncreaseOriginalAuthorization(t *testing.T) 
 			}
 			replacement := order
 			replacement.AmountMicrocredits = 60_000
-			if err := repo.SwitchTaskLogicalRoute(task.ID, "original", "expensive", "{}", order.ID, "channel", "model", &replacement, model.BillingCostSnapshot{}); !errors.Is(err, ErrBillingChargeLimit) {
+			if err := repo.SwitchTaskLogicalRoute(task.ID, "original", "expensive", "{}", order.ID, "channel", "model", &replacement, model.BillingCostSnapshot{}, ""); !errors.Is(err, ErrBillingChargeLimit) {
 				t.Fatalf("expanded authorization: %v", err)
 			}
 			replacement.AmountMicrocredits = 40_000
 			replacement.UnitPriceMicrocredits = 8_000
-			if err := repo.SwitchTaskLogicalRoute(task.ID, "original", "cheaper", "{}", order.ID, "channel", "model", &replacement, model.BillingCostSnapshot{}); err != nil {
+			if err := repo.SwitchTaskLogicalRoute(task.ID, "original", "cheaper", "{}", order.ID, "channel", "model", &replacement, model.BillingCostSnapshot{}, ""); err != nil {
 				t.Fatal(err)
 			}
 			if err := repo.SettleBillingOrderWithAudioDuration(order.ID, "provider", 6_000); err != nil {

@@ -26,10 +26,14 @@ import {
     KeyRound,
     Layers3,
     Headphones,
+    LibraryBig,
+    LogIn,
+    MailSearch,
     Mail,
     Megaphone,
     MessageSquareText,
     Moon,
+    MousePointerClick,
     Paintbrush,
     PersonStanding,
     PlugZap,
@@ -61,11 +65,13 @@ import { AppFeedbackProvider } from "@/components/layout/app-feedback";
 import { cn } from "@/lib/utils";
 import { ADMIN_PERMISSION_GROUPS, hasAdminPermission, type AdminAccess } from "@/lib/admin-permissions";
 import { useThemeStore } from "@/stores/use-theme-store";
+import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { readAdminNavigationGroupState, writeAdminNavigationGroupState, type AdminNavigationGroupId } from "../lib/admin-navigation-state";
 import { getIsolatedAdminAntTheme } from "../theme/admin-ant-theme";
 import { AdminTooltip } from "../ui/controls";
+import { AdminGlobalSearch } from "./admin-global-search";
 import { AdminDensityProvider, useAdminDensity } from "./admin-density";
 import { preloadAdminPages } from "../admin-page-loader";
 import "@/styles/admin-ui.css";
@@ -78,6 +84,7 @@ type AdminNavigationItem = {
     description?: string;
     /** 折叠侧栏图标下方的两字名称，与用户端折叠导航保持一致。 */
     shortLabel: string;
+    keywords?: string;
     icon: ReactNode;
     requireFeature?: "frontendModelsEnabled";
     fullAdminOnly?: boolean;
@@ -99,6 +106,8 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin", label: "数据概览", shortLabel: "数据", description: "活跃、调用与成本趋势", icon: <BarChart3 className="size-4" /> },
             { path: "/admin/control-preview", label: "控制预览", shortLabel: "控制", description: "积分流向、消费排行与模型使用", icon: <Activity className="size-4" /> },
             { path: "/admin/logs", label: "请求明细", shortLabel: "请求", description: "上游调用与费用", icon: <FileClock className="size-4" /> },
+            { path: "/admin/traffic", label: "访问统计", shortLabel: "访问", icon: <MousePointerClick className="size-4" /> },
+            { path: "/admin/email-logs", label: "邮件记录", shortLabel: "邮件", icon: <MailSearch className="size-4" /> },
         ],
     },
     {
@@ -113,6 +122,8 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/skill-curation", label: "技能分类", shortLabel: "技能", description: "平台策展与分类维护", icon: <BookOpenCheck className="size-4" /> },
             { path: "/admin/prompt-templates", label: "提示词模板", shortLabel: "提示", description: "平台创作策略版本", icon: <MessageSquareText className="size-4" /> },
             { path: "/admin/workbench-tools", label: "工作台工具", shortLabel: "工作", description: "生图/视频工具与预设", icon: <WandSparkles className="size-4" /> },
+            { path: "/admin/request-protocols", label: "请求协议", shortLabel: "协议", icon: <PlugZap className="size-4" /> },
+            { path: "/admin/mcp", label: "MCP 配置", shortLabel: "MCP", icon: <PlugZap className="size-4" /> },
         ],
     },
     {
@@ -195,6 +206,8 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/resources", label: "存储资源", shortLabel: "存储", description: "资源列表、容量与预览", icon: <Database className="size-4" /> },
             { path: "/admin/settings/runtime-policy", label: "资源与策略", shortLabel: "资源", description: "配额、并发、频控与超时", icon: <Settings2 className="size-4" /> },
             { path: "/admin/settings/storage", label: "存储服务", shortLabel: "存储", description: "对象存储与资源存储", icon: <HardDrive className="size-4" /> },
+            { path: "/admin/official-assets", label: "官方素材库", shortLabel: "素材", icon: <LibraryBig className="size-4" /> },
+            { path: "/admin/official-asset-recommendations", label: "素材推荐审核", shortLabel: "审核", icon: <Inbox className="size-4" /> },
         ],
     },
 ];
@@ -207,6 +220,9 @@ for (const group of ADMIN_PERMISSION_GROUPS) {
 }
 permissionByAdminPath.set("/admin/login-logs", "admin.users.accounts");
 permissionByAdminPath.set("/admin/skill-curation", "admin.platform.skills");
+permissionByAdminPath.set("/admin/email-logs", "admin.settings.email");
+permissionByAdminPath.set("/admin/official-asset-recommendations", "admin.content.official_assets");
+permissionByAdminPath.set("/admin/referral", "admin.finance.referrals");
 
 function canAccessAdminItem(item: AdminNavigationItem, access: AdminAccess | undefined) {
     if (item.fullAdminOnly) return access?.level === "full";
@@ -262,6 +278,8 @@ export function AdminShell() {
 
 function AdminShellLayout() {
     const { density } = useAdminDensity();
+    const features = useUserStore((state) => state.features);
+    const searchEntries = visibleNavigationGroups(features).flatMap((group) => group.items.map((item) => ({ path: item.path, label: item.label, group: group.label, keywords: item.keywords })));
     const appearance = useAppearanceStore((state) => state.appearance);
     const [collapsed, setCollapsed] = useState(readWorkspaceSidebarCollapsed);
     const dark = useThemeStore((state) => state.theme === "dark");
@@ -323,6 +341,9 @@ function AdminShellLayout() {
                     </AdminTooltip>
                     <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
                         <MobileAdminNavigation />
+                        <div className="admin-global-search-bar">
+                            <AdminGlobalSearch entries={searchEntries} />
+                        </div>
                         <Suspense
                             fallback={
                                 <div className="p-8 text-sm" role="status">
@@ -339,12 +360,28 @@ function AdminShellLayout() {
     );
 }
 
-export function AdminPageFrame({ title, description, actions, back, scroll = false, children }: { title: string; description?: string; actions?: ReactNode; back?: { label: string; onClick: () => void }; scroll?: boolean; children: ReactNode }) {
+export function AdminPageFrame({
+    title,
+    description,
+    actions,
+    back,
+    scroll = false,
+    className,
+    children,
+}: {
+    title: string;
+    description?: ReactNode;
+    actions?: ReactNode;
+    back?: { label: string; onClick: () => void };
+    scroll?: boolean;
+    className?: string;
+    children: ReactNode;
+}) {
     const location = useLocation();
     const current = findAdminNavigation(location.pathname);
 
     return (
-        <div className={cn("admin-page-root", scroll && "admin-page-root-scrollable")}>
+        <div className={cn("admin-page-root", scroll && "admin-page-root-scrollable", className)}>
             <div className={cn("admin-page-frame", scroll && "admin-page-frame-scrollable")}>
                 <header className="admin-page-header flex shrink-0 flex-col sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-center gap-2">
@@ -394,7 +431,7 @@ function AdminDensityButton() {
         <AdminTooltip title={density === "compact" ? "切换为舒适行距" : "切换为紧凑行距"}>
             <button type="button" className="admin-density-toggle" onClick={toggleDensity} aria-label="紧凑表格行距" aria-pressed={density === "compact"}>
                 <Rows3 className="size-4" aria-hidden="true" />
-                {density === "compact" ? "紧凑" : "舒适"}
+                <span className="admin-density-label">{density === "compact" ? "紧凑" : "舒适"}</span>
             </button>
         </AdminTooltip>
     );
@@ -449,6 +486,9 @@ function MobileAdminNavigation() {
                 </button>
             </Dropdown>
             <div className="flex shrink-0 items-center gap-1">
+                <button type="button" className="admin-mobile-navigation-action admin-mobile-agent-entry" aria-label="打开 Agent 助手" title="打开 Agent 助手" onClick={() => useGlobalAgentStore.getState().openAgent()}>
+                    <Bot className="size-4" />
+                </button>
                 <AdminTooltip title="返回创作台">
                     <Link to="/" className="admin-mobile-navigation-action" aria-label="返回创作台">
                         <Home className="size-4" aria-hidden="true" />

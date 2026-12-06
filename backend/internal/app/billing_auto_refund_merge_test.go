@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -45,7 +46,7 @@ func TestBillingAutoRefundRequiresExplicitCreditPermission(t *testing.T) {
 			if (err == nil) != test.allowed {
 				t.Fatalf("allowed=%t, error=%v", test.allowed, err)
 			}
-			persisted, readErr := svc.billingAutoRefundSetting()
+			persisted, readErr := svc.billingAutoRefundSetting(context.Background())
 			if readErr != nil || persisted.Enabled != test.allowed || (test.allowed && !setting.Enabled) {
 				t.Fatalf("setting=%+v error=%v", persisted, readErr)
 			}
@@ -74,7 +75,7 @@ func TestBillingAutoRefundAuditFailureDoesNotEnablePolicy(t *testing.T) {
 	if _, err := svc.UpdateBillingAutoRefundSetting(actor, BillingAutoRefundSetting{Enabled: true}); err == nil {
 		t.Fatal("audit failure ignored")
 	}
-	setting, err := svc.billingAutoRefundSetting()
+	setting, err := svc.billingAutoRefundSetting(context.Background())
 	if err != nil || setting.Enabled {
 		t.Fatalf("failed request enabled refunds: %+v, %v", setting, err)
 	}

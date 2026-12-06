@@ -1,6 +1,8 @@
-// 短剧风格库：按“爆款题材 × 视觉媒介”组织。每个风格的 prompt 只描述全剧长期稳定的美术基线
-// （媒介、题材场景、色彩光影、服化道、禁用项），具体构图与动作由分镜决定。
-// 只有与题材确实匹配的内置样图才作为封面，其余使用风格主色生成的海报占位，避免误导。
+import { composeDramaStyleId, DEFAULT_DRAMA_STYLE_ID, findComposedDramaStyle, formatDramaStylePrompt, parseDramaStyleId, type DramaStyleComposition, type DramaStyleFormId, type DramaStyleThemeId } from "./style-composition";
+
+export { composeDramaStyleId, DEFAULT_DRAMA_STYLE_ID, DRAMA_STYLE_FORMS, DRAMA_STYLE_THEMES, parseDramaStyleId, type DramaStyleComposition, type DramaStyleFormId, type DramaStyleThemeId } from "./style-composition";
+
+// 自由组合优先；既有风格保留为可选预设。风格只描述长期稳定的美术基线，画幅、构图与动作由作品设置和分镜决定。
 
 export type DramaStyleCategory = "live" | "3d" | "2d" | "art";
 
@@ -14,9 +16,11 @@ export type DramaStyle = {
     cover?: string;
     palette: [string, string, string];
     prompt: string;
+    /** 详情展示题材示例；生产提示词只取媒介和色彩光影。 */
+    detail: { medium: string; world: string; look: string; wardrobe: string; forbid: string };
 };
 
-type Spec = Omit<DramaStyle, "prompt"> & { medium?: string; world: string; look: string; wardrobe: string; forbid?: string };
+type Spec = Omit<DramaStyle, "prompt" | "detail"> & { medium?: string; world: string; look: string; wardrobe: string; forbid?: string };
 
 export const DRAMA_STYLE_CATEGORIES: Array<{ key: "all" | "hot" | DramaStyleCategory; label: string }> = [
     { key: "hot", label: "爆款" },
@@ -28,7 +32,7 @@ export const DRAMA_STYLE_CATEGORIES: Array<{ key: "all" | "hot" | DramaStyleCate
 ];
 
 const MEDIUM: Record<DramaStyleCategory, string> = {
-    live: "真人实拍短剧质感，电影级布光，真实皮肤纹理与毛孔，自然景深，竖屏构图主体突出，人物面部清晰可读、表情自然生动",
+    live: "真人实拍短剧质感，电影级布光，真实皮肤纹理与毛孔，自然景深，人物面部清晰可读、表情自然生动",
     "3d": "高品质 3D 动画渲染，建模精致，材质与光照物理可信，角色表情生动",
     "2d": "高品质 2D 动画漫剧，线稿清晰流畅，上色干净，角色五官稳定",
     art: "具有鲜明艺术语言的风格化画面，全剧统一笔触与材质",
@@ -55,7 +59,7 @@ const SPECS: Spec[] = [
         cover: cover("urban-live-action"),
         palette: ["#0f172a", "#334155", "#c8a96a"],
         world: "现代都市豪门：玻璃幕墙写字楼、顶层办公室、私人豪宅、豪车",
-        look: "冷灰蓝主色配香槟金点缀，高反差侧逆光勾勒轮廓，低机位仰拍强化压迫感",
+        look: "冷灰蓝主色配香槟金点缀，高反差侧逆光勾勒轮廓",
         wardrobe: "男主高定西装、女主职业套装或晚礼服，妆发精致",
     },
     {
@@ -65,6 +69,7 @@ const SPECS: Spec[] = [
         hot: true,
         tags: ["甜宠", "心动", "都市"],
         description: "奶油蜜桃色，柔光逆光，满屏心动。",
+        cover: cover("sweet-romance"),
         palette: ["#fde2e4", "#f7a1b5", "#fff1e6"],
         world: "都市日常：咖啡馆、公寓、街角、游乐园、海边",
         look: "奶油白与蜜桃粉主色，柔和逆光与发丝光、轻微光晕，肤色通透红润",
@@ -80,7 +85,7 @@ const SPECS: Spec[] = [
         description: "民政局、婚房与家宴，暖金色调的婚恋剧。",
         palette: ["#3f2a1d", "#c08457", "#fbe7c6"],
         world: "婚恋场景：民政局、婚房、家族宴席、公司与公寓",
-        look: "暖金与米白主色，室内柔和暖光，情绪戏用特写与浅景深",
+        look: "暖金与米白主色，柔和暖光，浅景深",
         wardrobe: "职场正装、居家服与婚礼礼服",
     },
     {
@@ -92,7 +97,7 @@ const SPECS: Spec[] = [
         description: "豪门宴会与家族冲突，华丽高对比。",
         palette: ["#1f1023", "#9d174d", "#f5d0a9"],
         world: "豪门家族：别墅大厅、宴会厅、珠宝店、名媛下午茶",
-        look: "酒红与香槟色主色，水晶吊灯暖光与冷色夜景对比，冲突场面硬光",
+        look: "酒红与香槟色主色，点状暖光与冷色暗部对比鲜明",
         wardrobe: "礼服、名牌套装、珠宝配饰，真假千金服装对比鲜明",
     },
     {
@@ -104,7 +109,7 @@ const SPECS: Spec[] = [
         description: "冷暖强反差，情绪大特写，节奏感强。",
         palette: ["#111827", "#7f1d1d", "#f59e0b"],
         world: "家族宴会、豪宅客厅、医院、雨夜街头",
-        look: "冷青阴影与暖橙主光强烈对比，反派场景偏冷压抑，主角高光时刻偏暖明亮",
+        look: "冷青阴影与暖橙主光强烈对比，暗部偏冷，高光明亮",
         wardrobe: "当代真实服化道，前后身份转变的服装反差",
     },
     {
@@ -116,7 +121,7 @@ const SPECS: Spec[] = [
         description: "低饱和硬朗色调，硬光强对比，气势张扬。",
         palette: ["#1c1917", "#57534e", "#b45309"],
         world: "豪门大宅、宴会厅、军营、街头对峙",
-        look: "低饱和褐灰主色配橙铜点缀，硬质顶光与侧光，主角气场镜头用低机位慢动作",
+        look: "低饱和褐灰主色配橙铜点缀，硬质顶光与侧光",
         wardrobe: "朴素便装与军装、黑色风衣的身份反差",
     },
     {
@@ -127,7 +132,7 @@ const SPECS: Spec[] = [
         description: "都市与山林交错，银针药香的奇人爽剧。",
         palette: ["#14261c", "#4d7c5a", "#e8dcc0"],
         world: "深山道观、都市医院、豪门病房、中医馆",
-        look: "青绿与米黄主色，山林雾气柔光，都市部分偏冷明亮",
+        look: "青绿与米黄主色，漫射柔光，阴影偏冷明亮",
         wardrobe: "布衣长衫与都市简装，银针、药箱等道具",
     },
     {
@@ -138,7 +143,7 @@ const SPECS: Spec[] = [
         description: "明亮温馨的家庭色调，萌娃视角。",
         palette: ["#fff7ed", "#fdba74", "#93c5fd"],
         world: "温馨公寓、幼儿园、游乐场、总裁办公室",
-        look: "明亮暖白主色，柔和均匀照明，儿童视角低机位",
+        look: "明亮暖白主色，柔和均匀照明",
         wardrobe: "可爱童装与都市时尚装",
         forbid: "阴暗恐怖元素",
     },
@@ -149,9 +154,10 @@ const SPECS: Spec[] = [
         hot: true,
         tags: ["宫斗", "权谋", "后宫"],
         description: "金红宫墙与锦缎华服，烛光暖调，庄重华丽。",
+        cover: cover("palace-hanfu"),
         palette: ["#5b1a18", "#a3332b", "#d9a441"],
         world: "古代宫廷：朱红宫墙、琉璃瓦、雕梁画栋的殿内、帷幔与烛台",
-        look: "正红、明黄、墨绿主色，暖色烛光与天光混合，构图对称庄重",
+        look: "正红、明黄、墨绿作色彩倾向，暖色主光与冷色柔光形成庄重的明暗层次",
         wardrobe: "考究的织锦华服、发髻步摇头冠，妆容精致",
         forbid: "现代物件",
     },
@@ -164,7 +170,7 @@ const SPECS: Spec[] = [
         description: "云海仙山、飘逸纱衣与克制的法术光效。",
         palette: ["#0e2a3b", "#5b8fa8", "#e6f0f2"],
         world: "云海仙山、悬空宫阙、竹林瀑布、宗门大殿",
-        look: "青白与天蓝主色，轻雾与体积光营造仙气，法术以克制的光效与粒子呈现",
+        look: "青白与天蓝主色，轻柔的体积光与克制的高光营造空灵质感",
         wardrobe: "飘逸多层纱衣、长发玉冠",
         forbid: "廉价特效与过曝",
     },
@@ -174,9 +180,10 @@ const SPECS: Spec[] = [
         category: "live",
         tags: ["武侠", "江湖", "快意"],
         description: "大漠客栈竹林，刀光剑影的写实武侠。",
+        cover: cover("wuxia-swordsman"),
         palette: ["#2b2116", "#8a6a3f", "#d9c4a0"],
         world: "客栈、竹林、大漠、渡口、山门",
-        look: "土黄与墨绿主色，自然光为主、逆光扬尘，打斗用高速与定格",
+        look: "土黄与墨绿主色，自然光为主，逆光勾勒纹理",
         wardrobe: "粗布劲装、斗笠披风、刀剑兵器",
     },
     {
@@ -200,7 +207,7 @@ const SPECS: Spec[] = [
         cover: cover("black-white-noir"),
         palette: ["#2b2118", "#7c5c3b", "#c9a46b"],
         world: "老上海弄堂、洋房、舞厅、报馆、火车站",
-        look: "复古褪色暖棕调与轻微胶片颗粒，侧窗光与台灯营造神秘感",
+        look: "复古褪色暖棕调与轻微胶片颗粒，柔和侧光与局部暖光营造神秘感",
         wardrobe: "旗袍、长衫、西式大衣与礼帽",
         forbid: "现代建筑与电子产品",
     },
@@ -210,6 +217,7 @@ const SPECS: Spec[] = [
         category: "live",
         tags: ["八零", "知青", "家庭"],
         description: "七八十年代小城与大院，暖黄怀旧滤色。",
+        cover: cover("era-nostalgia"),
         palette: ["#3f3a2e", "#8a7a52", "#e2c98d"],
         world: "家属大院、筒子楼、供销社、田间与小城街道",
         look: "暖黄偏绿的怀旧色调，柔和自然光，轻微胶片颗粒",
@@ -226,7 +234,7 @@ const SPECS: Spec[] = [
         cover: cover("suspense-noir"),
         palette: ["#0b1215", "#1f3a40", "#5eead4"],
         world: "雨夜街巷、审讯室、案发现场、老旧楼道",
-        look: "冷青低调主色，大面积暗部与单一硬光源，湿润反光地面，构图常用遮挡与偷窥视角",
+        look: "冷青低调主色，单一硬光源，大面积暗部衬出局部高光",
         wardrobe: "警服、风衣与当代便装",
         forbid: "明亮欢快色调",
     },
@@ -238,7 +246,7 @@ const SPECS: Spec[] = [
         description: "幽绿冷光与浓雾，中式民俗恐怖。",
         palette: ["#050a08", "#1d3b2f", "#9ca3af"],
         world: "老宅、祠堂、荒村、深夜医院、山间古道",
-        look: "幽绿与灰黑主色，底光与手电光，浓雾和大面积暗部",
+        look: "幽绿与灰黑主色，底光与束状硬光，大面积暗部",
         wardrobe: "当代便装与旧式寿衣、纸扎道具",
         forbid: "血腥肢解特写",
     },
@@ -250,7 +258,7 @@ const SPECS: Spec[] = [
         description: "灰黄废墟、尘埃体积光、粗粝写实。",
         palette: ["#2a2620", "#6b5d45", "#c2a36b"],
         world: "坍塌城市、废弃商场、临时营地、地下仓库",
-        look: "灰黄褪色主色，尘埃与烟雾中的体积光，粗粝材质与污渍",
+        look: "灰黄褪色主色，低对比体积光突出粗粝材质",
         wardrobe: "破损实用的户外装备、改装武器与物资",
     },
     {
@@ -273,7 +281,7 @@ const SPECS: Spec[] = [
         description: "现代办公冷白光，利落干练的商战质感。",
         palette: ["#0f1720", "#475569", "#e2e8f0"],
         world: "开放办公区、会议室、发布会、高端酒店",
-        look: "冷白与石墨灰主色，干净的顶光与窗光，会议对峙用正反打",
+        look: "冷白与石墨灰主色，干净的顶光与柔和侧光",
         wardrobe: "利落西装套装、通勤装",
     },
     {
@@ -285,7 +293,7 @@ const SPECS: Spec[] = [
         cover: cover("retro-hong-kong"),
         palette: ["#2a0f12", "#b91c1c", "#facc15"],
         world: "霓虹街道、茶餐厅、旧式公寓、码头",
-        look: "暖红与霓虹绿交织，明显胶片颗粒与轻微晕光，夜景为主",
+        look: "暖红与霓虹绿交织，明显胶片颗粒与轻微晕光",
         wardrobe: "垫肩西装、花衬衫、复古连衣裙",
     },
     {
@@ -297,7 +305,7 @@ const SPECS: Spec[] = [
         cover: cover("cyberpunk-neon"),
         palette: ["#0b0620", "#7c3aed", "#22d3ee"],
         world: "霓虹巨构城市、雨夜街市、全息广告、地下诊所",
-        look: "品红与青蓝撞色，强烈霓虹边缘光与湿润反光，烟雾弥漫",
+        look: "品红与青蓝撞色，强烈的彩色边缘光与润泽反光，低对比暗部",
         wardrobe: "机能风服装与义体元素",
     },
     {
@@ -309,7 +317,7 @@ const SPECS: Spec[] = [
         cover: cover("space-opera"),
         palette: ["#020617", "#1e3a8a", "#e2e8f0"],
         world: "飞船舱体、指挥舰桥、外星地表、空间站",
-        look: "冷白与深空蓝主色，舱内硬质面光与仪表屏幕光",
+        look: "冷白与深空蓝主色，硬质面光与局部冷色辉光",
         wardrobe: "功能性宇航服与制服，金属与复合材料",
     },
     {
@@ -318,9 +326,10 @@ const SPECS: Spec[] = [
         category: "live",
         tags: ["美食", "小店", "温情"],
         description: "暖橙烟火气，食物特写诱人。",
+        cover: cover("food-healing"),
         palette: ["#3b1d0e", "#ea580c", "#fde7c7"],
         world: "深夜食堂、街边小馆、后厨、菜市场",
-        look: "暖橙主色，蒸汽与逆光勾勒食物，微距特写质感诱人",
+        look: "暖橙主色，柔和逆光勾勒边缘，微距质感细腻",
         wardrobe: "厨师服、围裙与家常便装",
     },
     {
@@ -329,10 +338,61 @@ const SPECS: Spec[] = [
         category: "live",
         tags: ["乡村", "返乡", "创业"],
         description: "青山绿水与新农村，明亮正向。",
+        cover: cover("rural-life"),
         palette: ["#1f3b2a", "#4ade80", "#fef9c3"],
         world: "山村、梯田、果园、直播间、村委会",
-        look: "青绿与明黄主色，晴朗通透的日光，航拍式大远景",
+        look: "青绿与明黄主色，自然光感明亮通透",
         wardrobe: "当代乡村服装与工作服",
+    },
+    {
+        id: "live-tearjerker",
+        name: "虐恋催泪",
+        category: "live",
+        hot: true,
+        tags: ["虐恋", "追妻", "催泪"],
+        description: "雨夜、医院与离别车站，冷调低饱和，情绪特写。",
+        cover: cover("tearjerker"),
+        palette: ["#1e293b", "#64748b", "#cbd5e1"],
+        world: "雨夜街头、医院走廊、空旷公寓、车站与机场",
+        look: "冷青灰低饱和，点状高光虚化，柔和侧光贴近面部",
+        wardrobe: "素色大衣、衬衫与针织，妆容清淡带憔悴感",
+        forbid: "高饱和明快色调",
+    },
+    {
+        id: "live-neo-chinese",
+        name: "新中式都市",
+        category: "live",
+        tags: ["新中式", "非遗", "国潮"],
+        description: "茶室、园林与现代空间结合，雅致温润。",
+        cover: cover("neo-chinese"),
+        palette: ["#2b2118", "#8a6a4b", "#e9dcc6"],
+        world: "新中式茶室、苏式园林、非遗工坊、现代美术馆",
+        look: "暖木色与米白主调，斑驳自然光，质感温润",
+        wardrobe: "改良旗袍、新中式立领、真丝与棉麻面料",
+    },
+    {
+        id: "live-family",
+        name: "现实家庭",
+        category: "live",
+        tags: ["家庭", "婆媳", "现实"],
+        description: "老小区、菜市场与饭桌，真实生活质感。",
+        palette: ["#3f3f46", "#a8a29e", "#fde68a"],
+        world: "城市老小区、厨房饭桌、菜市场、医院、学校门口",
+        look: "自然写实布光，暖黄主光与柔和环境光混合，保留日常材质纹理",
+        wardrobe: "日常家居服与通勤装，素颜或淡妆",
+        forbid: "奢华布景、过度精修",
+    },
+    {
+        id: "live-western-fantasy",
+        name: "西幻史诗",
+        category: "live",
+        tags: ["西幻", "王国", "骑士"],
+        description: "古堡、雾林与王座厅，史诗级奇幻实拍。",
+        cover: cover("fantasy-3d"),
+        palette: ["#1c1917", "#57534e", "#d6b97b"],
+        world: "中世纪古堡、王座大厅、迷雾森林、山巅要塞",
+        look: "体积光层次柔和，暖金高光对比冷蓝暗部",
+        wardrobe: "铠甲、披风、宫廷礼服与皮革装束，细节做旧",
     },
 
     // ===== 3D 动画 =====
@@ -346,7 +406,7 @@ const SPECS: Spec[] = [
         palette: ["#0c1e2e", "#2c6e8f", "#f0c674"],
         medium: "高品质国产 3D 动画 CG 渲染，次世代建模，角色面部精致、保持东方审美，皮肤与布料有次表面散射",
         world: "云海仙山、宗门殿宇、秘境古林",
-        look: "冷青与金色主色，体积光与粒子法术光效华丽但不过曝",
+        look: "冷青与金色主色，体积光层次丰富，高光华丽但不过曝",
         wardrobe: "多层飘逸古装与精致发冠",
     },
     {
@@ -357,9 +417,9 @@ const SPECS: Spec[] = [
         tags: ["玄幻", "热血", "升级"],
         description: "斗气与魂力爆发，高燃战斗特效。",
         palette: ["#140c2b", "#7c3aed", "#fb923c"],
-        medium: "国产 3D 动画 CG 渲染，强战斗张力，动作夸张有力",
+        medium: "国产 3D 动画 CG 渲染，轮廓鲜明，明暗块面有力",
         world: "宗门广场、魔兽山脉、天空擂台、上古遗迹",
-        look: "暗紫与烈焰橙撞色，能量爆发的辉光与冲击波，战斗镜头快速推拉",
+        look: "暗紫与烈焰橙撞色，高亮辉光与暗部形成强烈反差",
         wardrobe: "劲装战袍、护甲与灵兽",
     },
     {
@@ -371,7 +431,7 @@ const SPECS: Spec[] = [
         palette: ["#3b0a0a", "#b91c1c", "#facc15"],
         medium: "电影级国产 3D 动画渲染，史诗感构图",
         world: "天庭、龙宫、神山、战场",
-        look: "金红主色与祥云纹样，强烈逆光与神性光晕",
+        look: "金红主色，强烈逆光与层叠光晕",
         wardrobe: "神将铠甲、仙衣羽冠与神兽",
     },
     {
@@ -380,6 +440,7 @@ const SPECS: Spec[] = [
         category: "3d",
         tags: ["写实", "史诗", "动作"],
         description: "接近 3A 游戏过场的电影级写实 CG。",
+        cover: cover("cg-realistic"),
         palette: ["#111111", "#3f3f46", "#a1a1aa"],
         medium: "电影级写实 3D CG，接近 3A 游戏过场动画，物理正确的光照与材质，毛发与布料细节丰富",
         world: "根据剧情的写实场景",
@@ -407,6 +468,7 @@ const SPECS: Spec[] = [
         category: "3d",
         tags: ["Q 版", "萌系", "搞笑"],
         description: "二三头身萌系角色，糖果色玩具质感。",
+        cover: cover("chibi-3d"),
         palette: ["#fdf2f8", "#f9a8d4", "#a5f3fc"],
         medium: "3D Q 版萌系风格，角色二至三头身，表情夸张可爱，材质如软胶玩具",
         world: "简洁可爱的场景",
@@ -445,8 +507,9 @@ const SPECS: Spec[] = [
         category: "3d",
         tags: ["萌宠", "拟人", "搞笑"],
         description: "毛茸茸的动物主角，表情丰富。",
+        cover: cover("pet-3d"),
         palette: ["#fef6e4", "#f4a261", "#8ecae6"],
-        medium: "3D 动画电影风格，动物角色拟人化，毛发细腻蓬松，表情丰富",
+        medium: "3D 动画电影风格，轮廓圆润，毛发细腻蓬松，表情丰富",
         world: "城市与家居的动物尺度视角",
         look: "温暖明亮色调，柔和光照",
         wardrobe: "简单的拟人服饰配件",
@@ -459,10 +522,22 @@ const SPECS: Spec[] = [
         tags: ["机甲", "科幻", "战斗"],
         description: "硬表面机甲与金属反射，工业感。",
         palette: ["#0b1120", "#475569", "#38bdf8"],
-        medium: "高精度 3D 硬表面渲染，机甲金属材质与磨损细节",
+        medium: "高精度 3D 硬表面渲染，金属材质反射与磨损细节清晰",
         world: "机库、废墟城市、太空战场",
-        look: "冷钢灰与电光蓝主色，强反射与推进器辉光",
+        look: "冷钢灰与电光蓝主色，强反射与局部辉光",
         wardrobe: "驾驶员战斗服与机甲涂装",
+    },
+    {
+        id: "3d-wuxia-game",
+        name: "3D 武侠游戏风",
+        category: "3d",
+        tags: ["武侠", "江湖", "游戏感"],
+        description: "次世代游戏 CG 质感的江湖，衣袂翻飞。",
+        palette: ["#111827", "#7f1d1d", "#f5d0a9"],
+        medium: "次世代武侠游戏 CG 风格 3D 渲染，布料与发丝模拟细腻",
+        world: "竹林、客栈、悬崖古道、山门",
+        look: "水墨层次，暖色侧光与冷色柔光对比，高光克制",
+        wardrobe: "飘逸长袍、束发冠、刀剑与斗笠",
     },
 
     // ===== 2D 漫剧 =====
@@ -488,10 +563,11 @@ const SPECS: Spec[] = [
         hot: true,
         tags: ["热血", "奇幻", "异世界"],
         description: "日式 TV 动画赛璐璐，鲜明光影。",
+        cover: cover("isekai-anime"),
         palette: ["#1e1b4b", "#6366f1", "#fda4af"],
         medium: "日式 TV 动画风格，赛璐璐两到三阶硬阴影，角色大眼高光、发丝分组清晰",
         world: "精细手绘动画背景",
-        look: "色彩鲜明，天空通透，光影对比清晰",
+        look: "色彩鲜明通透，光影对比清晰",
         wardrobe: "日系动画风格服装",
     },
     {
@@ -529,7 +605,7 @@ const SPECS: Spec[] = [
         palette: ["#fff1f2", "#fb7185", "#fde68a"],
         medium: "古风甜宠 2D 漫剧风格，线条柔美，上色粉嫩通透",
         world: "王府庭院、花园、集市、闺阁",
-        look: "樱粉与暖金配色，柔光与花瓣点缀",
+        look: "樱粉与暖金配色，柔光与细碎的散景高光",
         wardrobe: "精致古风襦裙与发饰",
     },
     {
@@ -542,7 +618,7 @@ const SPECS: Spec[] = [
         palette: ["#ecfccb", "#86efac", "#7dd3fc"],
         medium: "日系手绘动画电影风格，柔和水彩质感背景，角色线条柔和",
         world: "蓝天白云、繁茂植被、小镇与乡间",
-        look: "温暖午后阳光与斑驳光影，色彩清新明亮",
+        look: "温暖自然光与斑驳光影，色彩清新明亮",
         wardrobe: "朴素日常服装",
         forbid: "阴暗压抑",
     },
@@ -552,10 +628,11 @@ const SPECS: Spec[] = [
         category: "2d",
         tags: ["少女", "恋爱", "梦幻"],
         description: "梦幻粉紫、闪光花瓣与大眼细线条。",
+        cover: cover("shoujo-romance"),
         palette: ["#fdf4ff", "#e879f9", "#c4b5fd"],
         medium: "少女漫画动画风格，大眼睛带多层星光高光，线条细腻纤长",
         world: "校园、城堡、花园",
-        look: "梦幻粉紫配色，花瓣、光点与柔光",
+        look: "梦幻粉紫配色，细碎光点与柔光",
         wardrobe: "可爱或华丽的少女服饰",
         forbid: "粗犷画风、阴暗血腥",
     },
@@ -579,6 +656,7 @@ const SPECS: Spec[] = [
         category: "2d",
         tags: ["奇幻", "史诗", "原画"],
         description: "游戏原画厚涂，笔触与体积感强。",
+        cover: cover("painterly-epic"),
         palette: ["#1c1917", "#9a3412", "#fcd34d"],
         medium: "游戏原画级厚涂插画风格，厚重笔触与色块，体积感与光影塑造强",
         world: "史诗奇幻场景",
@@ -595,7 +673,7 @@ const SPECS: Spec[] = [
         palette: ["#0a0507", "#7f1d1d", "#d4d4d8"],
         medium: "暗黑哥特 2D 动画风格，线条锐利，阴影浓重",
         world: "古堡、教堂、月夜墓园",
-        look: "暗红与黑主色，冷月光与烛火",
+        look: "暗红与黑主色，冷柔光与暖色点光相映",
         wardrobe: "哥特礼服、披风与银饰",
         forbid: "明亮可爱色调",
     },
@@ -605,6 +683,7 @@ const SPECS: Spec[] = [
         category: "2d",
         tags: ["赛博", "未来", "机甲"],
         description: "霓虹撞色的未来都市动画，强发光。",
+        cover: cover("cyber-anime"),
         palette: ["#0f0524", "#db2777", "#06b6d4"],
         medium: "赛博朋克动画风格，日式动画线稿配霓虹撞色上色",
         world: "雨夜都市与全息界面",
@@ -623,6 +702,44 @@ const SPECS: Spec[] = [
         world: "简化的城市与室内场景",
         look: "明快的有限调色板，轻微投影",
         wardrobe: "简化的现代服装",
+    },
+    {
+        id: "2d-fantasy-adventure",
+        name: "奇幻冒险漫",
+        category: "2d",
+        tags: ["奇幻", "龙", "冒险"],
+        description: "巨龙、浮空岛与魔法，宏大明亮的冒险动画。",
+        cover: cover("fantasy-adventure"),
+        palette: ["#0c4a6e", "#f59e0b", "#fef3c7"],
+        world: "浮空岛、龙巢、魔法学院、异世界王都",
+        look: "高饱和天空蓝与金色高光，光束层次丰富，空间纵深分明",
+        wardrobe: "冒险者皮甲、法袍、骑士铠甲",
+    },
+    {
+        id: "2d-watercolor",
+        name: "水彩治愈",
+        category: "2d",
+        tags: ["水彩", "治愈", "文艺"],
+        description: "透明水彩晕染，柔和留白，适合温情故事。",
+        cover: cover("watercolor"),
+        palette: ["#e0f2fe", "#93c5fd", "#fbcfe8"],
+        medium: "手绘水彩动画风格，透明晕染与纸张纹理，线稿轻柔",
+        world: "小镇街道、花园、海边、阁楼书房",
+        look: "淡雅粉蓝主调，边缘自然渗化，大面积留白",
+        wardrobe: "简洁柔软的日常服装",
+        forbid: "厚重浓郁色块、强烈阴影",
+    },
+    {
+        id: "2d-chibi",
+        name: "Q 版搞笑漫",
+        category: "2d",
+        tags: ["Q 版", "沙雕", "搞笑"],
+        description: "大头小身，夸张表情与漫符，节奏轻快。",
+        palette: ["#fff7ed", "#fb923c", "#38bdf8"],
+        medium: "2D Q 版搞笑动画风格，2-3 头身比例，粗描边，夸张表情与漫画符号",
+        world: "简化的校园、办公室与家中场景",
+        look: "明快高饱和平涂，轻阴影，背景简洁突出角色",
+        wardrobe: "简化的标志性服装与配色",
     },
 
     // ===== 艺术风格 =====
@@ -671,10 +788,11 @@ const SPECS: Spec[] = [
         category: "art",
         tags: ["复古", "悬疑", "文艺"],
         description: "高反差黑白摄影，光影切割与颗粒。",
+        cover: cover("film-noir"),
         palette: ["#000000", "#525252", "#e5e5e5"],
         medium: "黑白电影风格，高反差单色影像，明显胶片颗粒",
         world: "街巷、室内与雨夜",
-        look: "硬光切割出几何光影，百叶窗阴影与烟雾",
+        look: "硬光切割出几何光影，条状阴影与局部漫射光交错",
         wardrobe: "复古西装与大衣",
         forbid: "任何彩色",
     },
@@ -684,6 +802,7 @@ const SPECS: Spec[] = [
         category: "art",
         tags: ["文艺", "怀旧", "爱情"],
         description: "柯达暖调色彩，颗粒与漏光。",
+        cover: cover("retro-film"),
         palette: ["#3b2f2f", "#c2410c", "#fcd9a8"],
         medium: "复古胶片摄影风格，真人质感，柔和高光滚降",
         world: "街头、海边、旧居",
@@ -711,7 +830,7 @@ const SPECS: Spec[] = [
         description: "不可能空间，柔光雾气与粉紫靛蓝。",
         cover: cover("surreal-dream"),
         palette: ["#1e1b4b", "#a78bfa", "#fbcfe8"],
-        medium: "超现实梦境风格，现实元素以不可能的方式组合，空间尺度失真",
+        medium: "超现实梦境风格，边缘虚实交替，柔和晕染与细腻材质对照",
         world: "漂浮建筑、无限楼梯、镜面海",
         look: "柔和雾气与漫射光，低对比粉紫与靛蓝",
         wardrobe: "简洁象征性的服装",
@@ -757,6 +876,47 @@ const SPECS: Spec[] = [
         forbid: "平滑抗锯齿、写实照片",
     },
     {
+        id: "art-ukiyoe",
+        name: "浮世绘",
+        category: "art",
+        tags: ["日式", "古典", "版画"],
+        description: "木版画线条与平面色块，传统日式构图。",
+        cover: cover("ukiyo-e"),
+        palette: ["#1e3a5f", "#c2410c", "#f5e6c8"],
+        medium: "日本浮世绘木版画风格，粗细变化的轮廓线，平面色块与纸张肌理",
+        world: "江户街巷、海浪、山景、町屋",
+        look: "靛蓝、朱红与米黄的传统配色，平面化透视",
+        wardrobe: "和服、浴衣与传统发髻",
+        forbid: "写实光影、3D 渲染感",
+    },
+    {
+        id: "art-woodcut",
+        name: "黑白版画",
+        category: "art",
+        tags: ["版画", "粗粝", "寓言"],
+        description: "刻刀线条与强黑白对比，适合寓言与暗黑故事。",
+        cover: cover("woodcut-print"),
+        palette: ["#0a0a0a", "#525252", "#f5f5f4"],
+        medium: "木刻 / 麻胶版画风格，刻刀线条与排线明暗，强烈黑白对比",
+        world: "荒野、村庄、城镇与象征性场景",
+        look: "以黑白为主，可点缀单一强调色",
+        wardrobe: "简化造型，轮廓清晰",
+        forbid: "渐变柔光、照片质感",
+    },
+    {
+        id: "art-guochao-landscape",
+        name: "青绿山水",
+        category: "art",
+        tags: ["国风", "山水", "仙境"],
+        description: "青绿重彩山水，云雾缭绕，适合仙侠与神话。",
+        palette: ["#134e4a", "#5eead4", "#fef3c7"],
+        medium: "中国青绿山水画风格，石青石绿重彩，工整勾勒与渲染",
+        world: "仙山、云海、瀑布、亭台楼阁",
+        look: "青绿与金色点缀，浓淡分层，散点透视",
+        wardrobe: "宽袍广袖、飘带与古风发饰",
+        forbid: "现代元素、写实照片质感",
+    },
+    {
         id: "art-tech",
         name: "未来科技",
         category: "art",
@@ -764,9 +924,9 @@ const SPECS: Spec[] = [
         description: "极简科技质感，冷白与发光线条。",
         cover: cover("future-tech"),
         palette: ["#0f172a", "#38bdf8", "#f8fafc"],
-        medium: "未来科技概念风格，极简干净的空间，金属与玻璃材质",
+        medium: "未来科技概念渲染风格，线条简洁，材质反射清晰",
         world: "实验室、展厅、数据空间",
-        look: "冷白与电光蓝，发光线条与半透明界面",
+        look: "冷白与电光蓝，明亮轮廓光与半透明质感",
         wardrobe: "极简未来感服装",
         forbid: "杂乱场景、复古元素",
     },
@@ -774,16 +934,49 @@ const SPECS: Spec[] = [
 
 function compile(spec: Spec): DramaStyle {
     const { medium, world, look, wardrobe, forbid, ...style } = spec;
-    const prompt = [medium || MEDIUM[spec.category], `题材场景：${world}`, `色彩光影：${look}`, `服化道：${wardrobe}`, `禁止：${FORBID[spec.category]}${forbid ? `、${forbid}` : ""}`].join("。");
-    return { ...style, prompt };
+    const detail = { medium: medium || MEDIUM[spec.category], world, look, wardrobe, forbid: `${FORBID[spec.category]}${forbid ? `、${forbid}` : ""}` };
+    return { ...style, prompt: formatDramaStylePrompt(detail), detail };
 }
 
 export const DRAMA_STYLES: DramaStyle[] = SPECS.map(compile);
 
-export const DEFAULT_DRAMA_STYLE_ID = "live-ceo";
+export function findDramaStyle(id: string): DramaStyle | undefined {
+    return findComposedDramaStyle(id) || DRAMA_STYLES.find((style) => style.id === id);
+}
 
-export function findDramaStyle(id: string) {
-    return DRAMA_STYLES.find((style) => style.id === id);
+const PRESET_THEME_GROUPS: Array<{ themeId: DramaStyleThemeId; ids: string[] }> = [
+    {
+        themeId: "urban",
+        ids: ["live-ceo", "live-heiress", "live-rebirth", "live-warlord", "live-doctor", "live-workplace", "live-family", "live-neo-chinese", "live-food", "3d-pixar", "3d-pet", "2d-webtoon", "2d-manhua", "2d-comic", "2d-flat", "2d-chibi"],
+    },
+    { themeId: "romance", ids: ["live-sweet", "live-flash", "live-baby", "live-tearjerker", "2d-ancient-sweet", "2d-shoujo"] },
+    { themeId: "xuanhuan", ids: ["live-xianxia", "3d-guoman", "3d-xuanhuan", "3d-myth", "2d-guofeng", "art-papercut", "art-guochao-landscape"] },
+    { themeId: "apocalypse", ids: ["live-apocalypse"] },
+    { themeId: "palace", ids: ["live-palace", "art-gongbi", "art-oil"] },
+    { themeId: "wuxia", ids: ["live-wuxia", "3d-wuxia-game", "art-ink"] },
+    { themeId: "campus", ids: ["live-campus", "3d-toon"] },
+    { themeId: "suspense", ids: ["live-suspense", "live-horror", "art-noir"] },
+    { themeId: "scifi", ids: ["live-cyber", "live-scifi", "3d-mecha", "2d-cyber-anime", "art-tech"] },
+    { themeId: "rural", ids: ["live-farm", "live-rural", "2d-healing"] },
+    { themeId: "historical", ids: ["live-republic", "live-era", "live-hk", "art-film", "art-wes", "art-ukiyoe"] },
+    { themeId: "fantasy", ids: ["live-western-fantasy", "2d-anime", "2d-painterly", "2d-dark", "2d-fantasy-adventure", "art-dream", "art-storybook"] },
+];
+const presetThemes = new Map(PRESET_THEME_GROUPS.flatMap(({ themeId, ids }) => ids.map((id) => [id, themeId] as const)));
+const CATEGORY_FORM: Record<DramaStyleCategory, DramaStyleFormId> = { live: "realistic", "3d": "3d", "2d": "2d", art: "semi-realistic" };
+
+/** 预设只提供开始自由组合时的轴选项；未操作时仍保留原预设的完整提示词。 */
+export function getDramaStyleComposition(id: string): DramaStyleComposition | undefined {
+    const composition = parseDramaStyleId(id);
+    if (composition) return composition;
+    const preset = DRAMA_STYLES.find((style) => style.id === id);
+    if (!preset) return undefined;
+    const photographic = ["art-noir", "art-film", "art-wes"].includes(id);
+    return { formId: photographic ? "realistic" : CATEGORY_FORM[preset.category], themeId: presetThemes.get(id) || "story" };
+}
+
+export function updateDramaStyleComposition(id: string, patch: Partial<DramaStyleComposition>): string {
+    const current = getDramaStyleComposition(id) || parseDramaStyleId(DEFAULT_DRAMA_STYLE_ID)!;
+    return composeDramaStyleId(patch.formId ?? current.formId, patch.themeId ?? current.themeId);
 }
 
 export function styleCoverBackground(style: Pick<DramaStyle, "cover" | "palette">) {

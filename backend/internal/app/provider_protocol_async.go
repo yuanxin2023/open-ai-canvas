@@ -10,10 +10,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/protocol"
 )
 
@@ -56,7 +59,11 @@ func uploadProtocolMedia(ctx context.Context, input canvasGenerationInput, adapt
 				if err != nil {
 					return err
 				}
-				body, err := executeProtocolRequest(withProviderRequestKind(ctx, "upload"), input.Config, spec)
+				uploadConfig := input.Config
+				if input.Config.InterfaceType == string(model.ChannelInterfaceEvoLinkSeedAudio) {
+					uploadConfig.BaseURL = "https://files-api.evolink.ai"
+				}
+				body, err := executeProtocolRequest(withProviderRequestKind(ctx, "upload"), uploadConfig, spec)
 				if err != nil {
 					return fmt.Errorf("上传参考素材失败：%w", err)
 				}
@@ -80,6 +87,100 @@ func uploadProtocolMedia(ctx context.Context, input canvasGenerationInput, adapt
 		}
 	}
 	return nil
+}
+
+type protocolHTTPReceipt struct {
+	parse  func([]byte) (protocol.CreateResult, error)
+	result protocol.CreateResult
+	err    error
+	parsed bool
+}
+
+func (receipt *protocolHTTPReceipt) decode(body []byte) (protocol.CreateResult, error) {
+	if !receipt.parsed {
+		receipt.result, receipt.err = receipt.parse(body)
+		receipt.parsed = true
+	}
+	return receipt.result, receipt.err
+}
+
+func withProtocolHTTPReceipt(ctx context.Context, receipt *protocolHTTPReceipt) context.Context {
+	if metadata, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext); ok {
+		metadata.ProtocolReceipt = receipt
+		return context.WithValue(ctx, providerAnalyticsKey{}, metadata)
+	}
+	return ctx
+}
+
+func submitProtocolMediaTask(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, request protocol.GenerationRequest, spec protocol.RequestSpec) (protocol.CreateResult, error) {
+	receipt := protocolHTTPReceipt{parse: func(body []byte) (protocol.CreateResult, error) {
+		if parser, ok := adapter.(protocol.RequestAwareCreateParser); ok {
+			return parser.ParseCreateWithRequest(ctx, request, body)
+		}
+		return adapter.ParseCreate(ctx, body)
+	}}
+	if adapter.Metadata().Poll != "" {
+		ctx = withProtocolHTTPReceipt(ctx, &receipt)
+	}
+	lookup, hasLookup := adapter.(protocol.ReceiptAdapter)
+	hasLookup = hasLookup && lookup.ReceiptPolicy() != nil
+	body, streamed, err := executeIdempotentProtocolCreate(ctx, input, spec, adapter.Metadata().IdempotentCreate && !hasLookup)
+	if err == nil {
+		if streamed != nil {
+			return protocol.CreateResult{Status: protocol.StatusSucceeded, Result: streamed}, nil
+		}
+		created, decodeErr := receipt.decode(body)
+		if !hasLookup || (decodeErr == nil && (created.TaskID != "" || created.Status == protocol.StatusFailed || created.Status == protocol.StatusCancelled || created.Result != nil)) {
+			return created, decodeErr
+		}
+	} else if !hasLookup || ctx.Err() != nil || !retryableReceiptLookup(err) {
+		return protocol.CreateResult{}, err
+	}
+	taskID, err := lookupProtocolSubmission(ctx, input.Config, request, lookup, providerRetryAfter(err))
+	return protocol.CreateResult{TaskID: taskID, Status: protocol.StatusPending, QueueAhead: -1}, err
+}
+
+func lookupProtocolSubmission(ctx context.Context, config providerConfig, request protocol.GenerationRequest, lookup protocol.ReceiptAdapter, delay time.Duration) (string, error) {
+	spec, err := lookup.BuildReceipt(ctx, protocol.RequestContext{BaseURL: config.BaseURL, Request: request})
+	if err == nil {
+		for attempt := 1; attempt <= idempotentCreateAttempts; attempt++ {
+			if err = sleepContext(ctx, delay); err != nil {
+				break
+			}
+			var body []byte
+			body, err = executeProtocolRequest(withProviderRequestKind(ctx, "receipt"), config, spec)
+			if err == nil {
+				var state protocol.ReceiptResult
+				state, err = lookup.ParseReceipt(ctx, body)
+				if err == nil && state.State == protocol.ReceiptProcessing {
+					delay = 2 * time.Second
+					err = errors.New("原订单仍在受理中")
+					continue
+				}
+				if err == nil && state.State == protocol.ReceiptRejected {
+					return "", errors.New("原订单未受理")
+				}
+				if err == nil {
+					taskID := state.TaskID
+					if persistErr := recordProtocolProviderTask(ctx, taskID); persistErr != nil {
+						return "", fmt.Errorf("保存上游回执任务 ID %s 失败：%w", taskID, persistErr)
+					}
+					return taskID, nil
+				}
+				break
+			}
+			if !retryableReceiptLookup(err) {
+				break
+			}
+			delay = max(time.Duration(attempt)*10*time.Second, providerRetryAfter(err))
+		}
+	}
+	return "", routeDispatchUncertainError{fmt.Sprintf("原订单 %s 的提交回执尚未确认，请使用原订单键核对：%v", request.Extra["idempotencyKey"], err)}
+}
+
+func retryableReceiptLookup(err error) bool {
+	var networkError net.Error
+	return retryableIdempotentCreate(err) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || (errors.As(err, &networkError) && networkError.Timeout())
 }
 
 // executeIdempotentProtocolCreate 只在清单声明 idempotentCreate 时重试 create：上游以宿主幂等键
@@ -124,8 +225,8 @@ func recordProtocolProviderTask(ctx context.Context, providerTaskID string) erro
 
 // detachedProtocolPending 生成分离式回查的“继续等待”信号；stage 为上游给出的可读阶段，
 // queueAhead 为前面的条数（-1 表示未知），用来决定下次回查间隔。
-func detachedProtocolPending(taskID string, stage string, queueAhead int) error {
-	return providerStatePendingError{TaskID: taskID, Stage: truncateRunes(strings.TrimSpace(stage), 120), Detached: true, PollDelay: detachedPollDelay(queueAhead)}
+func detachedProtocolPending(taskID string, stage string, queueAhead int, retryAfter time.Duration) error {
+	return providerStatePendingError{TaskID: taskID, Stage: truncateRunes(strings.TrimSpace(stage), 120), Detached: true, PollDelay: max(detachedPollDelay(queueAhead), retryAfter)}
 }
 
 // detachedPollDelay 按排队位置拉长回查间隔：前面几百条时一两分钟内不可能轮到，

@@ -94,6 +94,17 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 			} else if !ecommerceTaskUsesModel(setting.visionRef(), req.LogicalModelID, normalizedInput) {
 				return nil, InvalidModelSelection("电商 Agent 识图模型已由管理员更新，请刷新页面后重试")
 			}
+			// 工作台走通用任务队列，阶段思考意图同模型一样由后台配置决定，不能信任客户端覆盖。
+			thinking := setting.VisionThinkingLevel
+			if stage == "planning" {
+				thinking = setting.ThinkingLevel
+			}
+			options, _ := normalizedInput["textOptions"].(map[string]any)
+			if options == nil {
+				options = map[string]any{}
+			}
+			options["thinkingLevel"] = defaultString(strings.TrimSpace(thinking), ThinkingIntentAuto)
+			normalizedInput["textOptions"] = options
 		}
 	}
 	// 视频处理（kind=processing）以源视频为主体，不要求 prompt；提示词由服务端生成，
@@ -194,6 +205,14 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		return nil, capacityErr
 	}
 	task := model.Task{ID: newID(), UserID: userID, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID, Type: taskType, WorkbenchKind: workbenchKind, Status: model.TaskStatusQueued, Stage: "等待队列调度", Progress: 5, Prompt: prompt, Operation: req.Operation, Provider: req.Provider, Model: req.Model}
+	var selected *model.ChannelModel
+	if routed != nil {
+		selected = &routed.ChannelModel
+	}
+	task.ProtocolBindingJSON, err = s.captureTaskProtocolBinding(normalizedInput, selected)
+	if err != nil {
+		return nil, err
+	}
 	if req.admission != nil {
 		task.ID = req.admission.ID
 		task.AgentRunID = req.admission.AgentRunID
@@ -280,6 +299,10 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	err = s.createTaskWithinStorageQuota(&task, billingOrder, policy)
 	if errors.Is(err, repository.ErrActiveTaskLimit) {
 		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", policy.Task.ActiveTaskLimit))
+	}
+	var poolErr *repository.InsufficientPoolCreditsError
+	if errors.As(err, &poolErr) {
+		return nil, BadAuthRequest(poolErr.Error())
 	}
 	if errors.Is(err, repository.ErrInsufficientCredits) {
 		return nil, InsufficientCredits()
@@ -428,6 +451,7 @@ func applyRoutedProviderSelection(input map[string]any, routed *RoutedModel) map
 	// interfaceType；缺失会让依赖协议的尺寸换算（比例 → 像素）静默跳过，把 16:9 这类比例
 	// 原样发给只认 WIDTHxHEIGHT 的上游（OpenAI Images 直接拒绝）。
 	nextConfig["interfaceType"] = string(routed.ChannelModel.Protocol)
+	nextConfig["protocolRelease"], nextConfig["priceRevision"], nextConfig["profileRevision"] = routed.ChannelModel.ProtocolRelease, routed.ChannelModel.PriceVersion, routed.ChannelModel.CapabilityVersion
 	providerModelKey := routed.ChannelModel.ProviderModelKey
 	if routed.PriceTier != nil {
 		nextConfig["priceTierId"] = routed.PriceTier.ID
@@ -773,6 +797,7 @@ func (s *Service) resolveSystemChannelModelSelection(access *userGroupAccess, in
 	nextConfig["priceTierId"] = priceTier.ID
 	nextConfig["providerModelKey"] = firstNonEmpty(priceTier.ProviderModelKey, channelModel.ProviderModelKey, channelModel.ModelKey)
 	nextConfig["interfaceType"] = string(channelModel.Protocol)
+	nextConfig["protocolRelease"], nextConfig["priceRevision"], nextConfig["profileRevision"] = channelModel.ProtocolRelease, channelModel.PriceVersion, channelModel.CapabilityVersion
 	nextConfig["apiFormat"] = channelAPIFormatForProtocol(channel.APIFormat, channelModel.Protocol)
 	return input, nil
 }

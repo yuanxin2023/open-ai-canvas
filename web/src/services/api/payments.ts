@@ -172,8 +172,8 @@ export function createPaymentOrder(input: { productId: string; providerId: strin
 
 export type PaymentOrderFilter = "all" | "unpaid" | "completed" | "failed" | "closed";
 
-export function listPaymentOrders(params: { status?: PaymentOrderFilter; page?: number; pageSize?: number } = {}) {
-    return http.get<{ orders: PaymentOrder[]; total: number; page: number; pageSize: number }>("/payments/orders", { params });
+export function listPaymentOrders(params: { status?: PaymentOrderFilter; page?: number; pageSize?: number } = {}, options?: { signal?: AbortSignal }) {
+    return http.get<{ orders: PaymentOrder[]; total: number; page: number; pageSize: number }>("/payments/orders", { params: compactApiParams(params), signal: options?.signal });
 }
 
 export function getPaymentOrder(id: string) {

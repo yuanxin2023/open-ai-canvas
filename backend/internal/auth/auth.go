@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -31,22 +33,31 @@ const usernameChangeWindow = 30 * 24 * time.Hour
 type AuthError = kernel.AppError
 
 type RegisterRequest struct {
-	LoginContext  LoginContext `json:"-"`
-	Username      string       `json:"username,omitempty"`
-	Email         string       `json:"email"`
-	EmailCode     string       `json:"emailCode"`
-	Phone         string       `json:"phone,omitempty"`
-	SMSCode       string       `json:"smsCode,omitempty"`
-	Ticket        string       `json:"ticket,omitempty"`
-	Password      string       `json:"password"`
-	ReferralCode  string       `json:"referralCode,omitempty"`
-	AcceptedTerms bool         `json:"acceptedTerms"`
+	wechatRegistration *model.OAuthState
+	Context            context.Context `json:"-"`
+	LoginContext       LoginContext    `json:"-"`
+	Username           string          `json:"username"`
+	Email              string          `json:"email"`
+	EmailCode          string          `json:"emailCode"`
+	Phone              string          `json:"phone"`
+	SMSCode            string          `json:"smsCode"`
+	Ticket             string          `json:"ticket"`
+	DisplayName        string          `json:"displayName"`
+	Password           string          `json:"password"`
+	AcceptedTerms      bool            `json:"acceptedTerms"`
+	ReferralCode       string          `json:"referralCode"`
+	TurnstileToken     string          `json:"turnstileToken"`
 }
 
 type LoginRequest struct {
-	LoginContext LoginContext `json:"-"`
-	Username     string       `json:"username"`
-	Password     string       `json:"password"`
+	Context      context.Context `json:"-"`
+	LoginContext LoginContext    `json:"-"`
+	Username     string          `json:"username"`
+	Password     string          `json:"password"`
+	// AutoRegister 由登录注册一体表单提交：账号不存在且允许注册时返回 account_not_registered，
+	// 客户端据此在同一表单补齐注册信息，不再提示“密码不正确”。
+	AutoRegister   bool   `json:"autoRegister"`
+	TurnstileToken string `json:"turnstileToken"`
 }
 
 type LoginEnvironment struct {
@@ -72,18 +83,24 @@ type ChangePasswordRequest struct {
 
 type PublicAuthSettings struct {
 	VerificationPolicy
-	SMSBindingAvailable    bool   `json:"smsBindingAvailable"`
-	EmailBindingAvailable  bool   `json:"emailBindingAvailable"`
-	FirstUser              bool   `json:"firstUser"`
-	RegistrationEnabled    bool   `json:"registrationEnabled"`
-	LinuxDOEnabled         bool   `json:"linuxdoEnabled"`
-	EmailEnabled           bool   `json:"emailEnabled"`
-	EmailCodeRequired      bool   `json:"emailCodeRequired"`
-	AgreementTitle         string `json:"agreementTitle,omitempty"`
-	AgreementContent       string `json:"agreementContent,omitempty"`
-	EmailFirstRegistration bool   `json:"emailFirstRegistration"`
-	ReferralEnabled        bool   `json:"referralEnabled"`
-	LoginMode              string `json:"loginMode"`
+	SMSBindingAvailable       bool   `json:"smsBindingAvailable"`
+	EmailBindingAvailable     bool   `json:"emailBindingAvailable"`
+	FirstUser                 bool   `json:"firstUser"`
+	RegistrationEnabled       bool   `json:"registrationEnabled"`
+	LinuxDOEnabled            bool   `json:"linuxdoEnabled"`
+	EmailEnabled              bool   `json:"emailEnabled"`
+	EmailCodeRequired         bool   `json:"emailCodeRequired"`
+	AgreementTitle            string `json:"agreementTitle,omitempty"`
+	AgreementContent          string `json:"agreementContent,omitempty"`
+	EmailFirstRegistration    bool   `json:"emailFirstRegistration"`
+	ReferralEnabled           bool   `json:"referralEnabled"`
+	LoginMode                 string `json:"loginMode"`
+	WechatEnabled             bool   `json:"wechatEnabled"`
+	OIDCEnabled               bool   `json:"oidcEnabled"`
+	EmailRequired             bool   `json:"emailRequired"`
+	EmailVerificationRequired bool   `json:"emailVerificationRequired"`
+	TurnstileEnabled          bool   `json:"turnstileEnabled"`
+	TurnstileSiteKey          string `json:"turnstileSiteKey,omitempty"`
 }
 
 type AuthSessionResult struct {
@@ -122,6 +139,10 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 	if err != nil {
 		return nil, err
 	}
+	turnstile, err := s.publicTurnstileSetting()
+	if err != nil {
+		return nil, err
+	}
 	if count == 0 {
 		// 首个管理员同样要看到服务协议，不能因为跳过注册校验就丢失协议字段。
 		agreementTitle, agreementContent := s.RegistrationAgreement()
@@ -130,7 +151,7 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 		if _, registration, err := s.readRegistrationSetting(); err == nil {
 			loginMode = normalizeLoginMode(registration.LoginMode)
 		}
-		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, LoginMode: loginMode, EmailFirstRegistration: true}, nil
+		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, LoginMode: loginMode, EmailFirstRegistration: true, EmailRequired: true, TurnstileEnabled: turnstile.Enabled, TurnstileSiteKey: turnstile.SiteKey}, nil
 	}
 	referralEnabled := false
 	if checker, ok := s.host.(interface{ ReferralEnabled() (bool, error) }); ok {
@@ -170,19 +191,25 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 	p.SMSAndEmailRegistration = p.SMSAndEmailRegistration && smsRegister && emailEnabled
 	agreementTitle, agreementContent := s.RegistrationAgreement()
 	return &PublicAuthSettings{
-		VerificationPolicy:     p,
-		EmailFirstRegistration: true,
-		ReferralEnabled:        referralEnabled,
-		SMSBindingAvailable:    smsBind,
-		EmailBindingAvailable:  emailEnabled,
-		FirstUser:              false,
-		RegistrationEnabled:    registration.Enabled,
-		LinuxDOEnabled:         s.LinuxDOEnabled(),
-		EmailEnabled:           emailEnabled,
-		EmailCodeRequired:      p.EmailRegistration || p.SMSAndEmailRegistration,
-		AgreementTitle:         agreementTitle,
-		AgreementContent:       agreementContent,
-		LoginMode:              normalizeLoginMode(registration.LoginMode),
+		VerificationPolicy:        p,
+		EmailFirstRegistration:    true,
+		ReferralEnabled:           referralEnabled,
+		SMSBindingAvailable:       smsBind,
+		EmailBindingAvailable:     emailEnabled,
+		FirstUser:                 false,
+		RegistrationEnabled:       registration.Enabled,
+		LinuxDOEnabled:            s.LinuxDOEnabled(),
+		EmailEnabled:              emailEnabled,
+		EmailCodeRequired:         p.EmailRegistration || p.SMSAndEmailRegistration,
+		AgreementTitle:            agreementTitle,
+		AgreementContent:          agreementContent,
+		LoginMode:                 normalizeLoginMode(registration.LoginMode),
+		WechatEnabled:             s.WechatEnabled(),
+		OIDCEnabled:               readOIDCConfig().enabled(),
+		EmailRequired:             true,
+		EmailVerificationRequired: true,
+		TurnstileEnabled:          turnstile.Enabled,
+		TurnstileSiteKey:          turnstile.SiteKey,
 	}, nil
 }
 
@@ -195,6 +222,9 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 }
 
 func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment LoginEnvironment) (*AuthSessionResult, error) {
+	if err := s.VerifyTurnstile(req.Context, req.TurnstileToken, req.LoginContext.IP); err != nil {
+		return nil, err
+	}
 	if !req.AcceptedTerms {
 		return nil, kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
 	}
@@ -205,8 +235,10 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 			return nil, err
 		}
 	}
-	if err := ValidatePassword(req.Password); err != nil {
-		return nil, err
+	if req.wechatRegistration == nil || req.Password != "" {
+		if err := ValidatePassword(req.Password); err != nil {
+			return nil, err
+		}
 	}
 	requestedUsername := NormalizeUsername(req.Username)
 	if requestedUsername != "" {
@@ -223,23 +255,29 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 	var verifiedCode *model.EmailVerificationCode
 	var verification *model.AuthVerification
 	phone := ""
-	if count == 0 && email == "" {
+	if email == "" {
 		return nil, kernel.BadAuthRequest("请输入邮箱")
 	}
 	if count > 0 {
-		enabled, err := s.RegistrationEnabled()
+		_, registration, err := s.readRegistrationSetting()
 		if err != nil {
 			return nil, err
 		}
-		if !enabled {
+		if !registration.Enabled {
 			return nil, kernel.Forbidden("管理员未开放新用户注册")
+		}
+		if email != "" {
+			if err := s.validateRegistrationEmailDomain(email); err != nil {
+				return nil, err
+			}
 		}
 		if req.Ticket != "" {
 			verification, err = s.verifyTicket("register", VerificationConfirm{Ticket: req.Ticket, EmailCode: req.EmailCode, SMSCode: req.SMSCode})
 			if err != nil {
 				return nil, err
 			}
-			if verification.Email != email || (verification.Phone != "" && strings.TrimSpace(req.Phone) != verification.Phone && "+86"+strings.TrimSpace(req.Phone) != verification.Phone) || (verification.Phone == "" && req.Phone != "") {
+			// 短信验证时邮箱可以另填，按未验证保存；邮箱验证时提交的邮箱必须与验证码一致。
+			if (verification.Email != "" && verification.Email != email) || (verification.Email == "" && verification.Method != "sms") || (verification.Phone != "" && strings.TrimSpace(req.Phone) != verification.Phone && "+86"+strings.TrimSpace(req.Phone) != verification.Phone) || (verification.Phone == "" && req.Phone != "") {
 				return nil, invalidVerification()
 			}
 			phone = verification.Phone
@@ -261,9 +299,6 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 			}
 			if email == "" {
 				return nil, kernel.BadAuthRequest("请输入邮箱")
-			}
-			if err := s.validateRegistrationEmailDomain(email); err != nil {
-				return nil, err
 			}
 			verifiedCode, err = s.VerifyRegistrationEmailCode(email, req.EmailCode)
 			if err != nil {
@@ -289,9 +324,12 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 			return nil, err
 		}
 	}
-	passwordHash, err := HashPassword(req.Password)
-	if err != nil {
-		return nil, err
+	passwordHash := ""
+	if req.Password != "" {
+		passwordHash, err = HashPassword(req.Password)
+		if err != nil {
+			return nil, err
+		}
 	}
 	now := time.Now()
 	user := model.User{
@@ -300,18 +338,27 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 		PasswordHash: passwordHash, RegistrationIP: environment.IPAddress,
 		CreatedAt: now, UpdatedAt: now,
 	}
-	if count == 0 {
+	if count == 0 && req.wechatRegistration == nil {
 		user.Role, user.AdminLevel = model.UserRoleAdmin, model.AdminLevelFull
 	}
-	if verification != nil {
-		if email != "" {
+	createUser := func(repo *repository.Repository) error {
+		if verification != nil {
+			if verification.Email != "" {
+				user.EmailVerifiedAt = &now
+			}
+			if phone != "" {
+				user.PhoneVerifiedAt = &now
+			}
+			return repo.CreateUserWithVerification(&user, verification.ID, req.ReferralCode)
+		}
+		if verifiedCode != nil {
 			user.EmailVerifiedAt = &now
+			return repo.CreateUserWithEmailVerification(&user, verifiedCode.ID, now, req.ReferralCode)
 		}
-		if phone != "" {
-			user.PhoneVerifiedAt = &now
-		}
-	} else if verifiedCode != nil {
-		user.EmailVerifiedAt = &now
+		return repo.CreateRegisteredUser(&user)
+	}
+	if count == 0 && req.wechatRegistration != nil {
+		return nil, kernel.Forbidden("请先创建本地管理员账号")
 	}
 	created := false
 	for attempt := 0; attempt < 32; attempt++ {
@@ -322,12 +369,30 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 			user.Username = kernel.DefaultLoginUsernameCandidate(email, user.ID, attempt)
 		}
 		user.DisplayName, user.ProfileName = user.Username, user.Username
-		if verification != nil {
-			err = s.repo.CreateUserWithVerification(&user, verification.ID, req.ReferralCode)
-		} else if verifiedCode != nil {
-			err = s.repo.CreateUserWithEmailVerification(&user, verifiedCode.ID, now, req.ReferralCode)
+		if req.wechatRegistration != nil {
+			user.DisplayName = NormalizeDisplayName(req.DisplayName, user.Username)
+			user.ProfileName = user.DisplayName
+		}
+		if pending := req.wechatRegistration; pending != nil {
+			err = s.repo.Transaction(func(repo *repository.Repository) error {
+				state, err := repo.ConsumeOAuthState(wechatRegistrationProvider, pending.StateHash)
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return kernel.BadAuthRequest("微信注册已过期或已完成，请重新登录")
+				}
+				if err != nil {
+					return err
+				}
+				var profile wechatProfile
+				if state.ID != pending.ID || json.Unmarshal([]byte(state.ProfileJSON), &profile) != nil || profile.Subject == "" {
+					return kernel.BadAuthRequest("微信注册身份无效")
+				}
+				if err := createUser(repo); err != nil {
+					return err
+				}
+				return repo.CreateUserIdentity(&model.UserIdentity{ID: kernel.NewID(), UserID: user.ID, Provider: "wechat", Subject: profile.Subject, ProviderUsername: profile.Name, AvatarURL: profile.AvatarURL})
+			})
 		} else {
-			err = s.repo.CreateRegisteredUser(&user)
+			err = createUser(s.repo)
 		}
 		if err == nil {
 			created = true
@@ -335,6 +400,9 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 		}
 		if errors.Is(err, repository.ErrReferralCodeInvalid) {
 			return nil, kernel.BadAuthRequest("推广码无效或已失效")
+		}
+		if errors.Is(err, repository.ErrVerificationInvalid) {
+			return nil, invalidVerification()
 		}
 		if !isUsernameUniqueViolation(err) {
 			return nil, err
@@ -349,7 +417,11 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 	if err := s.host.EnsureSignupBonus(user.ID); err != nil {
 		return nil, err
 	}
-	event := NewLoginLog("password", "registration", loginContextFromEnvironment(environment))
+	method := "password"
+	if req.wechatRegistration != nil {
+		method = "wechat"
+	}
+	event := NewLoginLog(method, "registration", loginContextFromEnvironment(environment))
 	result, err := s.createAuthSession(&user, event)
 	if err != nil {
 		return nil, s.recordLoginFailure(event, err)
@@ -377,10 +449,18 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 			err = s.recordLoginFailure(event, err)
 		}
 	}()
+	if err := s.VerifyTurnstile(req.Context, req.TurnstileToken, req.LoginContext.IP); err != nil {
+		return nil, err
+	}
 	account := NormalizeUsername(req.Username)
 	user, err := s.repo.UserByAccount(account)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if req.AutoRegister {
+				if err := s.accountNotRegistered(account); err != nil {
+					return nil, err
+				}
+			}
 			return nil, kernel.Unauthorized("用户名、邮箱或密码不正确")
 		}
 		return nil, err
@@ -407,7 +487,39 @@ func (s *Service) LoginWithEnvironment(req LoginRequest, environment LoginEnviro
 	return s.Login(req)
 }
 
-func (s *Service) Logout(cookieValue string, contexts ...LoginContext) (err error) {
+// accountNotRegistered 只在允许创建账号且输入可以作为用户名或邮箱注册时返回 account_not_registered；
+// 注册关闭时保持原来的“用户名、邮箱或密码不正确”，不额外暴露账号是否存在。
+func (s *Service) accountNotRegistered(account string) error {
+	count, err := s.repo.UserCount()
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		enabled, err := s.RegistrationEnabled()
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			return nil
+		}
+	}
+	kind := "username"
+	if strings.Contains(account, "@") {
+		if ValidateEmail(NormalizeEmail(account)) != nil {
+			return nil
+		}
+		kind = "email"
+	} else if ValidateUsername(account) != nil {
+		return nil
+	}
+	return &kernel.AppError{Status: 404, Code: kernel.CodeAccountNotRegistered, Reason: kernel.ReasonAccountNotRegistered, Message: "该账号尚未注册，确认密码后即可创建账号", Details: map[string]any{"accountKind": kind}}
+}
+
+func (s *Service) Logout(cookieValue string, contexts ...LoginContext) error {
+	return s.LogoutForExpectedUser(cookieValue, "", contexts...)
+}
+
+func (s *Service) LogoutForExpectedUser(cookieValue, expectedUserID string, contexts ...LoginContext) (err error) {
 	sessionID, token := parseSessionCookie(cookieValue)
 	if sessionID == "" || token == "" {
 		return nil
@@ -424,7 +536,11 @@ func (s *Service) Logout(cookieValue string, contexts ...LoginContext) (err erro
 			err = s.recordLoginFailure(event, err)
 		}
 	}()
-	return s.repo.RevokeAuthSessionWithLog(sessionID, HashToken(token), event)
+	err = s.repo.RevokeAuthSessionWithLog(sessionID, HashToken(token), event, expectedUserID)
+	if errors.Is(err, repository.ErrAuthSessionUserMismatch) {
+		return kernel.Forbidden("账号已切换，请重新加载后重试")
+	}
+	return err
 }
 
 func (s *Service) CurrentUser(cookieValue string) (*model.User, error) {
@@ -439,7 +555,10 @@ func (s *Service) CurrentUser(cookieValue string) (*model.User, error) {
 		}
 		return nil, err
 	}
-	if time.Now().After(session.ExpiresAt) || session.TokenHash != HashToken(token) {
+	if session.TokenHash != HashToken(token) {
+		return nil, kernel.Unauthorized("登录状态已失效")
+	}
+	if time.Now().After(session.ExpiresAt) {
 		if cleanupErr := s.repo.DeleteAuthSession(sessionID); cleanupErr != nil {
 			log.Printf("expired auth session cleanup failed: session_id=%s error=%v", sessionID, cleanupErr)
 		}
@@ -492,7 +611,10 @@ func (s *Service) PublicAuthUser(user *model.User) (AuthUser, error) {
 	}
 	identity, err := s.repo.UserIdentityForUser(user.ID, "linuxdo")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return result, nil
+		identity, err = s.repo.UserIdentityForUser(user.ID, "wechat")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return result, nil
+		}
 	}
 	if err != nil {
 		return AuthUser{}, err

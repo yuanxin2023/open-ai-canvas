@@ -5,8 +5,10 @@ type PluginProviderCatalogItem = {
     imageParameters?: import("@/lib/image-parameters").ImageParameter[];
     id: string;
     version: string;
+    releases?: ModelProtocolDefinition["releases"];
     name: string;
     vendor: string;
+    upstreamKind?: ModelProtocolDefinition["upstreamKind"];
     categories: string[];
     scopes: string[];
     create?: string;
@@ -61,6 +63,9 @@ function toProviderDefinition(item: PluginProviderCatalogItem): ModelProtocolDef
         value: item.id,
         label: item.name,
         vendor: item.vendor,
+        upstreamKind: item.upstreamKind,
+        version: item.version,
+        releases: item.releases,
         capability: (item.categories[0] || "text") as ProtocolCapability,
         create: item.create || "",
         poll: item.poll,

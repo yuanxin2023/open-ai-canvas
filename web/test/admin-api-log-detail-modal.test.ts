@@ -4,7 +4,7 @@ describe("admin request log detail modal", () => {
     test("refreshes the current request log query from the page header", async () => {
         const page = await Bun.file(new URL("../src/pages/admin/logs/logs-page.tsx", import.meta.url)).text();
 
-        expect(page).toContain('<Button aria-label="刷新" title="刷新" icon={<RefreshCw className="size-4" />} loading={loading}');
+        expect(page).toContain('aria-label="刷新列表"');
         expect(page).toContain("onClick={() => setRetry((value) => value + 1)}");
         expect(page).toContain("[keyword, status, recordType, capability, fromDay, toDay, userId, modelFilter, channelId, currentUserId, page, pageSize, retry, updateUrl]");
         expect(page).toContain("const autoRefreshIntervals = [30, 60, 120] as const");
@@ -18,14 +18,15 @@ describe("admin request log detail modal", () => {
         const page = await Bun.file(new URL("../src/pages/admin/logs/logs-page.tsx", import.meta.url)).text();
 
         expect(page).toContain("const [keywordDraft, setKeywordDraft] = useState(keyword)");
-        expect(page).toContain("useDebouncedValue(isKeywordComposing ? keyword : keywordDraft)");
+        expect(page).toContain("useDebouncedValue(keywordDraft)");
         expect(page).toMatch(/setSearchParams\(\s*\(current\) =>/);
         expect(page).toContain("new URLSearchParams(searchParamsRef.current || current)");
         expect(page).toContain("pendingKeywordUrlRef.current === keyword");
-        expect(page).toContain("value={keywordDraft}");
-        expect(page).toContain("onChange={(event) => setKeywordDraft(event.target.value)}");
-        expect(page).toContain("onCompositionStart={() => setIsKeywordComposing(true)}");
-        expect(page).toContain("setIsKeywordComposing(false)");
+        expect(page).toContain("keyword={keywordDraft} onSearch={setKeywordDraft}");
+        const input = await Bun.file(new URL("../src/components/ui/base/list-search-input.tsx", import.meta.url)).text();
+        expect(input).toContain("composing.current = true");
+        expect(input).toContain("composing.current = false");
+        expect(input).toContain("if (composing.current || next === lastCommit.current) return");
         expect(page).toContain("listAdminApiLogs({ ...queryFilters, page, pageSize })");
         expect(page).toContain("keyword: keyword || undefined");
         expect(page).not.toContain("onChange={(event) => updateUrl({ filter: event.target.value");

@@ -1,6 +1,8 @@
 package skills
 
 import (
+	"errors"
+	"gorm.io/gorm"
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/repository"
@@ -33,10 +35,10 @@ func (s *Service) curationActor(actor *model.User, admin bool) error {
 		return kernel.Unauthorized("请先登录")
 	}
 	if admin {
-		if actor.Role != model.UserRoleAdmin {
-			return kernel.Forbidden("需要管理员权限")
-		}
 		current, err := s.repo.User(actor.ID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return kernel.Unauthorized("用户不存在，请重新登录")
+		}
 		if err != nil {
 			return err
 		}
@@ -52,8 +54,12 @@ func (s *Service) curationActor(actor *model.User, admin bool) error {
 			return err
 		}
 	}
+	if !admin {
+		return s.RequireSkillAccess(actor.ID)
+	}
 	return nil
 }
+
 func (s *Service) UpdateSkillCuration(actor *model.User, req SkillCurationUpdate, requestID string) (*SkillCuration, error) {
 	if err := s.curationActor(actor, true); err != nil {
 		return nil, err

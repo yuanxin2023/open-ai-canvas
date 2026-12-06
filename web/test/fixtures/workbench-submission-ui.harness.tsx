@@ -136,7 +136,16 @@ mock.module("@/components/canvas/canvas-resource-mention-textarea", () => ({
     },
 }));
 mock.module("@/lib/canvas/canvas-resource-references", () => ({ normalizeCanvasNodeMentionTokens: (value: string) => value }));
-const image = { size: { default: "1:1" }, quality: { default: "auto", supported: false }, resolution: { default: "auto", supported: false }, references: { maxImages: 2, promptMaxChars: 32000 }, maxOutputs: 2 };
+const modelCapabilities = await import("@/lib/model-capabilities");
+const baseImage = modelCapabilities.defaultImageCapabilityConfig();
+const image = {
+    ...baseImage,
+    size: { ...baseImage.size, values: ["1:1", "16:9"], default: "1:1" },
+    quality: { ...baseImage.quality, values: ["auto", "high"], default: "auto", supported: true },
+    resolution: { ...baseImage.resolution, values: ["auto", "2k"], default: "auto", supported: true },
+    references: { ...baseImage.references, maxImages: 2, promptMaxChars: 32000 },
+    maxOutputs: 2,
+};
 const video = {
     duration: { default: 6, selection: "enum", values: [6, 8], min: 1, max: 8, step: 1 },
     defaultRatio: "16:9",
@@ -149,6 +158,7 @@ const video = {
 };
 let normalizeRestoredImage = (input: any) => input;
 mock.module("@/lib/model-capabilities", () => ({
+    ...modelCapabilities,
     modelCapabilityConfigFor: () => ({ image, video }),
     normalizeImageValue: (_: any, input: any) => normalizeRestoredImage(input),
     normalizeVideoValue: (_: any, input: any) => ({ ...input, resolution: String(input.resolution || "720").replace(/p$/i, "") + "p" }),
@@ -222,6 +232,7 @@ mock.module("@/stores/use-config-store", () => ({
     modelDisplayName: () => "测试模型",
     modelOptionName: (value: string) => value.split("::").at(-1)!,
     resolveModelChannel: (_config: any, value: string) => ({ id: value.includes("::") ? value.split("::")[0] : "test-channel", scope: channelScope }),
+    resolveModelRequestConfig: (value: any) => value,
     selectableModelsByCapability: () => modelOptions,
     useConfigStore: (select: any) => select({ updateConfig, isAiConfigReady: () => true }),
     useEffectiveConfig: () => configState((state) => state.config),
@@ -579,8 +590,10 @@ test("video history restores duration, framing and explicit false flags without 
 });
 test("changed model specifications require explicit model confirmation", async () => {
     await historyFixture("history-changed-spec");
-    normalizeRestoredImage = (input: any) => ({ ...input, count: "1" });
+    const previousLimit = image.maxOutputs;
+    image.maxOutputs = 1;
     await loadHistory();
+    image.maxOutputs = previousLimit;
     expect(modelPicker.value).toBe("");
     expect(creates).toBe(0);
     expect(modelPicker.requirements).toEqual({ capability: "image" });

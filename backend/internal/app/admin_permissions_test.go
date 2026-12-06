@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"testing"
 
 	"infinite-canvas/backend/internal/kernel"
@@ -42,13 +43,27 @@ func TestNewAdminModulesRejectOtherScopedGrants(t *testing.T) {
 		permission model.AdminPermission
 		call       func(*model.User) error
 	}{
+		{"traffic", model.AdminPermissionTraffic, func(user *model.User) error {
+			_, err := svc.AdminSiteTrafficToday(context.Background(), user)
+			return err
+		}},
+		{"protocol list", model.AdminPermissionProtocols, func(user *model.User) error { _, err := svc.AdminRequestProtocols(user); return err }},
+		{"protocol check", model.AdminPermissionProtocols, func(user *model.User) error {
+			_, err := svc.AdminCheckRequestProtocol(context.Background(), user, RequestProtocolCheck{})
+			return err
+		}},
+		{"MCP catalog", model.AdminPermissionMCP, func(user *model.User) error { _, err := svc.MCPCatalog(user, true); return err }},
+		{"official assets", model.AdminPermissionOfficialAssets, func(user *model.User) error {
+			_, err := svc.AdminOfficialAssetsPage(user, 1, 10, OfficialAssetPageFilter{})
+			return err
+		}},
 		{"group list", model.AdminPermissionUserGroups, func(user *model.User) error { _, err := svc.AdminUserGroups(user); return err }},
 		{"group create", model.AdminPermissionUserGroups, func(user *model.User) error { _, err := svc.CreateUserGroup(user, UserGroupRequest{}); return err }},
 		{"stage settings", model.AdminPermissionEcommerceConfig, func(user *model.User) error { _, err := svc.EcommerceOrchestrationSetting(user); return err }},
 		{"knowledge stats", model.AdminPermissionEcommerceKnowledge, func(user *model.User) error { _, err := svc.AdminEcommerceKnowledgeStats(user); return err }},
 		{"managed skills", model.AdminPermissionEcommerceKnowledge, func(user *model.User) error { _, err := svc.EcommerceManagedSkills(user); return err }},
 	}
-	permissions := []model.AdminPermission{model.AdminPermissionUsers, model.AdminPermissionUserGroups, model.AdminPermissionEcommerceConfig, model.AdminPermissionEcommerceKnowledge}
+	permissions := []model.AdminPermission{model.AdminPermissionUsers, model.AdminPermissionUserGroups, model.AdminPermissionEcommerceConfig, model.AdminPermissionEcommerceKnowledge, model.AdminPermissionTraffic, model.AdminPermissionProtocols, model.AdminPermissionOfficialAssets, model.AdminPermissionMCP}
 	for _, check := range checks {
 		for _, granted := range permissions {
 			if granted == check.permission {

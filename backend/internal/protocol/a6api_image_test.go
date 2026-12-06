@@ -81,9 +81,9 @@ func TestA6APIImagePackagedParametersAndTransparentRequests(t *testing.T) {
 func TestA6APIImageRejectsInvalidParametersAndPinsPNG(t *testing.T) {
 	adapter := officialPackageAdapter(t, "a6api.yingce-plugin", "a6api-image")
 	for name, values := range map[string]map[string]any{
-		"lossy output":       {"outputFormat": "jpeg"},
-		"invalid boolean":    {"transparentBackground": "true"},
-		"out of range count": {"count": 101},
+		"lossy output":    {"outputFormat": "jpeg"},
+		"invalid boolean": {"transparentBackground": "true"},
+		"invalid count":   {"count": 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{

@@ -30,6 +30,10 @@ func TestUpgradeOriginalSchema83Fixtures(t *testing.T) {
 	testUpgradeOriginalSchemaFixtures(t, "CANVAS_TEST_MIGRATION83_FIXTURES", 83)
 }
 
+func TestUpgradeOriginalSchema114Fixtures(t *testing.T) {
+	testUpgradeOriginalSchemaFixtures(t, "CANVAS_TEST_MIGRATION114_FIXTURES", 114)
+}
+
 func testUpgradeOriginalSchemaFixtures(t *testing.T, variable string, version int64) {
 	t.Helper()
 	root := os.Getenv(variable)
@@ -115,7 +119,7 @@ func openHistoricalFixtureCopy(t *testing.T, root, name, driver string) *gorm.DB
 		config = Config{Driver: driver, DSN: path + "?_foreign_keys=on"}
 	} else {
 		baseDSN := os.Getenv("CANVAS_TEST_POSTGRES_DSN")
-		if !strings.Contains(baseDSN, "@codex-canvas-merge-v1692-postgres:5432/canvas_merge_fixture?") {
+		if !strings.Contains(baseDSN, "@codex-canvas-merge-v1692-postgres:5432/canvas_merge_fixture?") && !strings.Contains(baseDSN, "@codex-canvas-merge-v190-postgres:5432/canvas_merge_fixture?") {
 			t.Fatal("historical PostgreSQL fixtures require the isolated merge test server")
 		}
 		base, err := Open(Config{Driver: driver, DSN: baseDSN})

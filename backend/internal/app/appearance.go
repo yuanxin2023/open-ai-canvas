@@ -265,6 +265,17 @@ func (s *Service) UpdateAppearance(actor *model.User, value AppearanceSetting) (
 		}
 		value.Canvas.Live2DEntry = entry
 	}
+	if value.Canvas.AvatarBundleResourceID != "" {
+		manifest, err := s.validateAgentAvatarBundleResource(actor, value.Canvas.AvatarBundleResourceID, before.Canvas.AvatarBundleResourceID)
+		if err != nil {
+			return nil, err
+		}
+		for _, clip := range value.Canvas.AvatarClipStates {
+			if _, exists := manifest.Clips[clip]; !exists {
+				return nil, BadAuthRequest("状态映射引用的动画不存在：" + clip)
+			}
+		}
+	}
 	if err := s.validateUpdateAnnouncementResources(actor, value.Updates, before.Updates); err != nil {
 		return nil, err
 	}
@@ -418,6 +429,7 @@ func (s *Service) appearanceResourceReferences(resourceIDs []string) map[string]
 		{resourceID: value.AuthVideoResourceID, title: "登录页品牌视频"},
 		{resourceID: value.AuthVideoPosterResourceID, title: "登录页视频封面"},
 		{resourceID: value.Canvas.Live2DResourceID, title: "画布 Agent Live2D 形象"},
+		{resourceID: value.Canvas.AvatarBundleResourceID, title: "画布 Agent 动画包"},
 	}
 	for _, release := range value.Updates.Releases {
 		for _, block := range release.Blocks {
@@ -569,6 +581,9 @@ func (s *Service) resolveAvailableAppearanceAssets(value AppearanceSetting) Appe
 		case AppearanceAssetPoster:
 			value.AuthVideoPosterResourceID = ""
 		}
+	}
+	if value.Canvas.AvatarBundleResourceID != "" && !s.agentAvatarBundleAvailable(value.Canvas.AvatarBundleResourceID) {
+		value.Canvas.AvatarBundleResourceID = ""
 	}
 	return value
 }

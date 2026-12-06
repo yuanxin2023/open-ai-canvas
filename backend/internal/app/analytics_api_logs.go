@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"encoding/csv"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -50,7 +52,61 @@ func (s *Service) AdminAPICallLogs(actor *model.User, query APICallLogQuery) (*A
 }
 
 func (s *Service) decorateAPICallLogs(actor *model.User, logs []model.ApiCallLog) error {
-	// 计费订单详情也复用此装饰器；财务权限本身不授予内部备注读取权限。
+	if err := s.decorateAPICallLogSummaries(actor, logs); err != nil {
+		return err
+	}
+	logsByTask := make(map[string][]int)
+	for index, log := range logs {
+		if log.TaskID != "" && (log.Capability == "image" || log.Capability == "video" || log.Capability == "audio") {
+			logsByTask[log.TaskID] = append(logsByTask[log.TaskID], index)
+		}
+	}
+	tasks, err := s.repo.APICallLogTasks(slices.Collect(maps.Keys(logsByTask)))
+	if err != nil {
+		return err
+	}
+	logsByResource := make(map[string][]int)
+	for _, task := range tasks {
+		previewURL, previewKind := taskMediaPreview(task.ResultJSON, task.Type)
+		resourceID := canvasResourceID(previewURL)
+		for _, index := range logsByTask[task.ID] {
+			log := &logs[index]
+			if log.UserID == "" || log.UserID != task.UserID {
+				continue
+			}
+			log.TaskStatus = task.Status
+			log.MediaStage = task.MediaStage
+			if resourceID != "" {
+				log.MediaPreviewURL = "/api/admin/api-logs/" + log.ID + "/media"
+				log.MediaPreviewKind = previewKind
+				if log.Capability == "image" || log.Capability == "video" {
+					logsByResource[resourceID] = append(logsByResource[resourceID], index)
+				}
+			} else if strings.HasPrefix(previewURL, "https://") || strings.HasPrefix(previewURL, "http://") {
+				log.MediaPreviewURL = previewURL
+				log.MediaPreviewKind = previewKind
+			}
+		}
+	}
+	resources, err := s.repo.ResourcesByIDs(slices.Collect(maps.Keys(logsByResource)))
+	if err != nil {
+		return err
+	}
+	for _, resource := range resources {
+		if resource.Width <= 0 || resource.Height <= 0 {
+			continue
+		}
+		for _, index := range logsByResource[resource.ID] {
+			if logs[index].UserID == resource.UserID {
+				logs[index].MediaWidth = resource.Width
+				logs[index].MediaHeight = resource.Height
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) decorateAPICallLogSummaries(actor *model.User, logs []model.ApiCallLog) error {
 	canViewRemarks := s.RequireAdminPermission(actor, model.AdminPermissionAPILogs) == nil
 	// 历史日志允许读取逻辑删除渠道的名称，但不读取或返回渠道密钥。
 	channels, err := s.repo.HistoricalSystemChannelReferences()
@@ -71,8 +127,6 @@ func (s *Service) decorateAPICallLogs(actor *model.User, logs []model.ApiCallLog
 	}
 	billingOrderIDs := make([]string, 0, len(logs))
 	seenBillingOrderIDs := make(map[string]struct{}, len(logs))
-	taskIDs := make([]string, 0, len(logs))
-	seenTaskIDs := make(map[string]struct{}, len(logs))
 	for _, log := range logs {
 		if log.Billable && log.BillingOrderID != "" {
 			if _, exists := seenBillingOrderIDs[log.BillingOrderID]; !exists {
@@ -80,22 +134,6 @@ func (s *Service) decorateAPICallLogs(actor *model.User, logs []model.ApiCallLog
 				billingOrderIDs = append(billingOrderIDs, log.BillingOrderID)
 			}
 		}
-		if (log.Capability != "image" && log.Capability != "video" && log.Capability != "audio") || log.TaskID == "" {
-			continue
-		}
-		if _, exists := seenTaskIDs[log.TaskID]; exists {
-			continue
-		}
-		seenTaskIDs[log.TaskID] = struct{}{}
-		taskIDs = append(taskIDs, log.TaskID)
-	}
-	tasks, err := s.repo.APICallLogTasks(taskIDs)
-	if err != nil {
-		return err
-	}
-	taskByID := make(map[string]model.Task, len(tasks))
-	for _, task := range tasks {
-		taskByID[task.ID] = task
 	}
 	billingOrderByID, err := s.repo.BillingOrdersByIDs(billingOrderIDs)
 	if err != nil {
@@ -138,18 +176,6 @@ func (s *Service) decorateAPICallLogs(actor *model.User, logs []model.ApiCallLog
 					settled := order.ActualAmountMicrocredits
 					logs[index].BillingSettledAmount = &settled
 				}
-			}
-		}
-		if task, exists := taskByID[logs[index].TaskID]; exists && task.UserID == logs[index].UserID {
-			logs[index].TaskStatus = task.Status
-			logs[index].MediaStage = task.MediaStage
-			previewURL, previewKind := taskMediaPreview(task.ResultJSON, task.Type)
-			if canvasResourceID(previewURL) != "" {
-				logs[index].MediaPreviewURL = "/api/admin/api-logs/" + logs[index].ID + "/media"
-				logs[index].MediaPreviewKind = previewKind
-			} else if strings.HasPrefix(previewURL, "https://") || strings.HasPrefix(previewURL, "http://") {
-				logs[index].MediaPreviewURL = previewURL
-				logs[index].MediaPreviewKind = previewKind
 			}
 		}
 	}
@@ -218,6 +244,9 @@ func (s *Service) AdminAPICallLog(actor *model.User, id string) (*model.ApiCallL
 	if err := s.decorateAPICallLogs(actor, logs); err != nil {
 		return nil, err
 	}
+	if err := s.decorateAPILogGeneration(&logs[0]); err != nil {
+		return nil, err
+	}
 	return &logs[0], nil
 }
 
@@ -243,6 +272,9 @@ func (s *Service) AdminAPICallLogByBillingOrder(actor *model.User, billingOrderI
 	if err := s.decorateAPICallLogs(actor, logs); err != nil {
 		return nil, err
 	}
+	if err := s.decorateAPILogGeneration(&logs[0]); err != nil {
+		return nil, err
+	}
 	return &logs[0], nil
 }
 
@@ -265,13 +297,13 @@ func (s *Service) AdminAPICallLogsCSV(actor *model.User, query APICallLogQuery) 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.decorateAPICallLogs(actor, logs); err != nil {
+	if err := s.decorateAPICallLogSummaries(actor, logs); err != nil {
 		return nil, err
 	}
 	var buffer bytes.Buffer
 	buffer.WriteString("\xEF\xBB\xBF")
 	writer := csv.NewWriter(&buffer)
-	_ = writer.Write([]string{"时间", "用户", "用户账号", "渠道", "模型", "能力", "状态", "轮询次数", "耗时毫秒", "输入Token", "输出Token", "缓存Token", "预授权(微积分)", "实收(微积分)", "积分计费状态", "成本价格(微积分)", "上游估算费用(微单位)", "币种", "错误码", "错误"})
+	_ = writer.Write([]string{"时间", "用户", "用户账号", "渠道", "模型", "能力", "状态", "轮询次数", "耗时毫秒", "输入Token", "输出Token", "缓存Token", "预授权(微积分)", "实收(微积分)", "积分计费状态", "成本价格(微积分)", "上游估算费用(微单位)", "币种", "错误码", "错误", "协议插件 ID", "协议插件名称", "协议插件版本", "Provider ID"})
 	for _, log := range logs {
 		startedAt := log.StartedAt
 		if startedAt.IsZero() {
@@ -293,7 +325,7 @@ func (s *Service) AdminAPICallLogsCSV(actor *model.User, query APICallLogQuery) 
 		if log.CostAvailable {
 			upstreamCost = strconv.FormatInt(log.EstimatedCostMicros, 10)
 		}
-		_ = writer.Write([]string{startedAt.UTC().Format(time.RFC3339), log.UserDisplayName, log.UserAccount, log.ChannelName, log.Model, log.Capability, string(log.Status), strconv.Itoa(log.PollCount), strconv.FormatInt(log.DurationMs, 10), strconv.FormatInt(log.InputTokens, 10), strconv.FormatInt(log.OutputTokens, 10), strconv.FormatInt(log.CachedTokens, 10), reservedAmount, settledAmount, billingStatus, creditCost, upstreamCost, log.Currency, log.ErrorCode, log.Error})
+		_ = writer.Write([]string{startedAt.UTC().Format(time.RFC3339), log.UserDisplayName, log.UserAccount, log.ChannelName, log.Model, log.Capability, string(log.Status), strconv.Itoa(log.PollCount), strconv.FormatInt(log.DurationMs, 10), strconv.FormatInt(log.InputTokens, 10), strconv.FormatInt(log.OutputTokens, 10), strconv.FormatInt(log.CachedTokens, 10), reservedAmount, settledAmount, billingStatus, creditCost, upstreamCost, log.Currency, log.ErrorCode, log.Error, log.ProtocolPluginID, log.ProtocolPluginName, log.ProtocolPluginVersion, log.ProtocolProviderID})
 	}
 	writer.Flush()
 	if err := writer.Error(); err != nil {

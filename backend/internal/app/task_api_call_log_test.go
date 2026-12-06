@@ -20,7 +20,7 @@ func TestVideoPollLogSchedulesNextCheckThirtySecondsLater(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.SystemSetting{}, &model.UserResourceQuota{}, &model.Asset{}, &model.CanvasProject{}, &model.Task{}, &model.TaskLog{}, &model.Result{}, &model.TaskTextDelta{}, &model.ApiCallLog{}, &model.ModelPricing{}); err != nil {
+	if err := db.AutoMigrate(append(storageQuotaTestModels(), &model.ModelPricing{})...); err != nil {
 		t.Fatal(err)
 	}
 	task := model.Task{ID: "task-1", UserID: "user-1", Type: "canvas_video", Status: model.TaskStatusRunning}
@@ -29,6 +29,10 @@ func TestVideoPollLogSchedulesNextCheckThirtySecondsLater(t *testing.T) {
 	}
 	root := model.ApiCallLog{ID: "api-log-1", UserID: task.UserID, TaskID: task.ID, Capability: "video", RequestKind: "create", ProviderRequestID: "provider-task-1", CreatedAt: time.Now()}
 	if err := db.Create(&root).Error; err != nil {
+		t.Fatal(err)
+	}
+	failure := model.ApiCallLog{ID: "task-state-log", TaskID: task.ID, Capability: "video", RequestKind: "create", Method: "INTERNAL", Path: "/task/provider-state", Status: model.ApiCallStatusFailed, ErrorCode: "provider_state_unlogged", CreatedAt: root.CreatedAt.Add(time.Millisecond)}
+	if err := db.Create(&failure).Error; err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{repo: repository.New(db)}
@@ -50,6 +54,12 @@ func TestVideoPollLogSchedulesNextCheckThirtySecondsLater(t *testing.T) {
 	if delay < 30*time.Second || delay > 31*time.Second {
 		t.Fatalf("next poll delay = %s, want approximately 30s", delay)
 	}
+	if err := db.First(&root, "id = ?", root.ID).Error; err != nil || root.PollCount != 1 {
+		t.Fatalf("poll did not update the original request: %v", err)
+	}
+	if err := db.First(&failure, "id = ?", failure.ID).Error; err != nil || failure.Status != model.ApiCallStatusFailed || failure.ErrorCode != "provider_state_unlogged" {
+		t.Fatalf("successful poll overwrote the task failure: %+v, %v", failure, err)
+	}
 }
 
 func TestImagePollLogMergesIntoCreateLog(t *testing.T) {
@@ -57,7 +67,7 @@ func TestImagePollLogMergesIntoCreateLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.SystemSetting{}, &model.UserResourceQuota{}, &model.Asset{}, &model.CanvasProject{}, &model.Task{}, &model.TaskLog{}, &model.Result{}, &model.TaskTextDelta{}, &model.ApiCallLog{}, &model.ModelPricing{}); err != nil {
+	if err := db.AutoMigrate(append(storageQuotaTestModels(), &model.ModelPricing{})...); err != nil {
 		t.Fatal(err)
 	}
 	task := model.Task{ID: "image-task-1", UserID: "user-1", Type: "canvas_image", Status: model.TaskStatusRunning}
@@ -70,6 +80,7 @@ func TestImagePollLogMergesIntoCreateLog(t *testing.T) {
 	service := &Service{repo: repository.New(db)}
 	if err := service.LogAPICall(model.ApiCallLog{
 		ID: "image-poll-1", UserID: task.UserID, TaskID: task.ID, Capability: "image", RequestKind: "poll",
+		APICallProtocol:   model.APICallProtocol{ProtocolPluginID: "current-package", ProtocolPluginVersion: "2.0.0"},
 		ProviderRequestID: "image-provider-1", ProviderStatus: "completed", Status: model.ApiCallStatusSucceeded,
 		StatusCode: 200, CreatedAt: time.Now(), ResponseBody: `{"status":"completed"}`,
 	}); err != nil {
@@ -82,6 +93,55 @@ func TestImagePollLogMergesIntoCreateLog(t *testing.T) {
 	if root.PollCount != 1 || root.ProviderStatus != "completed" || root.Status != model.ApiCallStatusSucceeded {
 		t.Fatalf("image create log was not merged: %#v", root)
 	}
+	if root.APICallProtocol != (model.APICallProtocol{}) {
+		t.Fatalf("poll overwrote historical creation protocol: %+v", root.APICallProtocol)
+	}
+}
+
+func TestAudioPollLogUpdatesCreateLogToCompleted(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:audio-poll-merge?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(append(storageQuotaTestModels(), &model.ModelPricing{})...); err != nil {
+		t.Fatal(err)
+	}
+	task := model.Task{ID: "audio-task-1", UserID: "user-1", Type: "canvas_audio", Status: model.TaskStatusRunning}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Now().Add(-time.Second)
+	root := model.ApiCallLog{
+		ID: "audio-create-1", UserID: task.UserID, TaskID: task.ID, Capability: "audio", RequestKind: "create",
+		ProviderRequestID: "audio-provider-1", ProviderStatus: "processing", Status: model.ApiCallStatusSucceeded, CreatedAt: startedAt,
+	}
+	if err := db.Create(&root).Error; err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{repo: repository.New(db)}
+	for index, status := range []string{"processing", "completed"} {
+		if err := service.LogAPICall(model.ApiCallLog{
+			ID: "audio-poll-" + status, UserID: task.UserID, TaskID: task.ID, Capability: "audio", RequestKind: "poll",
+			ProviderRequestID: "audio-provider-1", ProviderStatus: status, Status: model.ApiCallStatusSucceeded,
+			StatusCode: http.StatusOK, CreatedAt: startedAt.Add(time.Duration(index+1) * time.Second),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stored model.ApiCallLog
+	if err := db.First(&stored, "id = ?", root.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.PollCount != 2 || stored.ProviderStatus != "completed" || stored.Status != model.ApiCallStatusSucceeded {
+		t.Fatalf("audio create log was not updated: %#v", stored)
+	}
+	var pollCount int64
+	if err := db.Model(&model.ApiCallLog{}).Where("task_id = ? AND request_kind = ?", task.ID, "poll").Count(&pollCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pollCount != 0 {
+		t.Fatalf("audio poll log count = %d, want merged into create log", pollCount)
+	}
 }
 
 func TestEnsureFailedProviderAttemptLoggedFillsPreflightGapOnce(t *testing.T) {
@@ -89,18 +149,7 @@ func TestEnsureFailedProviderAttemptLoggedFillsPreflightGapOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(
-		&model.SystemSetting{},
-		&model.UserResourceQuota{},
-		&model.Asset{},
-		&model.CanvasProject{},
-		&model.Task{},
-		&model.TaskLog{},
-		&model.Result{},
-		&model.ApiCallLog{},
-		&model.TaskTextDelta{},
-		&model.ModelPricing{},
-	); err != nil {
+	if err := db.AutoMigrate(append(storageQuotaTestModels(), &model.ModelPricing{})...); err != nil {
 		t.Fatal(err)
 	}
 	task := model.Task{
@@ -129,6 +178,9 @@ func TestEnsureFailedProviderAttemptLoggedFillsPreflightGapOnce(t *testing.T) {
 		t.Fatalf("api call log count = %d, want 1", len(logs))
 	}
 	logged := logs[0]
+	if logged.APICallProtocol != (model.APICallProtocol{}) {
+		t.Fatalf("preflight recorded an unexecuted protocol: %+v", logged.APICallProtocol)
+	}
 	if logged.ErrorCode != "request_not_sent" || logged.Status != model.ApiCallStatusFailed || logged.StatusCode != 0 {
 		t.Fatalf("unexpected preflight log state: %#v", logged)
 	}
@@ -173,7 +225,7 @@ func TestRecordProviderRequestKeepsUserVisibleSpeechAndNetworkErrors(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.SystemSetting{}, &model.UserResourceQuota{}, &model.Asset{}, &model.CanvasProject{}, &model.Task{}, &model.TaskLog{}, &model.Result{}, &model.ApiCallLog{}, &model.TaskTextDelta{}, &model.ModelPricing{}); err != nil {
+	if err := db.AutoMigrate(append(storageQuotaTestModels(), &model.ModelPricing{})...); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{repo: repository.New(db)}
@@ -208,7 +260,7 @@ func TestEnsureFailedProviderAttemptLoggedRecordsFailureHiddenBySuccessLog(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.SystemSetting{}, &model.UserResourceQuota{}, &model.Asset{}, &model.CanvasProject{}, &model.Task{}, &model.TaskLog{}, &model.Result{}, &model.ApiCallLog{}, &model.TaskTextDelta{}, &model.ModelPricing{}); err != nil {
+	if err := db.AutoMigrate(append(storageQuotaTestModels(), &model.ModelPricing{})...); err != nil {
 		t.Fatal(err)
 	}
 	success := model.ApiCallLog{ID: "api-log-success", TaskID: "task-1", Status: model.ApiCallStatusSucceeded, RequestKind: "create"}

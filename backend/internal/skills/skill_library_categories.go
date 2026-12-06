@@ -39,8 +39,8 @@ type SkillLibraryCategoryAssignmentRequest struct {
 }
 
 func (s *Service) SkillLibraryCategories(userID string, scope string) (*SkillLibraryCategoryList, error) {
-	if strings.TrimSpace(userID) == "" {
-		return nil, kernel.Unauthorized("请先登录")
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
 	}
 	scope = normalizeSkillLibraryCategoryListScope(scope)
 	categories, err := s.repo.SkillLibraryCategories(userID)
@@ -67,8 +67,11 @@ func (s *Service) SkillLibraryCategories(userID string, scope string) (*SkillLib
 }
 
 func (s *Service) CreateSkillLibraryCategory(actor *model.User, req SkillLibraryCategoryMutationRequest) (*SkillLibraryCategory, error) {
-	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+	if actor == nil {
 		return nil, kernel.Unauthorized("请先登录")
+	}
+	if err := s.RequireSkillAccess(actor.ID); err != nil {
+		return nil, err
 	}
 	name, normalizedName := normalizeSkillLibraryCategoryName(req.Name)
 	if name == "" || utf8.RuneCountInString(name) > 64 {
@@ -103,8 +106,11 @@ func (s *Service) CreateSkillLibraryCategory(actor *model.User, req SkillLibrary
 }
 
 func (s *Service) DeleteSkillLibraryCategory(actor *model.User, id string) error {
-	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+	if actor == nil {
 		return kernel.Unauthorized("请先登录")
+	}
+	if err := s.RequireSkillAccess(actor.ID); err != nil {
+		return err
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -123,6 +129,11 @@ func (s *Service) DeleteSkillLibraryCategory(actor *model.User, id string) error
 		}
 	} else if category.Scope != skillLibraryCategoryPersonal || category.OwnerID != actor.ID {
 		return kernel.Forbidden("无权删除该技能库分类")
+	}
+	if category.Scope == skillLibraryCategoryPlatform {
+		if err := s.requireSkillAdmin(actor); err != nil {
+			return err
+		}
 	}
 	return s.repo.DeleteSkillLibraryCategory(id)
 }

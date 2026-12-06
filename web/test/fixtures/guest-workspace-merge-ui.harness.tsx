@@ -18,7 +18,7 @@ let canvasHydrated = false;
 let creates = 0;
 let loginRequests = 0;
 const errors: string[] = [];
-let createCanvas: () => Promise<{ id: string }> = async () => ({ id: "fixture-canvas" });
+let createDraft = () => "fixture-canvas";
 mock.module("antd", () => ({
     App: { useApp: () => ({ message: { error: (text: string) => errors.push(text) } }) },
     Button: ({ children, onClick, disabled }: any) => (
@@ -29,12 +29,22 @@ mock.module("antd", () => ({
 }));
 mock.module("@/components/ui/fluid-orb", () => ({ FluidOrb: () => null }));
 mock.module("@/components/ui/aceternity/full-screen-loader", () => ({ FullScreenLoader: () => <div>loading-session</div> }));
-mock.module("@/stores/canvas/use-canvas-store", () => ({ useCanvasStore: (select: (state: { hydrated: boolean }) => unknown) => select({ hydrated: canvasHydrated }) }));
+mock.module("@/stores/canvas/use-canvas-store", () => ({
+    canvasDraftNavigationState: (id: string) => ({ canvasDraftId: id }),
+    useCanvasStore: Object.assign((select: (state: { hydrated: boolean }) => unknown) => select({ hydrated: canvasHydrated }), {
+        getState: () => ({
+            createDraftProject: () => {
+                creates++;
+                return createDraft();
+            },
+        }),
+    }),
+}));
 mock.module("@/services/user-data-sync", () => ({
     hasRemoteUserDataSyncSession: () => true,
     createCanvasProjectWithRemoteSync: async () => {
         creates++;
-        return createCanvas();
+        throw new Error("entering Agent must not create a remote canvas");
     },
     saveRemoteUserDataNow: async () => undefined,
 }));
@@ -131,21 +141,28 @@ test("guest Agent activation requests login before creating a canvas or task", a
     expect(errors).toEqual([]);
 });
 
-test("a canvas creation finishing after an account switch cannot navigate the new account", async () => {
+test("entering Agent allocates a local draft and navigates without a remote write", async () => {
     canvasHydrated = true;
-    let finish!: (result: { id: string }) => void;
-    createCanvas = () =>
-        new Promise((resolve) => {
-            finish = resolve;
-        });
+    createDraft = () => "owner-canvas";
     await act(async () => useUserStore.setState({ user: user("owner") }));
     await renderRoute("/create", <CreationAgentEntry />);
     await act(async () => host.querySelector("button")!.click());
     expect(creates).toBe(1);
-    await act(async () => {
+    expect(host.querySelector("output")!.textContent).toBe("/canvas/owner-canvas?agent=1");
+    expect(errors).toEqual([]);
+});
+
+test("an account switch during draft allocation prevents navigation", async () => {
+    canvasHydrated = true;
+    createDraft = () => {
         useUserStore.setState({ user: user("next-owner") });
-        finish({ id: "owner-canvas" });
+        return "old-owner-canvas";
+    };
+    await act(async () => useUserStore.setState({ user: user("owner") }));
+    await renderRoute("/create?switch=1", <CreationAgentEntry />);
+    await act(async () => {
+        host.querySelector("button")!.click();
     });
-    expect(host.querySelector("output")!.textContent).toBe("/create");
+    expect(host.querySelector("output")!.textContent).toBe("/create?switch=1");
     expect(errors).toEqual([]);
 });

@@ -14,6 +14,7 @@ import (
 func TestMigrationListCoversSchemaModels(t *testing.T) {
 	want := make(map[string]bool, len(database.Models()))
 	want["schema_migrations"] = false
+	want["yingce_schema_migrations"] = false
 	cache := &sync.Map{}
 	for _, value := range database.Models() {
 		parsed, err := schema.Parse(value, cache, schema.NamingStrategy{})
@@ -62,5 +63,63 @@ func TestCanvasHistoryCompositeKeyMigration(t *testing.T) {
 	count, err := migrateTable[model.CanvasSnapshotResource]("canvas_snapshot_resources").run(source, target, true)
 	if err != nil || count != 2 {
 		t.Fatalf("history refs not copied/verified: %d %v", count, err)
+	}
+}
+
+func TestDramaSettingsPresetMigration(t *testing.T) {
+	open := func() *gorm.DB {
+		t.Helper()
+		db, err := database.Open(database.Config{Driver: "sqlite", DSN: t.TempDir() + "/presets.db"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		connection, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		if err := db.AutoMigrate(&model.DramaSettingsPreset{}); err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	source, target := open(), open()
+	preset := model.DramaSettingsPreset{ID: "saved", UserID: "owner", Name: "固定机位", SettingsJSON: `{"aspectRatio":"16:9"}`, BudgetMicrocredits: 12500}
+	if err := source.Create(&preset).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations() {
+		if migration.name == "drama_settings_presets" {
+			count, err := migration.run(source, target, true)
+			if err != nil || count != 1 {
+				t.Fatalf("settings preset copy: %d rows, %v", count, err)
+			}
+			return
+		}
+	}
+	t.Fatal("settings preset migration not registered")
+}
+
+func TestMigrationDependencyOrder(t *testing.T) {
+	positions := make(map[string]int)
+	for i, migration := range migrations() {
+		positions[migration.name] = i
+	}
+	for _, dependency := range [][2]string{
+		{"channel_websites", "model_channels"},
+		{"model_channels", "channel_catalog_snapshots"},
+		{"channel_websites", "channel_protocol_selections"},
+		{"channel_models", "channel_protocol_selections"},
+		{"users", "channel_protocol_selections"},
+		{"users", "mcp_connection_grants"},
+		{"mcp_connections", "mcp_connection_grants"},
+		{"users", "mcp_storage_usages"},
+		{"users", "agent_storage_usages"},
+	} {
+		parent, parentFound := positions[dependency[0]]
+		child, childFound := positions[dependency[1]]
+		if !parentFound || !childFound || parent >= child {
+			t.Errorf("migration must copy %s before %s", dependency[0], dependency[1])
+		}
 	}
 }

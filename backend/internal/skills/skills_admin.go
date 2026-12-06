@@ -15,7 +15,7 @@ import (
 	"infinite-canvas/backend/internal/repository"
 )
 
-const skillStatusDisabled = 0
+const skillStatusDisabled = model.SkillStatusDisabled
 
 type AdminSkillListRequest struct {
 	Page       int
@@ -79,6 +79,9 @@ func (s *Service) adminSkill(actor *model.User, id string) (*model.Skill, error)
 }
 
 func (s *Service) adminSkillItems(actor *model.User, rows []model.Skill) ([]AdminSkillItem, error) {
+	if err := s.requireSkillAdmin(actor); err != nil {
+		return nil, err
+	}
 	items, err := s.skillItems(actor.ID, rows, false)
 	if err != nil {
 		return nil, err
@@ -95,7 +98,7 @@ func (s *Service) adminSkillItems(actor *model.User, rows []model.Skill) ([]Admi
 }
 
 func (s *Service) adminSkillItem(actor *model.User, id string) (*AdminSkillItem, error) {
-	skill, err := s.repo.SkillAnyStatus(id)
+	skill, err := s.adminSkill(actor, id)
 	if err != nil {
 		return nil, err
 	}
@@ -118,9 +121,9 @@ func (s *Service) AdminSkills(actor *model.User, req AdminSkillListRequest) (*Ad
 	}
 	req.Keyword = strings.TrimSpace(req.Keyword)
 	switch req.Status {
-	case "", "enabled", "disabled":
+	case "", "enabled", "disabled", "retired":
 	default:
-		return nil, kernel.BadAuthRequest("状态筛选仅支持 enabled 或 disabled")
+		return nil, kernel.BadAuthRequest("状态筛选仅支持 enabled、disabled 或 retired")
 	}
 	switch req.SourceType {
 	case "", "builtin", "markdown", "zip", "github":

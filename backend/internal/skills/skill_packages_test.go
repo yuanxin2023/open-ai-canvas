@@ -233,6 +233,7 @@ func TestCreatePlatformSkillFromArchivePublishesToAllUsers(t *testing.T) {
 	if ownerStateCount != 0 {
 		t.Fatalf("platform install created %d owner states", ownerStateCount)
 	}
+	createSkillTestUser(t, db, "ordinary-user", model.UserRoleUser, model.UserStatusActive)
 	public, err := svc.Skills("ordinary-user", SkillListRequest{Scope: "public", Page: 1, PageSize: 20})
 	if err != nil {
 		t.Fatal(err)

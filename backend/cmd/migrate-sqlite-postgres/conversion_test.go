@@ -99,7 +99,7 @@ func fixtureTarget(t *testing.T) (string, *gorm.DB) {
 		t.Skip("CANVAS_TEST_POSTGRES_DSN is not configured")
 	}
 	parsed, err := url.Parse(dsn)
-	if err != nil || parsed.Host != "codex-canvas-merge-v1692-postgres:5432" || parsed.Path != "/canvas_merge_fixture" {
+	if err != nil || (parsed.Host != "codex-canvas-merge-v1692-postgres:5432" && parsed.Host != "codex-canvas-merge-v190-postgres:5432") || parsed.Path != "/canvas_merge_fixture" {
 		t.Fatal("conversion tests require the isolated merge fixture server")
 	}
 	base, err := database.Open(database.Config{Driver: "postgres", DSN: dsn})

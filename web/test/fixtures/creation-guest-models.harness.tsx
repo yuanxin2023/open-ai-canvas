@@ -12,6 +12,7 @@ for (const [key, value] of Object.entries({
     Element: dom.Element,
     Node: dom.Node,
     Event: dom.Event,
+    CustomEvent: dom.CustomEvent,
     SVGElement: dom.SVGElement,
     ShadowRoot: dom.ShadowRoot,
     getComputedStyle: dom.getComputedStyle.bind(dom),
@@ -43,10 +44,10 @@ mock.module("localforage", () => ({
 const antd = await import("antd");
 mock.module("antd", () => ({
     ...antd,
-    Popover: ({ children, content }: any) => (
+    Popover: ({ children, content, open, onOpenChange }: any) => (
         <>
-            {children}
-            {content}
+            <span onClick={() => onOpenChange?.(!open)}>{children}</span>
+            {open ? content : null}
         </>
     ),
 }));
@@ -206,6 +207,7 @@ test("guests see system image models without authenticated quote requests", asyn
         );
     });
     expect(host.textContent).toContain("图片测试模型");
+    await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
     const group = host.querySelector<HTMLButtonElement>(".canvas-model-picker-brand")!;
     await act(async () => group.click());
     expect(selected).toBe("system::image-model");
@@ -256,11 +258,8 @@ test("sidebar leaves public navigation available and resumes a protected destina
     await act(async () => {
         [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "注册")!.click();
     });
-    expect(host.textContent).toContain("返回登录表单");
+    expect(host.textContent).toContain("确认登录");
     expect(host.querySelector("output")!.textContent).toBe("/?home=1");
-    await act(async () => {
-        host.querySelector<HTMLButtonElement>('[data-testid="return-login"]')!.click();
-    });
     await act(async () => {
         host.querySelector<HTMLAnchorElement>('[data-testid="recover"]')!.click();
     });
@@ -288,13 +287,14 @@ test("empty model picker distinguishes loading, failure and empty directory", as
     const config = normalizeConfigSnapshot({ config: { ...defaultConfig, channels: [] } }).config;
     for (const [status, label] of [
         ["loading", "正在加载模型"],
-        ["error", "模型加载失败"],
+        ["error", "模型列表加载失败"],
         ["ready", "当前没有可用模型"],
     ] as const) {
         await act(async () => {
             useModelCatalogStore.setState({ status });
-            root.render(<ModelPicker config={config} capability="image" onChange={() => {}} />);
+            root.render(<ModelPicker key={status} config={config} capability="image" onChange={() => {}} />);
         });
+        await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
         expect(host.textContent).toContain(label);
         if (status === "error") expect(host.textContent).toContain("重新加载");
     }

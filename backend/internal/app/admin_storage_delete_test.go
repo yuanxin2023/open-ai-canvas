@@ -208,6 +208,19 @@ func TestDeleteAdminResourcesCleansStructuredReferencesAndKeepsHistory(t *testin
 		}
 	}
 
+	protected, err := svc.DeleteAdminResources(admin, AdminResourceDeleteRequest{ResourceIDs: []string{resource.ID}, ConfirmInspirationCovers: true})
+	if err == nil || !strings.Contains(err.Error(), "画布历史") || protected != nil {
+		t.Fatalf("historical snapshot must protect the original resource: %#v, %v", protected, err)
+	}
+	assertModelCount(t, db, &model.Resource{}, "id = ?", 1, resource.ID)
+	// Clearing this fixture's historical reference makes the remaining active
+	// references eligible for the local linked cleanup path.
+	if err := db.Delete(&model.CanvasSnapshotResource{}, "snapshot_id = ?", snapshot.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.CanvasSnapshot{}).Where("id = ?", snapshot.ID).Update("payload_json", `{"nodes":[]}`).Error; err != nil {
+		t.Fatal(err)
+	}
 	result, err := svc.DeleteAdminResources(admin, AdminResourceDeleteRequest{ResourceIDs: []string{resource.ID}, ConfirmInspirationCovers: true})
 	if err != nil {
 		t.Fatal(err)
@@ -242,7 +255,7 @@ func TestDeleteAdminResourcesCleansStructuredReferencesAndKeepsHistory(t *testin
 		assertModelCount(t, db, check.model, check.query, 1)
 	}
 	var storedSnapshot model.CanvasSnapshot
-	if err := db.First(&storedSnapshot, "id = ?", snapshot.ID).Error; err != nil || storedSnapshot.PayloadJSON != asset.PayloadJSON {
+	if err := db.First(&storedSnapshot, "id = ?", snapshot.ID).Error; err != nil || storedSnapshot.PayloadJSON != `{"nodes":[]}` {
 		t.Fatalf("snapshot = %#v, error = %v", storedSnapshot, err)
 	}
 	var storedTool model.Tool

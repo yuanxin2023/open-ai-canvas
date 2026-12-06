@@ -1,8 +1,9 @@
 import { applyAgentEvent } from "@/lib/canvas/cloud-agent-events";
 import type { CloudAgentChatMessage } from "@/components/canvas/canvas-cloud-agent-chat-ui";
 import { getActiveUserScope } from "@/lib/user-scope";
+import { ApiError } from "@/services/api/request";
 import { getAgentConversation, getAgentRun, listAgentConversations, listAgentConversationRuns, type AgentEvent, type AgentRun, type AgentConversationSummary } from "@/services/api/agent";
-import { cloudAgentConversationServerId, cloudAgentConversationTitle, type CloudAgentConversation } from "@/services/cloud-agent-conversations";
+import { cloudAgentConversationServerId, cloudAgentConversationTitle, reconcileAgentSubmissionErrors, type CloudAgentConversation } from "@/services/cloud-agent-conversations";
 
 export type CloudAgentHistoryClient = {
     listConversations: typeof listAgentConversations;
@@ -17,6 +18,10 @@ type HistoryOptions = { signal?: AbortSignal; scope?: string; client?: CloudAgen
 function checkRequest(options: HistoryOptions, scope: string) {
     options.signal?.throwIfAborted();
     if (getActiveUserScope() !== scope) throw new DOMException("账号已切换，已停止恢复原账号对话", "AbortError");
+}
+
+function confirmedMissing(cause: unknown) {
+    return cause instanceof ApiError && cause.status === 404 && cause.reason === "not_found";
 }
 
 function assertConversation(conversationId: string, runs: AgentRun[]) {
@@ -149,8 +154,13 @@ export async function loadCloudAgentConversation(conversationId: string, options
     let after: string | undefined;
     do {
         checkRequest(options, scope);
-        const page = await client.listRuns(conversationId, { after, limit: 100, signal: options.signal });
+        const page = await client.listRuns(conversationId, { after, limit: 100, signal: options.signal }).catch((cause) => {
+            checkRequest(options, scope);
+            if (!after && options.existing && cloudAgentConversationServerId(options.existing) === conversationId && confirmedMissing(cause)) return null;
+            throw cause;
+        });
         checkRequest(options, scope);
+        if (!page) return { ...options.existing!, cloudMissing: true };
         assertConversation(conversationId, page.items);
         runs.push(...page.items);
         after = page.nextCursor;
@@ -180,6 +190,7 @@ export function mergeCloudAgentConversation(local: CloudAgentConversation, remot
     const identity = cloudAgentConversationServerId(local);
     // 旧浏览器缓存没有 conversationId 时，只能通过同一个已确认 run ID 认领，不能按文本或本地 ID 猜测。
     if (identity ? identity !== cloudAgentConversationServerId(remote) : !local.run || !remote.runs?.some((run) => run.id === local.run?.id)) throw new Error("Agent 对话归属不一致，已保留原本地对话");
+    if (remote.cloudMissing) return { ...local, cloudMissing: true };
     const byId = new Map(local.messages.map((message) => [message.id, message]));
     const submittedUserIds = new Map((remote.runs || []).filter((run) => run.idempotencyKey).map((run) => [`user-${run.id}`, `user-${run.idempotencyKey}`]));
     const consumed = new Set<string>();
@@ -188,6 +199,10 @@ export function mergeCloudAgentConversation(local: CloudAgentConversation, remot
         const cached = byId.get(message.id) || (submittedId ? byId.get(submittedId) : undefined);
         if (!cached) return message;
         consumed.add(cached.id);
+        const localDetail = cached.detail as { navigation?: unknown; callId?: unknown } | undefined;
+        const remoteDetail = message.detail as { callId?: unknown } | undefined;
+        if (message.role === "tool" && cached.title === message.title && typeof localDetail?.navigation === "string" && remoteDetail?.callId && remoteDetail.callId === localDetail.callId)
+            return { ...message, detail: { ...remoteDetail, navigation: localDetail.navigation } };
         return message.role === "user" ? { ...message, ...cached, id: message.id } : { ...cached, ...message };
     });
     messages.push(...local.messages.filter((message) => !consumed.has(message.id) && !remote.messages.some((entry) => entry.id === message.id)));
@@ -196,10 +211,12 @@ export function mergeCloudAgentConversation(local: CloudAgentConversation, remot
     return {
         ...local,
         ...remote,
+        cloudMissing: remote.cloudMissing,
         id: local.id,
-        messages,
-        ...(newerLocalRun ? { run: local.run, messages: local.messages, lastEventSeq: Math.max(local.lastEventSeq || 0, remote.lastEventSeq || 0) } : {}),
+        messages: reconcileAgentSubmissionErrors(newerLocalRun ? local.messages : messages, local.id, remote.runs || []),
+        ...(newerLocalRun ? { run: local.run, lastEventSeq: Math.max(local.lastEventSeq || 0, remote.lastEventSeq || 0) } : {}),
         draft: local.draft,
+        draftPrefill: local.draftPrefill,
         localNewCanvasId: local.localNewCanvasId,
         localSelectedCanvasId: local.localSelectedCanvasId,
         permissionMode: local.permissionMode,
@@ -234,7 +251,11 @@ export async function refreshCloudAgentConversations(options: HistoryOptions & {
     if (options.canvasId)
         do {
             checkRequest(options, scope);
-            const page = await client.listConversations({ canvasId: options.canvasId, before, limit: 100, signal: options.signal });
+            const page = await client.listConversations({ canvasId: options.canvasId, before, limit: 100, signal: options.signal }).catch((cause) => {
+                // 画布还没存到服务端（新建草稿、首次同步未完成）时目录返回 404：服务端不会有这块画布的对话，按空目录处理；发送前会先保存画布。
+                if (!before && cause instanceof ApiError && cause.status === 404) return { items: [], nextCursor: undefined };
+                throw cause;
+            });
             checkRequest(options, scope);
             summaries.push(...page.items);
             before = page.nextCursor;
@@ -254,13 +275,24 @@ export async function refreshCloudAgentConversations(options: HistoryOptions & {
                 let summary = byId.get(id);
                 // 已选对话不在当前画布目录里时，先读单条摘要判断是否变化，不能每轮重读全部轮次。
                 if (!summary && cached) {
+                    if (cached.cloudMissing) {
+                        conversations[current] = cached;
+                        continue;
+                    }
                     checkRequest(options, scope);
-                    const observed = await client.getConversation(id, options.signal);
+                    const observed = await client.getConversation(id, options.signal).catch((cause) => {
+                        if (confirmedMissing(cause)) return null;
+                        throw cause;
+                    });
                     checkRequest(options, scope);
+                    if (!observed) {
+                        conversations[current] = { ...cached, cloudMissing: true };
+                        continue;
+                    }
                     if (observed.id !== id) throw new Error("Agent 对话归属不一致，已停止恢复");
                     summary = observed;
                 }
-                conversations[current] = summary && unchanged(summary, cached) ? cached! : await loadCloudAgentConversation(id, { ...options, scope, client, existing: cached });
+                conversations[current] = summary && !cached?.cloudMissing && unchanged(summary, cached) ? cached! : await loadCloudAgentConversation(id, { ...options, scope, client, existing: cached });
             }
         }),
     );

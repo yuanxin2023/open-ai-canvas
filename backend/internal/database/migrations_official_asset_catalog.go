@@ -1,0 +1,72 @@
+package database
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+	"infinite-canvas/backend/internal/model"
+)
+
+type yingceSchemaMigration schemaMigration
+
+func (yingceSchemaMigration) TableName() string { return "yingce_schema_migrations" }
+
+var yingceSchemaMigrations = []migration{
+	{version: 1, name: "official_assets", checksum: "sha256:official-assets-v61-20261026", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}) }},
+	{version: 2, name: "official_asset_recommendations", checksum: "sha256:official-asset-recommendations-v62-20261027", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.OfficialAssetRecommendation{}) }},
+	{version: 3, name: "official_character_snapshots", checksum: "sha256:official-character-snapshots-v63-20261029", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.OfficialAssetRecommendation{}, &model.OfficialAsset{})
+	}},
+	{version: 4, name: "official_recommendation_consent", checksum: "sha256:official-recommendation-consent-v64-20261031", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.OfficialAssetRecommendation{}) }},
+}
+
+// The independent catalog ledger never moves or renumbers the site's primary history.
+func migrateOfficialAssetCatalog(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&yingceSchemaMigration{}); err != nil {
+		return err
+	}
+	current, _, err := readOfficialAssetSchemaStatus(tx)
+	if err != nil {
+		return err
+	}
+	for _, item := range yingceSchemaMigrations {
+		if item.version <= current {
+			continue
+		}
+		if err := item.apply(tx); err != nil {
+			return fmt.Errorf("执行附加目录迁移 %d（%s）：%w", item.version, item.name, err)
+		}
+		record := yingceSchemaMigration{Version: item.version, Name: item.name, Checksum: item.checksum, AppliedAt: time.Now().UTC()}
+		if err := tx.Create(&record).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readOfficialAssetSchemaStatus(db *gorm.DB) (int64, bool, error) {
+	if !db.Migrator().HasTable(&yingceSchemaMigration{}) {
+		return 0, false, nil
+	}
+	var records []yingceSchemaMigration
+	if err := db.Order("version ASC").Find(&records).Error; err != nil {
+		return 0, false, err
+	}
+	if len(records) > len(yingceSchemaMigrations) {
+		return 0, false, errors.New("附加目录迁移版本高于程序支持范围")
+	}
+	var current int64
+	for i, record := range records {
+		expected := yingceSchemaMigrations[i]
+		if record.Version != expected.version {
+			return current, false, errors.New("附加目录迁移账本不连续，停止升级")
+		}
+		if err := validateMigrationRecord(schemaMigration(record), expected); err != nil {
+			return current, false, err
+		}
+		current = record.Version
+	}
+	return current, len(records) == len(yingceSchemaMigrations), nil
+}

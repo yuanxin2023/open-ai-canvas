@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 114
+const CurrentSchemaVersion int64 = 146
 
 //go:embed seed/inspirations.json
 var inspirationSeedJSON []byte
@@ -35,9 +35,11 @@ const legacyTopupProductBenefitsChecksum = "sha256:topup-product-benefits-v16-20
 const postgresSchemaMigrationLockID int64 = 73123910420260830
 
 type SchemaStatus struct {
-	Current  int64 `json:"current"`
-	Expected int64 `json:"expected"`
-	Ready    bool  `json:"ready"`
+	Current        int64 `json:"current"`
+	Expected       int64 `json:"expected"`
+	YingceCurrent  int64 `json:"yingceCurrent"`
+	YingceExpected int64 `json:"yingceExpected"`
+	Ready          bool  `json:"ready"`
 }
 
 type schemaMigration struct {
@@ -164,9 +166,10 @@ func buildSchemaMigrationPlan() []migration {
 	plan = append(plan, upstreamV1735Migrations()...)
 	plan = append(plan, upstreamV1737Migrations()...)
 	plan = append(plan, upstreamV181Migrations()...)
-	return append(plan, migration{version: 113, name: "storage_grants_to_user_quota", checksum: "sha256:storage-grants-to-user-quota-v113", apply: migrateStorageGrantsToQuota}, migration{version: 114, name: "admin_resource_cleanup", checksum: "sha256:admin-resource-cleanup-v114", apply: func(tx *gorm.DB) error {
+	plan = append(plan, migration{version: 113, name: "storage_grants_to_user_quota", checksum: "sha256:storage-grants-to-user-quota-v113", apply: migrateStorageGrantsToQuota}, migration{version: 114, name: "admin_resource_cleanup", checksum: "sha256:admin-resource-cleanup-v114", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.UserDataCleanupState{}, &model.UserDataCleanupEntry{})
 	}})
+	return append(plan, upstreamV190Migrations()...)
 }
 
 func migrateSixCharacterReferralCodes(tx *gorm.DB) error {
@@ -734,6 +737,9 @@ func MigrateSchema(db *gorm.DB) error {
 				return fmt.Errorf("记录数据库迁移 %d：%w", item.version, err)
 			}
 		}
+		if err := migrateOfficialAssetCatalog(tx); err != nil {
+			return err
+		}
 		if err := syncInspirationCatalog(tx); err != nil {
 			return err
 		}
@@ -742,7 +748,7 @@ func MigrateSchema(db *gorm.DB) error {
 }
 
 func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
-	status := SchemaStatus{Expected: CurrentSchemaVersion}
+	status := SchemaStatus{Expected: CurrentSchemaVersion, YingceExpected: int64(len(yingceSchemaMigrations))}
 	if !db.Migrator().HasTable(&schemaMigration{}) {
 		return status, nil
 	}
@@ -762,8 +768,8 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 	if err := validateMigrationRecords(db); err != nil {
 		return status, err
 	}
-	status.Ready = true
-	return status, nil
+	status.YingceCurrent, status.Ready, err = readOfficialAssetSchemaStatus(db)
+	return status, err
 }
 
 func validateMigrationRecords(db *gorm.DB) error {
@@ -852,6 +858,9 @@ func RequireSchemaVersion(db *gorm.DB) error {
 	}
 	if status.Current > status.Expected {
 		return fmt.Errorf("数据库结构版本 %d 高于程序支持的 %d，拒绝使用旧程序连接新数据库", status.Current, status.Expected)
+	}
+	if !status.Ready {
+		return errors.New("数据库附加目录迁移未完成，请先执行 migrate-schema up")
 	}
 	return nil
 }

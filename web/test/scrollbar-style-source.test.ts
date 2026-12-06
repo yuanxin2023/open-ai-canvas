@@ -2,14 +2,12 @@ import { expect, test } from "bun:test";
 import { moduleGroupSource } from "./helpers/module-group-source";
 
 test("滚动条样式按复用边界拆分，并保持全局入口可用", async () => {
-    const [application, globals, shared, creation, creationWorkspace, editor, editorShell] = await Promise.all([
+    const [application, globals, shared, creation, creationWorkspace] = await Promise.all([
         Bun.file(new URL("../src/application.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/styles/globals.css", import.meta.url)).text(),
         Bun.file(new URL("../src/styles/shared/scrollbars.css", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/create/creation-scrollbars.css", import.meta.url)).text(),
         Promise.resolve(moduleGroupSource("pages/create/creation-workspace.tsx")),
-        Bun.file(new URL("../src/lib/plugins/builtin/editor/editor-shell.css", import.meta.url)).text(),
-        Bun.file(new URL("../src/lib/plugins/builtin/editor/editor-shell.tsx", import.meta.url)).text(),
     ]);
     const compactCreation = creation.replace(/\s+/g, " ");
 
@@ -32,7 +30,4 @@ test("滚动条样式按复用边界拆分，并保持全局入口可用", async
     expect(creation).toContain(".creation-conversation-sidebar:hover .creation-conversation-sidebar-scroll");
     expect(creation).toContain("scrollbar-color: transparent transparent;");
     expect(creationWorkspace).toContain('import "./creation-scrollbars.css";');
-    expect(editor).toContain(".director-scroll {");
-    expect(editor).toContain(".editor-slider {");
-    expect(editorShell).toContain('import "./editor-shell.css";');
 });

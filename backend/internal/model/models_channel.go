@@ -7,11 +7,13 @@ import (
 )
 
 type ModelChannel struct {
-	ID      string       `json:"id" gorm:"primaryKey;size:36"`
-	UserID  string       `json:"userId" gorm:"index;size:36"`
-	Scope   ChannelScope `json:"scope" gorm:"index;size:24"`
-	Enabled bool         `json:"enabled" gorm:"index"`
-	Name    string       `json:"name" gorm:"size:80"`
+	CatalogProviderID string       `json:"catalogProviderId,omitempty" gorm:"size:80;index;not null;default:''"`
+	WebsiteID         string       `json:"websiteId,omitempty" gorm:"size:36;index;not null;default:''"`
+	ID                string       `json:"id" gorm:"primaryKey;size:36"`
+	UserID            string       `json:"userId" gorm:"index;size:36"`
+	Scope             ChannelScope `json:"scope" gorm:"index;size:24"`
+	Enabled           bool         `json:"enabled" gorm:"index"`
+	Name              string       `json:"name" gorm:"size:80"`
 	// PublicAlias 仅保留历史列供旧迁移读取，运行时不再使用渠道级前台名称。
 	PublicAlias      string `json:"-" gorm:"size:80;not null;default:''"`
 	SortOrder        int    `json:"sortOrder" gorm:"not null;default:0"`
@@ -38,6 +40,8 @@ type ChannelModelTag struct {
 }
 
 type ChannelModel struct {
+	ProtocolRelease                  string               `json:"protocolRelease,omitempty" gorm:"size:64;index"`
+	CatalogModelKey                  string               `json:"catalogModelKey" gorm:"size:120;not null;default:''"`
 	ID                               string               `json:"id" gorm:"primaryKey;size:36"`
 	ChannelID                        string               `json:"channelId" gorm:"size:36;index;uniqueIndex:idx_channel_model_key_active,priority:1,where:deleted_at IS NULL"`
 	ModelKey                         string               `json:"modelKey" gorm:"size:120;uniqueIndex:idx_channel_model_key_active,priority:2,where:deleted_at IS NULL"`
@@ -78,6 +82,7 @@ type ChannelModel struct {
 // SelectorKey 是规范化 JSON，用于 PostgreSQL 的活动规格唯一约束。旧的 Resolution / VideoSeconds
 // 仅保留给历史 API 与升级回填，不能再作为 SKU 唯一性依据。
 type ChannelModelPriceTier struct {
+	ImagePricing                     *ImagePricing     `json:"imagePricing,omitempty" gorm:"serializer:json;type:text"`
 	CostPricing                      CreditCostPricing `json:"-" gorm:"embedded;embeddedPrefix:cost_"`
 	ID                               string            `json:"id" gorm:"primaryKey;size:36"`
 	ChannelModelID                   string            `json:"channelModelId" gorm:"size:36;index;uniqueIndex:idx_channel_model_price_tier_active,priority:1,where:deleted_at IS NULL"`
@@ -109,7 +114,15 @@ type ChannelModelPriceTier struct {
 	DeletedAt                                  gorm.DeletedAt `json:"-" gorm:"index"`
 }
 
+type APICallProtocol struct {
+	ProtocolPluginID      string `json:"protocolPluginId,omitempty"`
+	ProtocolPluginName    string `json:"protocolPluginName,omitempty"`
+	ProtocolPluginVersion string `json:"protocolPluginVersion,omitempty"`
+	ProtocolProviderID    string `json:"protocolProviderId,omitempty"`
+}
+
 type ApiCallLog struct {
+	APICallProtocol
 	ID                     string        `json:"id" gorm:"primaryKey;size:36"`
 	UserID                 string        `json:"userId" gorm:"index;size:36;index:idx_api_logs_user_created,priority:1"`
 	TraceID                string        `json:"traceId,omitempty" gorm:"index;size:96"`
@@ -147,26 +160,30 @@ type ApiCallLog struct {
 	OutputTokens           int64         `json:"outputTokens"`
 	CachedTokens           int64         `json:"cachedTokens"`
 	// CacheWriteTokens 是本次写入提示词缓存的输入 Token，已计入 InputTokens。
-	CacheWriteTokens    int64     `json:"cacheWriteTokens" gorm:"not null;default:0"`
-	UsageAvailable      bool      `json:"usageAvailable"`
-	MediaCount          int       `json:"mediaCount"`
-	MediaPreviewURL     string    `json:"mediaPreviewUrl,omitempty" gorm:"-"`
-	MediaPreviewKind    string    `json:"mediaPreviewKind,omitempty" gorm:"-"`
-	VideoSeconds        int       `json:"videoSeconds"`
-	ProviderRequestID   string    `json:"providerRequestId" gorm:"size:160"`
-	EstimatedCostMicros int64     `json:"estimatedCostMicros"`
-	CostAvailable       bool      `json:"costAvailable"`
-	Currency            string    `json:"currency" gorm:"size:12"`
-	ErrorCode           string    `json:"errorCode,omitempty" gorm:"index;size:80"`
-	Error               string    `json:"error"`
-	ConcurrencyLimit    int       `json:"concurrencyLimit"`
-	UpstreamURL         string    `json:"upstreamUrl"`
-	RequestContentType  string    `json:"requestContentType,omitempty" gorm:"size:160"`
-	RequestBody         string    `json:"requestBody,omitempty" gorm:"type:text"`
-	ResponseBody        string    `json:"responseBody,omitempty" gorm:"type:text"`
-	StartedAt           time.Time `json:"startedAt"`
-	CreatedAt           time.Time `json:"createdAt" gorm:"index;index:idx_api_logs_user_created,priority:2;index:idx_api_logs_channel_created,priority:2;index:idx_api_logs_model_created,priority:2;index:idx_api_logs_status_created,priority:2;index:idx_api_logs_kind_status_created,priority:3"`
-	CreatedAtEpoch      int64     `json:"-" gorm:"index:idx_api_logs_created_epoch"`
+	CacheWriteTokens      int64                     `json:"cacheWriteTokens" gorm:"not null;default:0"`
+	UsageAvailable        bool                      `json:"usageAvailable"`
+	MediaCount            int                       `json:"mediaCount"`
+	MediaPreviewURL       string                    `json:"mediaPreviewUrl,omitempty" gorm:"-"`
+	MediaPreviewKind      string                    `json:"mediaPreviewKind,omitempty" gorm:"-"`
+	MediaWidth            int                       `json:"mediaWidth,omitempty" gorm:"-"`
+	MediaHeight           int                       `json:"mediaHeight,omitempty" gorm:"-"`
+	VideoSeconds          int                       `json:"videoSeconds"`
+	ProviderRequestID     string                    `json:"providerRequestId" gorm:"size:160"`
+	EstimatedCostMicros   int64                     `json:"estimatedCostMicros"`
+	CostAvailable         bool                      `json:"costAvailable"`
+	Currency              string                    `json:"currency" gorm:"size:12"`
+	ErrorCode             string                    `json:"errorCode,omitempty" gorm:"index;size:80"`
+	Error                 string                    `json:"error"`
+	ConcurrencyLimit      int                       `json:"concurrencyLimit"`
+	UpstreamURL           string                    `json:"upstreamUrl"`
+	RequestContentType    string                    `json:"requestContentType,omitempty" gorm:"size:160"`
+	RequestBody           string                    `json:"requestBody,omitempty" gorm:"type:text"`
+	ResponseBody          string                    `json:"responseBody,omitempty" gorm:"type:text"`
+	GenerationContentJSON string                    `json:"-" gorm:"type:text"`
+	GenerationContent     *APICallGenerationContent `json:"generationContent,omitempty" gorm:"-"`
+	StartedAt             time.Time                 `json:"startedAt"`
+	CreatedAt             time.Time                 `json:"createdAt" gorm:"index;index:idx_api_logs_user_created,priority:2;index:idx_api_logs_channel_created,priority:2;index:idx_api_logs_model_created,priority:2;index:idx_api_logs_status_created,priority:2;index:idx_api_logs_kind_status_created,priority:3"`
+	CreatedAtEpoch        int64                     `json:"-" gorm:"index:idx_api_logs_created_epoch"`
 }
 
 func (a *ApiCallLog) BeforeCreate(tx *gorm.DB) error {

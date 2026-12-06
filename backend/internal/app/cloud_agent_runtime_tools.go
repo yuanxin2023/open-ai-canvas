@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
+	"time"
 
 	agenttool "infinite-canvas/backend/internal/agent/tool"
 	"infinite-canvas/backend/internal/model"
@@ -64,6 +66,9 @@ func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgen
 			var fieldErr *cloudAgentFieldArgumentError
 			if errors.As(err, &fieldErr) {
 				detail["field"], detail["issue"] = fieldErr.Field, fieldErr.Issue
+				if fieldErr.AllowedValues != nil {
+					detail["allowedValues"] = fieldErr.AllowedValues
+				}
 			}
 			// Use this run's advertised contract, including its permission scope.
 			for _, tool := range state.Canonical.Tools {
@@ -74,10 +79,10 @@ func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgen
 				}
 			}
 			detail["guidance"] = "本次调用未执行，请按 parameters 修正参数后重试，不要重复提交相同的错误参数"
-			if call.Function.Name == agenttool.CanvasGetState {
+			switch call.Function.Name {
+			case agenttool.CanvasGetState:
 				detail["exampleArguments"] = map[string]any{}
-			}
-			if call.Function.Name == agenttool.CanvasApplyOps {
+			case agenttool.CanvasApplyOps:
 				if fieldErr != nil && (strings.HasSuffix(fieldErr.Field, ".fromHandleId") || strings.HasSuffix(fieldErr.Field, ".toHandleId")) {
 					// 这里只提供纠正模板，不修改原调用。handle 放错节点时应换到分镜一端；
 					// 行 ID 或格式错误则保持原方向，要求重新读取真实 rowId。
@@ -94,6 +99,31 @@ func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgen
 				} else {
 					detail["exampleArguments"] = map[string]any{"snapshotHash": "<canvas_get_state.snapshotHash>", "ops": []any{map[string]any{"type": "add_node", "id": "<new-node-id>", "nodeType": "text", "content": "<content>"}}}
 				}
+			case agenttool.GenerateMedia:
+				var attempted struct {
+					Mode, ChannelID, ChannelModelKey string
+					ReferenceNodeIDs                 []string
+				}
+				_ = json.Unmarshal([]byte(call.Function.Arguments), &attempted)
+				if !cloudAgentGenerationModeSupported(attempted.Mode) {
+					attempted.Mode = "image"
+				}
+				example := map[string]any{"mode": attempted.Mode, "prompt": "<当前生成提示词>", "referenceNodeIds": []string{}}
+				if len(attempted.ReferenceNodeIDs) > 0 {
+					example["referenceNodeIds"] = []string{"<asset-node-id>"}
+				}
+				if attempted.ChannelID != "" || attempted.ChannelModelKey != "" {
+					example["channelId"], example["channelModelKey"] = "<model_list.selection.channelId>", "<model_list.selection.channelModelKey>"
+				} else {
+					example["logicalModelId"] = "<model_list.selection.logicalModelId>"
+				}
+				detail["exampleArguments"] = example
+			case agenttool.CanvasCreateStoryboard:
+				detail["exampleArguments"] = map[string]any{"snapshotHash": "<canvas_get_state.snapshotHash>", "nodeId": "<new-script-id>", "title": "<分镜标题>", "rows": []any{map[string]any{"durationSeconds": 4, "imageGenerationPrompt": "<首帧画面>", "videoMotionPrompt": "<动作、运镜与声音>"}}}
+			case agenttool.CanvasEditStoryboard:
+				detail["exampleArguments"] = map[string]any{"snapshotHash": "<canvas_read_storyboard.nodeSnapshotHash>", "nodeId": "<script-node-id>", "action": "update", "rowId": "<row-id-from-canvas_read_storyboard>", "patch": map[string]any{"videoMotionPrompt": "<更新后的视频提示词>"}}
+			case agenttool.CanvasBuildBoard:
+				detail["exampleArguments"] = map[string]any{"snapshotHash": "<canvas_read_storyboard.canvasSnapshotHash>", "storyboardNodeId": "<script-node-id>", "keyframes": true, "videos": true}
 			}
 		}
 		// 稳定归类 + 可行动字段：只加标注，不改任何放行/拒绝判定。
@@ -140,15 +170,17 @@ func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgen
 	exhausted := cloudAgentTrackToolRepair(runID, state, call, result, err, payload)
 	raw, _ := json.Marshal(result)
 	payload["result"] = result
-	if call.Function.Name == agenttool.SkillReadFile && err == nil {
+	if fields, ok := result.(map[string]any); ok && err == nil {
 		// SSE/UI needs the read receipt, not another durable copy of skill text.
-		if fields, ok := result.(map[string]any); ok {
-			receipt := make(map[string]any, len(fields))
-			for key, value := range fields {
-				if key != "content" {
-					receipt[key] = value
-				}
-			}
+		if call.Function.Name == agenttool.SkillReadFile {
+			receipt := maps.Clone(fields)
+			delete(receipt, "content")
+			payload["result"] = receipt
+		} else if card, ok := fields["projectWorkflow"].(map[string]any); ok {
+			receipt := maps.Clone(fields)
+			cardReceipt := maps.Clone(card)
+			delete(cardReceipt, "content")
+			receipt["projectWorkflow"] = cardReceipt
 			payload["result"] = receipt
 		}
 	}
@@ -338,7 +370,7 @@ func cloudAgentInvalidateReadCache(state *cloudAgentRuntime) {
 	// profile preferences, and the model catalog do not change when a canvas is
 	// edited, so retaining them avoids re-reading large unrelated tool results.
 	for key := range state.ToolReadResults {
-		if strings.HasPrefix(key, "canvas_get_state:") || strings.HasPrefix(key, "canvas_read_storyboard:") {
+		if strings.HasPrefix(key, "canvas_get_state:") || strings.HasPrefix(key, "canvas_read_storyboard:") || strings.HasPrefix(key, "admin_channel_read:") {
 			delete(state.ToolReadResults, key)
 			delete(state.ToolReadReplays, key)
 		}
@@ -439,7 +471,16 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	if state.CallIndex < 0 || state.CallIndex >= len(state.Calls) {
 		return s.failCloudAgent(run, state, "Agent 工具调用状态无效，本轮已停止")
 	}
+	if err := s.RequireSkillAccess(run.UserID); err != nil {
+		return err
+	}
+	if err := s.refreshCloudAgentRoleAuthorization(run.UserID, state); err != nil {
+		return err
+	}
 	call := state.Calls[state.CallIndex]
+	if err := cloudAgentRequireSkillToolAccess(s.repo, run.UserID, call.Function.Name, s); err != nil {
+		return err
+	}
 	call = s.cloudAgentRefreshStepSnapshotHash(run, state, call)
 	state.Calls[state.CallIndex] = call
 	if state.Approval != nil && state.Approval.Decision == "" {
@@ -530,11 +571,15 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 					return err
 				}
 			} else {
-				if binding.Handler.Preview == nil {
+				if binding.Handler.Preview == nil && binding.Handler.PagePreview == nil {
 					return BadAuthRequest("工具缺少审批预演入口")
 				}
 				var mutationErr error
-				preview, mutationErr = binding.Handler.Preview(repo, run.UserID, state.Request.CanvasID, call)
+				if binding.Handler.PagePreview != nil {
+					preview, mutationErr = binding.Handler.PagePreview(repo, run.UserID, state.Request.PageContext, call, s)
+				} else {
+					preview, mutationErr = binding.Handler.Preview(repo, run.UserID, state.Request.CanvasID, call)
+				}
 				if mutationErr != nil {
 					var argumentErr *cloudAgentArgumentError
 					if errors.As(mutationErr, &argumentErr) {
@@ -558,7 +603,7 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 			// 否则同一轮第二次及以后的审批都会把上一次的结果再发给模型。
 			state.PiResumePrompt = ""
 			current.Status = "waiting_approval"
-			state.event(run.ID, "approval_requested", map[string]any{"approvalId": state.Approval.ID, "toolName": call.Function.Name, "modelName": modelName, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "prepared": preparedMedia.publicView(), "text": preview.Description})
+			state.event(run.ID, "approval_requested", map[string]any{"approvalId": state.Approval.ID, "callId": call.ID, "toolName": call.Function.Name, "modelName": modelName, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "prepared": preparedMedia.publicView(), "text": preview.Description})
 			return cloudAgentSave(current, state)
 		})
 	}
@@ -619,7 +664,8 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	}
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
-	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	channelChanged := false
+	checkpointErr := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		var result any
 		var toolErr error
 		switch {
@@ -631,8 +677,11 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 			} else {
 				toolErr = BadAuthRequest("工具未获本轮权限授权")
 			}
-		case binding.Handler.Write != nil:
-			result, toolErr = binding.Handler.Write(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
+		case toolPolicy.OutsideTransaction:
+			// Network and other external side effects must never run while the
+			// checkpoint transaction is open. MCP uses its Read-shaped executor
+			// above to perform durable admission and receipt claiming first.
+			result, toolErr = skillResult, skillErr
 		case binding.Handler.Pipeline == cloudAgentToolVision:
 			result, toolErr = inspectionResult, inspectionErr
 			if toolErr == nil && inspectionResult != nil {
@@ -648,8 +697,16 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 					}
 				}
 			}
-		case toolPolicy.OutsideTransaction:
-			result, toolErr = skillResult, skillErr
+		case binding.Handler.PageWrite != nil:
+			if toolPolicy.RequiresWorkspace || toolPolicy.RequiresWorkspaceAdmin {
+				toolErr = authorizeAgentWorkspaceSource(repo, run.UserID, state.Request)
+			}
+			if toolErr == nil {
+				result, toolErr = binding.Handler.PageWrite(repo, run.UserID, state.Request.PageContext, call, s)
+			}
+			channelChanged = toolErr == nil && call.Function.Name == agenttool.AdminChannelUpdate
+		case binding.Handler.Write != nil:
+			result, toolErr = binding.Handler.Write(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
 		default:
 			result, toolErr = cloudAgentReadToolCached(repo, run.UserID, state, call)
 		}
@@ -689,6 +746,19 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 			return cloudAgentSave(current, state)
 		}
 		cloudAgentRecordToolResult(current, state, call, result, toolErr)
+		if toolErr == nil && cloudAgentPageObservationRequired(call, result) {
+			state.PendingPageObservation = &cloudAgentPageObservation{
+				CallID:      call.ID,
+				Tool:        call.Function.Name,
+				RequestedAt: time.Now(),
+			}
+			current.Status = "waiting_user"
+			state.event(run.ID, "page_observation_requested", map[string]any{
+				"toolName": call.Function.Name,
+				"callId":   call.ID,
+				"text":     "等待浏览器回传页面结果",
+			})
+		}
 		if state.ReadLoopNudge {
 			state.event(run.ID, "read_loop_guard", map[string]any{
 				"text":     "重复只读调用已软收敛，运行继续",
@@ -697,4 +767,8 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 		}
 		return cloudAgentSave(current, state)
 	})
+	if checkpointErr == nil && channelChanged {
+		s.invalidateRouteCatalog()
+	}
+	return checkpointErr
 }

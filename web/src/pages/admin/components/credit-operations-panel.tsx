@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Form, Input, InputNumber, Modal, Select } from "antd";
+import { AdminDrawer } from "@/pages/admin/ui/overlays";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import type { ColumnsType } from "antd/es/table";
 import { BadgeCheck, Coins, Plus, RefreshCw, Search, Trash2, Undo2 } from "lucide-react";
 
@@ -373,24 +375,12 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             title: "用户",
             dataIndex: "userId",
             width: 150,
-            render: (id: string, order) => (
-                <div>
-                    <div className="font-medium">{billingOrderUserLabel(order) || "未知用户"}</div>
-                    <div className="mt-0.5 truncate text-xs text-foreground/50" title={id}>
-                        {order.userAccount ? `@${order.userAccount}` : id}
-                    </div>
-                </div>
-            ),
+            render: (id: string, order) => <AdminRecordCell primary={billingOrderUserLabel(order) || "未知用户"} secondary={order.userAccount ? `@${order.userAccount}` : id} />,
         },
         {
             title: "模型 / 场景",
             width: 220,
-            render: (_, order) => (
-                <div>
-                    <div className="font-medium">{order.model}</div>
-                    <div className="mt-0.5 text-xs text-foreground/50">{order.scene || order.capability}</div>
-                </div>
-            ),
+            render: (_, order) => <AdminRecordCell primary={order.model} secondary={<AdminFieldTag>{order.scene || order.capability}</AdminFieldTag>} />,
         },
         {
             title: "预授权积分",
@@ -406,9 +396,23 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
         {
             title: "实际结算 / 用量",
             width: 205,
-            align: "center",
+            align: "right",
             render: (_, order) =>
-                order.billingMode === "token" ? (
+                order.billingMode === "image_usage" ? (
+                    <div className="text-xs leading-5">
+                        <div className="font-medium tabular-nums">{order.status === "settled" ? `${formatCredits(order.actualAmountMicrocredits)} 积分` : "等待图片用量结算"}</div>
+                        <div className="text-foreground/50">{order.imageUsage ? `输入 ${order.imageUsage.inputImages} 张 · 输出 ${order.imageUsage.outputs.length} 张` : `预留最多 ${order.imageMaxOutputImages ?? order.quantity} 张`}</div>
+                        {order.imageUsage ? (
+                            <div className="text-foreground/50">
+                                {order.imageUsage.outputs
+                                    .slice(0, 3)
+                                    .map((image) => `${image.width}×${image.height}`)
+                                    .join("、")}
+                                {order.imageUsage.outputs.length > 3 ? "…" : ""}
+                            </div>
+                        ) : null}
+                    </div>
+                ) : order.billingMode === "token" ? (
                     <div className="text-xs leading-5">
                         <div className="font-medium tabular-nums">{order.status === "settled" ? `${formatCredits(order.actualAmountMicrocredits)} 积分` : "等待用量结算"}</div>
                         <div className="text-foreground/50">

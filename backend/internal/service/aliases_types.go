@@ -2,12 +2,19 @@ package service
 
 import "infinite-canvas/backend/internal/app"
 
+type AgentAvatarBundleManifest = app.AgentAvatarBundleManifest
+type AgentAvatarBundleImport = app.AgentAvatarBundleImport
+type Live2DImport = app.Live2DImport
+
 const (
-	WorkbenchKindImage = app.WorkbenchKindImage
-	WorkbenchKindVideo = app.WorkbenchKindVideo
+	AgentAvatarBundleMaxBytes = app.AgentAvatarBundleMaxBytes
+	WorkbenchKindImage        = app.WorkbenchKindImage
+	WorkbenchKindVideo        = app.WorkbenchKindVideo
 )
 
 type (
+	ProviderCatalogVerifyRequest           = app.ProviderCatalogVerifyRequest
+	ProviderCatalogInstallRequest          = app.ProviderCatalogInstallRequest
 	InspirationLibraryCommand              = app.InspirationLibraryCommand
 	InspirationLibraryView                 = app.InspirationLibraryView
 	ControlPreviewQuery                    = app.ControlPreviewQuery
@@ -30,10 +37,14 @@ type (
 	EcommerceCreativeDirectionSelection    = app.EcommerceCreativeDirectionSelection
 	EcommerceKnowledgeEvidence             = app.EcommerceKnowledgeEvidence
 	DeleteEcommerceProjectsRequest         = app.DeleteEcommerceProjectsRequest
+	EcommerceRoundImageUpdateRequest       = app.EcommerceRoundImageUpdateRequest
 	BindProjectAssetImageRequest           = app.BindProjectAssetImageRequest
 	PaymentOrderQuery                      = app.PaymentOrderQuery
 	PaymentReconciliationQuery             = app.PaymentReconciliationQuery
 	CloudAgentRequest                      = app.CloudAgentRequest
+	CloudAgentPageContext                  = app.CloudAgentPageContext
+	CloudAgentPageObservationRequest       = app.CloudAgentPageObservationRequest
+	CloudAgentPageControl                  = app.CloudAgentPageControl
 	CloudAgentRunViewOptions               = app.CloudAgentRunViewOptions
 	CloudAgentMediaSettings                = app.CloudAgentMediaSettings
 	CloudAgentCapabilitySet                = app.CloudAgentCapabilitySet
@@ -52,6 +63,8 @@ type (
 	AgentMemoryRevisionRestore             = app.AgentMemoryRevisionRestore
 	AgentMemoryProposalView                = app.AgentMemoryProposalView
 	AgentMemoryRevisionView                = app.AgentMemoryRevisionView
+	APICallGenerationContent               = app.APICallGenerationContent
+	APICallGenerationReference             = app.APICallGenerationReference
 	APICallLogPage                         = app.APICallLogPage
 	APICallLogQuery                        = app.APICallLogQuery
 	AccountFileStorageUsage                = app.AccountFileStorageUsage
@@ -154,6 +167,12 @@ type (
 	ChannelModelCatalogOptions             = app.ChannelModelCatalogOptions
 	ChannelModelPriceTierRequest           = app.ChannelModelPriceTierRequest
 	ChannelModelRequest                    = app.ChannelModelRequest
+	ChannelModelProtocolGroup              = app.ChannelModelProtocolGroup
+	ChannelModelBatchProtocolRequest       = app.ChannelModelBatchProtocolRequest
+	BatchChannelModelUpdate                = app.BatchChannelModelUpdate
+	BatchChannelModelChanges               = app.BatchChannelModelChanges
+	BatchModelCapabilityTemplate           = app.BatchModelCapabilityTemplate
+	BatchModelPricingTemplate              = app.BatchModelPricingTemplate
 	ChannelModelRepriceRequest             = app.ChannelModelRepriceRequest
 	ChannelModelQuoteRequest               = app.ChannelModelQuoteRequest
 	ChannelModelSortRequest                = app.ChannelModelSortRequest
@@ -219,6 +238,16 @@ type (
 	ImageSizePreset                        = app.ImageSizePreset
 	ImportProjectUnitsRequest              = app.ImportProjectUnitsRequest
 	InputConstraint                        = app.InputConstraint
+	JimengImportRequest                    = app.JimengImportRequest
+	JimengImportResult                     = app.JimengImportResult
+	JimengCanvasConnection                 = app.JimengCanvasConnection
+	JimengCanvasNode                       = app.JimengCanvasNode
+	JimengImportIssue                      = app.JimengImportIssue
+	JimengImportMetadata                   = app.JimengImportMetadata
+	JimengImportWarning                    = app.JimengImportWarning
+	JimengMediaRequest                     = app.JimengMediaRequest
+	JimengImportMediaItem                  = app.JimengImportMediaItem
+	JimengImportMediaResult                = app.JimengImportMediaResult
 	LibTVImportRequest                     = app.LibTVImportRequest
 	LibTVImportResult                      = app.LibTVImportResult
 	LibTVCanvasConnection                  = app.LibTVCanvasConnection
@@ -227,6 +256,9 @@ type (
 	LibTVImportMetadata                    = app.LibTVImportMetadata
 	LibTVImportWarning                     = app.LibTVImportWarning
 	LibTVSettingRequest                    = app.LibTVSettingRequest
+	LibTVConnectStartRequest               = app.LibTVConnectStartRequest
+	LibTVConnectStartResult                = app.LibTVConnectStartResult
+	LibTVConnectCompleteRequest            = app.LibTVConnectCompleteRequest
 	LinkCanvasUnitRequest                  = app.LinkCanvasUnitRequest
 	LinkProjectAssetRequest                = app.LinkProjectAssetRequest
 	LinkShotAssetRequest                   = app.LinkShotAssetRequest
@@ -239,6 +271,7 @@ type (
 	LoginEnvironment                       = app.LoginEnvironment
 	ModelCapabilityConfig                  = app.ModelCapabilityConfig
 	ModelCatalogResponse                   = app.ModelCatalogResponse
+	ModelGroupOrderRequest                 = app.ModelGroupOrderRequest
 	ModelCatalogSource                     = app.ModelCatalogSource
 	ModelError                             = app.ModelError
 	ModelErrorCode                         = app.ModelErrorCode
@@ -305,6 +338,7 @@ type (
 	PublicModelChannel                     = app.PublicModelChannel
 	PublicOSSSetting                       = app.PublicOSSSetting
 	PublicRegistrationSetting              = app.PublicRegistrationSetting
+	PublicTurnstileSetting                 = app.PublicTurnstileSetting
 	PublicRuntimeLimits                    = app.PublicRuntimeLimits
 	PublicRuntimePolicySetting             = app.PublicRuntimePolicySetting
 	RedeemBatchPage                        = app.RedeemBatchPage
@@ -314,6 +348,7 @@ type (
 	ChangePasswordRequest                  = app.ChangePasswordRequest
 	RegisterTaskOutputRequest              = app.RegisterTaskOutputRequest
 	RegistrationSettingRequest             = app.RegistrationSettingRequest
+	TurnstileSettingRequest                = app.TurnstileSettingRequest
 	ReorderProjectUnitsRequest             = app.ReorderProjectUnitsRequest
 	ReplaceCharacterRepresentationsRequest = app.ReplaceCharacterRepresentationsRequest
 	ReplaceProjectUnitShotInput            = app.ReplaceProjectUnitShotInput
@@ -397,7 +432,6 @@ type (
 	TextReferenceConfig                    = app.TextReferenceConfig
 	TextReplayResult                       = app.TextReplayResult
 	TimelineRenderCreateRequest            = app.TimelineRenderCreateRequest
-	TimelineTranscriptionCreateRequest     = app.TimelineTranscriptionCreateRequest
 	TopupProductRequest                    = app.TopupProductRequest
 	PaymentPromotionSetting                = app.PaymentPromotionSetting
 	PublicPaymentPromotion                 = app.PublicPaymentPromotion
@@ -442,6 +476,7 @@ type (
 	VideoReferenceConfig                   = app.VideoReferenceConfig
 	VoiceProfileSummary                    = app.VoiceProfileSummary
 	WalletSummary                          = app.WalletSummary
+	WalletHistorySummary                   = app.WalletHistorySummary
 	WorkflowField                          = app.WorkflowField
 )
 

@@ -46,10 +46,10 @@ export type RuntimeLimits = {
 };
 
 export type FeatureAvailability = {
-    welcomeEnabled: boolean;
     shortDramaEnabled: boolean;
     taskCenterEnabled: boolean;
     creditsEnabled: boolean;
+    teamsEnabled: boolean;
     customChannelsEnabled: boolean;
     frontendModelsEnabled: boolean;
     skillLibraryEnabled: boolean;
@@ -69,10 +69,10 @@ export type FeatureAvailability = {
 };
 
 export const defaultFeatureAvailability: FeatureAvailability = {
-    welcomeEnabled: true,
     shortDramaEnabled: true,
     taskCenterEnabled: true,
     creditsEnabled: true,
+    teamsEnabled: false,
     customChannelsEnabled: true,
     frontendModelsEnabled: false,
     skillLibraryEnabled: true,

@@ -29,6 +29,8 @@
 
 ## 工作流分支
 
+此插件用于短剧并行出片。编号工作流把 `ref_image_N` 用作普通参考图。专用首尾帧工作流要求同时提供 `first_frame` 和 `last_frame`，适用于手动配置两张关键帧的任务。
+
 | 工作流 | 图片字段 | 音频字段 | 其他差异 |
 | --- | --- | --- | --- |
 | `minimax_h3_b99_001` | 无 | 无 | 文生视频。 |
@@ -38,6 +40,7 @@
 | `minimax_h3_b99_003_12s` | `ref_image_0…8` | 无 | 多图参考。 |
 | `minimax_h3_lightx2v_v5` / `_15s` | `ref_image_0…8` | 无 | 多图参考。 |
 | `minimax_h3_zm_u24` / `minimax_h3_zm_u08` | `ref_image_0…8` | 无 | ZM 多参考视频；`@图片1` 对应 `ref_image_0`。 |
+| `minimax_h3_zm_u30` | `ref_image_0…8` | `ref_audio_0…2` | ZM 多图多音频。短剧按实际图片槽位将「参考图N」写为 `@图片N`。工作流字段见 [AutoDL 工作流规格](https://autodl.art/api/v1/comfyui/workflows/minimax_h3_zm_u30)。 |
 | `minimax_h3_z0901` | 无 | 无 | 文生视频（高质量直出）。 |
 | `minimax_h3_z0902` | `ref_image_0…5` | 无 | 六图生视频（多图一致性创作）。 |
 | `minimax_h3_z0903` | `ref_image_0…5` | `ref_audio_0…2` | 六图三音频生视频（高质量音画融合）。 |
@@ -63,7 +66,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "autodl-comfyui",
   "name": "AutoDL ComfyUI 视频与音频",
-  "version": "2.4.0",
+  "version": "2.5.1",
   "author": "AI 创作工作台社区",
   "description": "通过 AutoDL.Art ComfyUI 工作流 API 接入异步视频生成。",
   "permissions": [
@@ -85,6 +88,18 @@
     "providers": [
       {
         "id": "autodl-comfyui",
+        "videoReferences": {
+          "layout": "indexed-images",
+          "token": "@图片{n}",
+          "dramaTailFrame": "parallel-only",
+          "models": {
+            "minimax_h3_zm_u30": 9,
+            "minimax_h3_zm_u24": 9,
+            "minimax_h3_zm_u08": 9,
+            "minimax_h3_z0902": 6,
+            "minimax_h3_z0903": 6
+          }
+        },
         "label": "AutoDL ComfyUI 视频",
         "capabilities": [
           "video"
@@ -210,6 +225,7 @@
                         "minimax_h3_lightx2v_v5",
                         "minimax_h3_zm_u24",
                         "minimax_h3_zm_u08",
+                        "minimax_h3_zm_u30",
                         "minimax_h3_z0902",
                         "minimax_h3_z0903"
                       ]
@@ -226,17 +242,29 @@
                           },
                           "as": "media",
                           "where": {
-                            "$in": [
+                            "$or": [
                               {
-                                "$ref": "media.role"
+                                "$eq": [
+                                  {
+                                    "$ref": "request.model"
+                                  },
+                                  "minimax_h3_zm_u30"
+                                ]
                               },
-                              [
-                                "reference_image",
-                                "subject_reference",
-                                "style_reference",
-                                "edit_source",
-                                ""
-                              ]
+                              {
+                                "$in": [
+                                  {
+                                    "$ref": "media.role"
+                                  },
+                                  [
+                                    "reference_image",
+                                    "subject_reference",
+                                    "style_reference",
+                                    "edit_source",
+                                    ""
+                                  ]
+                                ]
+                              }
                             ]
                           }
                         }
@@ -417,6 +445,7 @@
                         "minimax_h3_image_audio_to_video",
                         "minimax_h3_image_audio_to_video_v2",
                         "minimax_h3_image_audio_to_video_v2_15s",
+                        "minimax_h3_zm_u30",
                         "minimax_h3_z0903"
                       ]
                     ]
@@ -459,6 +488,7 @@
                         "minimax_h3_lightx2v",
                         "minimax_h3_zm_u24",
                         "minimax_h3_zm_u08",
+                        "minimax_h3_zm_u30",
                         "minimax_h3_z0901",
                         "minimax_h3_z0902",
                         "minimax_h3_z0903"
@@ -1073,6 +1103,43 @@
         "defaults": {
           "duration": 5,
           "resolution": "768p竖(768*1376)"
+        }
+      },
+      {
+        "id": "minimax_h3_zm_u30",
+        "label": "H3 ZM U30 多图多音频生视频",
+        "providerId": "autodl-comfyui",
+        "capability": "video",
+        "parameters": [
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "mapping": "duration",
+            "description": "视频时长 1~15 秒"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "mapping": "resolution",
+            "values": [
+              "480p横",
+              "480p竖",
+              "768p横",
+              "768p竖",
+              "960p横",
+              "960p竖"
+            ]
+          }
+        ],
+        "defaults": {
+          "duration": 5,
+          "resolution": "768p竖"
         }
       },
       {

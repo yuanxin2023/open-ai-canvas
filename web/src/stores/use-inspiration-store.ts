@@ -1,3 +1,10 @@
+/**
+ * 灵感库的本地管理状态：用户的增删改、收藏与隐藏。
+ *
+ * 灵感内容包与项目原创目录始终只读，
+ * 这里只保存叠加层，重新导入外部目录后用户的改动仍然对得上 id。
+ * 落盘走 localforage 的用户作用域，切换账号不会串数据；理由见 AGENTS 第 4 节。
+ */
 import { create } from "zustand";
 import { createClientUUID } from "@/lib/client-id";
 import { type CreationInspiration } from "@/lib/inspirations/catalog";

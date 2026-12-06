@@ -54,12 +54,14 @@ describe("登录入口打开方式", () => {
         // 工作区先持久化草稿，再按后台配置进入共用登录入口。
         expect(source("pages/create/index.tsx")).toContain("await openAuth()");
         expect(source("components/auth/workspace-auth-provider.tsx")).toContain("await prepareDraft.current?.()");
-        expect(source("application.tsx")).toContain("<AuthDialogHost navigate={navigateFromAuthDialog} />");
+        expect(source("router.tsx")).toContain("<AuthDialogHost />");
+        expect(source("components/auth/auth-dialog-host.tsx")).toContain("useNavigate()");
     });
 
     test("后台登录与注册页提供打开方式选择并保留原有分区", () => {
         const panel = source("pages/admin/components/access-settings-panel.tsx");
-        expect(panel).toContain('title="4. 登录与注册的打开方式"');
+        expect(panel).toContain('title="5. 登录与注册的打开方式"');
+        expect(panel).toContain("<WechatSettingsSection");
         expect(panel).toContain("updateAdminRegistrationSetting({ enabled: registration.enabled, loginMode })");
         expect(panel).toContain('role="radiogroup"');
         expect(source("services/api/wallet.ts")).toContain("loginMode?: AuthLoginMode");

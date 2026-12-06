@@ -53,13 +53,12 @@ test("单渠道平台模型从一级目录直接选择并关闭菜单", async ()
     expect(component).toContain("disabledReason={directGroupDisabledReason(group)}");
 });
 
-test("手机端选择后关闭并返回触发按钮，桌面端保留菜单", async () => {
+test("选择模型关闭菜单并返回触发按钮", async () => {
     const component = await Bun.file(new URL("../src/components/model-picker.tsx", import.meta.url)).text();
     const selection = component.match(/onClick=\{\(\) => \{\s*if \(!model\) return;([\s\S]*?)\}\}/)?.[1] || "";
     expect(selection).toContain("onChange(model)");
-    expect(selection).toContain("if (isMobileModelPicker()) {");
     expect(selection).toContain("setOpen(false)");
-    expect(selection).toContain("triggerRef.current?.focus()");
+    expect(selection).toContain("focus()");
     expect(component).toContain('event.key === "Escape"');
     expect(component).toContain('window.addEventListener("pointerdown", closeOnOutsidePointer, true)');
 });

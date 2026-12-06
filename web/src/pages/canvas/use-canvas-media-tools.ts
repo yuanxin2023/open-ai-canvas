@@ -42,7 +42,9 @@ import {
 import { imageLayerBackgroundPatch, imageLayerExtractionTargets, resolveImageLayerExtractions, type ImageLayerExtraction } from "@/lib/canvas/canvas-image-layer-strategy";
 import { buildAngleLabel, buildAnglePrompt, createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { validateVideoSegmentBatch } from "@/lib/canvas/canvas-video-regeneration";
-import { listVideoEnhanceModels, VIDEO_ENHANCE_OPERATION, videoEnhanceSourceReference, videoEnhanceTaskInput, type VideoEnhanceParams } from "@/lib/canvas/canvas-video-enhance";
+import { videoEnhanceTaskInput, type VideoEnhanceParams } from "@/lib/canvas/canvas-video-enhance";
+import { videoDepthTaskInput, type VideoDepthParams } from "@/lib/canvas/canvas-video-depth";
+import { listVideoProcessingModels, videoProcessingSourceReference, type VideoProcessingOperation } from "@/lib/canvas/canvas-video-processing";
 import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution";
 import { buildGenerationConfig, buildImageGenerationMetadata, nodeReferenceImage, isGenerationCanceled, runBackendCanvasGenerationTask, runCanvasGenerationTaskToConsumer } from "@/lib/canvas/canvas-project-generation";
 import { canvasImageNodeDimensions } from "@/lib/canvas/canvas-reference-image-size";
@@ -53,7 +55,6 @@ import { IMAGE_PROMPT_REVERSE } from "@/lib/prompts";
 import { createPortraitTextureNode, createNineGridNode } from "@/lib/canvas/canvas-image-source";
 import { captureVideoFrames } from "@/lib/canvas/canvas-video-frame";
 import { buildVideoFrameNodes } from "@/lib/canvas/canvas-video-frame-nodes";
-import { mergeVideos, type MergeVideoProgress } from "@/lib/canvas/canvas-video-merge";
 import { extractVideoAudio, trimVideoSegment } from "@/lib/canvas/canvas-video-segment";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
@@ -144,7 +145,6 @@ export function useCanvasMediaTools({
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const extractingVideoFramesNodeIdRef = useRef<string | null>(null);
-    const mergeVideoRunningRef = useRef(false);
     const layerSubmissionIds = useRef(new Set<string>());
     const [activeLayerGroupIds, setActiveLayerGroupIds] = useState<ReadonlySet<string>>(new Set());
     const [cropNodeId, setCropNodeId] = useState<string | null>(null);
@@ -161,13 +161,12 @@ export function useCanvasMediaTools({
     const [emotionNodeId, setEmotionNodeId] = useState<string | null>(null);
     const [frameDialogNodeId, setFrameDialogNodeId] = useState<string | null>(null);
     const [extractingVideoFramesNodeId, setExtractingVideoFramesNodeId] = useState<string | null>(null);
-    const [mergeVideoProgress, setMergeVideoProgress] = useState<MergeVideoProgress | null>(null);
     const [segmentDialogNodeId, setSegmentDialogNodeId] = useState<string | null>(null);
     const [segmentDialogMode, setSegmentDialogMode] = useState<"audio" | "video" | null>(null);
     const [segmentRunningMode, setSegmentRunningMode] = useState<"audio" | "video" | null>(null);
     const segmentRunningRef = useRef(false);
     const [panoramaConfigNodeId, setPanoramaConfigNodeId] = useState<string | null>(null);
-    const [enhanceDialogNodeId, setEnhanceDialogNodeId] = useState<string | null>(null);
+    const [videoProcessingDialog, setVideoProcessingDialog] = useState<{ nodeId: string; operation: VideoProcessingOperation } | null>(null);
 
     const resolveImageEditStyle = useCallback(
         (node: CanvasNodeData, prompt: string, config: AiConfig) => {
@@ -486,17 +485,16 @@ export function useCanvasMediaTools({
         [domainProjectId, message, projectId, setConnections, setSelectedConnectionId, setSelectedNodeIds, setNodes, startUploadStatus],
     );
 
-    // 按段截取视频：默认只创建片段节点；用户明确选择时再附带创建待生成节点，生成任务仍由用户手动发起。
+    // 仅准备一个生成参考范围及其待生成节点，不承载手工多段剪辑。
     const runTrimVideoSegments = useCallback(
         async (node: CanvasNodeData, params: CanvasVideoSegmentParams) => {
             const segments = params.segments || [];
-            if (!segments.length) {
-                message.warning(translate("canvasPage.mediaTools.addClipSegment"));
+            if (segments.length !== 1) {
+                message.warning("请选择一个参考片段");
                 return;
             }
-            const createsGenerationNodes = params.action === "create-generation-nodes";
-            const generationConfig = createsGenerationNodes ? buildGenerationConfig(effectiveConfig, node, "video") : null;
-            const selectedConfig = generationConfig ? { ...generationConfig, model: params.model || generationConfig.model } : null;
+            const generationConfig = buildGenerationConfig(effectiveConfig, node, "video");
+            const selectedConfig = { ...generationConfig, model: params.model || generationConfig.model };
             if (selectedConfig) {
                 const batchError = validateVideoSegmentBatch(selectedConfig, segments, params.operation);
                 if (batchError) {
@@ -598,7 +596,7 @@ export function useCanvasMediaTools({
     const handleSegmentConfirm = useCallback(
         async (node: CanvasNodeData, params: CanvasVideoSegmentParams) => {
             if (segmentRunningRef.current || !node.metadata?.content) return;
-            if (params.mode === "video" && params.action === "create-generation-nodes") {
+            if (params.mode === "video") {
                 const generationConfig = buildGenerationConfig(effectiveConfig, node, "video");
                 const selectedConfig = { ...generationConfig, model: params.model || generationConfig.model };
                 const batchError = validateVideoSegmentBatch(selectedConfig, params.segments || [], params.operation);
@@ -621,76 +619,6 @@ export function useCanvasMediaTools({
         },
         [effectiveConfig, message, runExtractVideoAudio, runTrimVideoSegments],
     );
-
-    const mergeVideosByIds = useCallback(
-        async (videoNodeIds: string[]) => {
-            if (mergeVideoRunningRef.current) return;
-            const requestedIds = new Set(videoNodeIds);
-            const videos = nodesRef.current
-                .filter((node) => requestedIds.has(node.id) && node.type === CanvasNodeType.Video && Boolean(node.metadata?.content))
-                .sort((left, right) => {
-                    const leftShot = left.metadata?.shotIndex ?? Number.MAX_SAFE_INTEGER;
-                    const rightShot = right.metadata?.shotIndex ?? Number.MAX_SAFE_INTEGER;
-                    return leftShot - rightShot || left.position.y - right.position.y || left.position.x - right.position.x;
-                });
-            if (videos.length < 2) {
-                message.warning(translate("canvasPage.mediaTools.selectTwoVideos"));
-                return;
-            }
-            mergeVideoRunningRef.current = true;
-            setMergeVideoProgress({ phase: "reading", progress: 0 });
-            try {
-                const blob = await mergeVideos(
-                    videos.map((node) => ({ id: node.id, url: node.metadata?.content, storageKey: node.metadata?.storageKey })),
-                    setMergeVideoProgress,
-                );
-                setMergeVideoProgress({ phase: "encoding", progress: 98 });
-                const uploaded = await storeGeneratedVideo({ blob });
-                const size = fitNodeSize(uploaded.width || 1280, uploaded.height || 720, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height);
-                const left = Math.max(...videos.map((node) => node.position.x + node.width)) + 120;
-                const top = Math.min(...videos.map((node) => node.position.y));
-                const mergedNode = createCanvasNode(
-                    CanvasNodeType.Video,
-                    { x: left + size.width / 2, y: top + size.height / 2 },
-                    {
-                        ...videoMetadata(uploaded),
-                        prompt: `按选中顺序合并 ${videos.length} 段视频`,
-                        workflowKind: "final",
-                        workflowTitle: translate("canvasPage.mediaTools.mergeFinalTitle"),
-                        videoEditOperation: "concat",
-                        status: NODE_STATUS_SUCCESS,
-                    },
-                );
-                mergedNode.title = translate("canvasPage.mediaTools.titleMerged", { count: videos.length });
-                mergedNode.width = size.width;
-                mergedNode.height = size.height;
-                mergedNode.position = { x: left, y: top };
-                const links = videos.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: mergedNode.id }));
-                const nextNodes = [...nodesRef.current, mergedNode];
-                const nextConnections = [...connectionsRef.current, ...links];
-                nodesRef.current = nextNodes;
-                connectionsRef.current = nextConnections;
-                setNodes(nextNodes);
-                setConnections(nextConnections);
-                const selection = new Set([mergedNode.id]);
-                selectedNodeIdsRef.current = selection;
-                setSelectedNodeIds(selection);
-                setSelectedConnectionId(null);
-                setDialogNodeId(null);
-                await persistMediaNodes([mergedNode]);
-                setMergeVideoProgress({ phase: "encoding", progress: 100 });
-                message.success(translate("canvasPage.mediaTools.mergedVideos", { count: videos.length }));
-            } catch (error) {
-                message.error(error instanceof Error ? error.message : translate("canvasPage.mediaTools.mergeFailed"));
-            } finally {
-                mergeVideoRunningRef.current = false;
-                window.setTimeout(() => setMergeVideoProgress(null), 700);
-            }
-        },
-        [connectionsRef, message, nodesRef, persistMediaNodes, selectedNodeIdsRef, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
-    );
-
-    const mergeSelectedVideos = useCallback(() => mergeVideosByIds(Array.from(selectedNodeIdsRef.current)), [mergeVideosByIds, selectedNodeIdsRef]);
 
     const openPanoramaConfig = useCallback((node: CanvasNodeData) => {
         setPanoramaConfigNodeId(node.id);
@@ -2067,49 +1995,55 @@ export function useCanvasMediaTools({
         ],
     );
 
-    const openVideoEnhance = useCallback(
-        (node: CanvasNodeData) => {
+    const openVideoProcessing = useCallback(
+        (node: CanvasNodeData, operation: VideoProcessingOperation) => {
             if (!node.metadata?.storageKey && !node.metadata?.content) {
-                message.warning(translate("canvasPage.mediaTools.emptyVideoEnhance"));
+                message.warning(translate(operation === "depth" ? "canvasPage.mediaTools.emptyVideoDepth" : "canvasPage.mediaTools.emptyVideoEnhance"));
                 return;
             }
-            if (!listVideoEnhanceModels(effectiveConfig).length) {
-                message.warning(translate("canvasPage.mediaTools.noEnhanceModel"));
+            if (!listVideoProcessingModels(effectiveConfig, operation).length) {
+                message.warning(translate(operation === "depth" ? "canvasPage.mediaTools.noDepthModel" : "canvasPage.mediaTools.noEnhanceModel"));
                 return;
             }
             setHoveredNodeId(null);
             setToolbarNodeId(null);
-            setEnhanceDialogNodeId(node.id);
+            setVideoProcessingDialog({ nodeId: node.id, operation });
         },
         [effectiveConfig, message, setHoveredNodeId, setToolbarNodeId],
     );
 
-    // 画质增强：在源节点右侧创建 loading 视频节点并连线，后端任务完成后由统一结果回写填充。
-    const enhanceVideoNode = useCallback(
-        async (node: CanvasNodeData, params: VideoEnhanceParams) => {
-            setEnhanceDialogNodeId(null);
-            const source = videoEnhanceSourceReference(node);
+    // 确认处理后才创建结果节点、连线与任务，统一结果回写保留原视频。
+    const processVideoNode = useCallback(
+        async (node: CanvasNodeData, request: { operation: "enhance"; params: VideoEnhanceParams } | { operation: "depth"; params: VideoDepthParams }) => {
+            setVideoProcessingDialog(null);
+            const { operation, params } = request;
+            const source = videoProcessingSourceReference(node);
             const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Video];
             const childId = nanoid();
-            const videoEnhance = { sourceNodeId: node.id, model: params.model, resolution: params.resolution, fps: params.fps, bitrateLevel: params.bitrateLevel, bitrate: params.bitrate };
+            const inputOptions = { config: effectiveConfig, source, sourceNodeId: node.id, projectId, nodeId: childId };
+            const input = request.operation === "depth" ? videoDepthTaskInput({ ...inputOptions, params: request.params }) : videoEnhanceTaskInput({ ...inputOptions, params: request.params });
+            const processingMetadata = request.operation === "depth" ? { videoDepth: { sourceNodeId: node.id, ...request.params } } : { videoEnhance: { sourceNodeId: node.id, ...request.params }, vquality: request.params.resolution };
+            const title =
+                request.operation === "depth"
+                    ? translate("canvasPage.mediaTools.titleDepth", { title: node.title || translate("canvasPage.common.video") })
+                    : translate("canvasPage.mediaTools.titleEnhance", { title: node.title || translate("canvasPage.common.video"), resolution: request.params.resolution.toUpperCase() });
             setRunningNodeId(childId);
             setNodes((current) => [
                 ...current,
                 {
                     id: childId,
                     type: CanvasNodeType.Video,
-                    title: translate("canvasPage.mediaTools.titleEnhance", { title: node.title || translate("canvasPage.common.video"), resolution: params.resolution.toUpperCase() }),
+                    title,
                     position: { x: node.position.x + node.width + 96, y: node.position.y },
                     width: spec.width,
                     height: spec.height,
                     metadata: {
-                        prompt: `画质增强（${params.resolution}）`,
+                        prompt: input.prompt,
                         status: NODE_STATUS_LOADING,
                         generationMode: "video",
                         model: params.model,
-                        vquality: params.resolution,
-                        videoEditOperation: VIDEO_ENHANCE_OPERATION,
-                        videoEnhance,
+                        videoEditOperation: operation,
+                        ...processingMetadata,
                         taskCreatedAt: new Date().toISOString(),
                     },
                 },
@@ -2120,13 +2054,16 @@ export function useCanvasMediaTools({
             const controller = startGenerationRequest(childId, node.id, childId);
             let taskId: string | undefined;
             try {
-                await runCanvasGenerationTaskToConsumer(videoEnhanceTaskInput({ config: effectiveConfig, params, source, sourceNodeId: node.id, projectId, nodeId: childId, signal: controller.signal }), {
-                    bindTask: (task) => {
-                        taskId = task.id;
-                        bindGenerationTask(childId, task);
+                await runCanvasGenerationTaskToConsumer(
+                    { ...input, signal: controller.signal },
+                    {
+                        bindTask: (task) => {
+                            taskId = task.id;
+                            bindGenerationTask(childId, task);
+                        },
+                        consumeTask: (task) => applyGenerationTaskResult(childId, task),
                     },
-                    consumeTask: (task) => applyGenerationTaskResult(childId, task),
-                });
+                );
             } catch (error) {
                 if (!controller.signal.aborted && !isGenerationCanceled(error)) {
                     const details = generationErrorMessage(error);
@@ -2143,10 +2080,10 @@ export function useCanvasMediaTools({
     );
 
     return {
-        enhanceDialogNodeId,
-        setEnhanceDialogNodeId,
-        openVideoEnhance,
-        enhanceVideoNode,
+        videoProcessingDialog,
+        setVideoProcessingDialog,
+        openVideoProcessing,
+        processVideoNode,
         angleNodeId,
         lightingNodeId,
         emotionNodeId,
@@ -2177,9 +2114,6 @@ export function useCanvasMediaTools({
         imageEditPreset,
         layerDecompositionNodeId,
         textEditNodeId,
-        mergeSelectedVideos,
-        mergeVideosByIds,
-        mergeVideoProgress,
         saveAnnotatedImageNode,
         segmentDialogMode,
         segmentDialogNodeId,

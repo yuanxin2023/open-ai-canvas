@@ -3,12 +3,14 @@ package app
 import (
 	"strings"
 
+	"infinite-canvas/backend/internal/imagebilling"
 	"infinite-canvas/backend/internal/model"
 )
 
 // LogicalModelQuote 是创作端当前参数命中的实际供应线路报价。
 // Token 用量和实际媒体时长只能预估，实测计费同时公开本次授权上限。
 type LogicalModelQuote struct {
+	ImageUsage              *ImageQuote          `json:"imageUsage,omitempty"`
 	LogicalModelID          string               `json:"logicalModelId"`
 	BillingMode             string               `json:"billingMode"`
 	Quantity                int64                `json:"quantity"`
@@ -18,6 +20,11 @@ type LogicalModelQuote struct {
 	SettlementBasis         string               `json:"settlementBasis,omitempty"`
 	ChargeLimitMicrocredits *int64               `json:"chargeLimitMicrocredits,omitempty"`
 	ReferenceVideo          *QuoteReferenceVideo `json:"referenceVideo,omitempty"`
+}
+
+type ImageQuote struct {
+	InputImages     int64 `json:"inputImages"`
+	MaxOutputImages int64 `json:"maxOutputImages"`
 }
 
 type ChannelModelQuoteRequest struct {
@@ -122,6 +129,10 @@ func quoteReferenceVideo(order *model.BillingOrder, estimate tokenBillingEstimat
 
 func quoteFromOrder(logicalModelID string, order *model.BillingOrder, estimate tokenBillingEstimate, operation string) *LogicalModelQuote {
 	quote := &LogicalModelQuote{LogicalModelID: logicalModelID, BillingMode: order.BillingMode, Quantity: order.Quantity, AmountMicrocredits: order.AmountMicrocredits, Estimated: order.BillingMode == "token"}
+	if order.BillingMode == "image_usage" {
+		quote.Estimated = true
+		quote.ImageUsage = &ImageQuote{InputImages: order.ImageInputImages, MaxOutputImages: order.ImageMaxOutputImages}
+	}
 	if order.BillingMode == "token" && order.Capability == "video" {
 		quote.VideoTokenEstimate = estimate.Video
 		if !order.ReferenceVideoBilled {
@@ -195,6 +206,13 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 	}
 	amount := int64(0)
 	switch routed.LogicalModel.BillingMode {
+	case imagebilling.Mode:
+		imageInputs, imageOutputs, imageErr := imageBillingReservation(resolvedIntent)
+		if imageErr != nil {
+			return nil, imageErr
+		}
+		amount, err = imagebilling.Reserve(routed.LogicalModel.ImagePricing, imageInputs, imageOutputs, 10_000)
+		quantity = imageOutputs
 	case "fixed_request":
 		quantity = 1
 		amount, err = creditAmount(routed.LogicalModel.UnitPriceMicrocredits, quantity, 10_000)
@@ -233,6 +251,14 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 		Quantity:           quantity,
 		AmountMicrocredits: amount,
 		Estimated:          routed.LogicalModel.BillingMode == "token",
+	}
+	if routed.LogicalModel.BillingMode == imagebilling.Mode {
+		imageInputs, imageOutputs, imageErr := imageBillingReservation(resolvedIntent)
+		if imageErr != nil {
+			return nil, imageErr
+		}
+		quote.Estimated = true
+		quote.ImageUsage = &ImageQuote{InputImages: imageInputs, MaxOutputImages: imageOutputs}
 	}
 	if quote.Estimated && capability == "video" {
 		quote.VideoTokenEstimate = tokenEstimate.Video

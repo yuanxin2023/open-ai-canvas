@@ -1,6 +1,7 @@
 import { translate } from "@/i18n";
 import type { Transition } from "motion/react";
 import { ImageSizePicker } from "@/components/image-size-picker";
+import { workspaceTeamId } from "@/lib/workspace-routes";
 import { ImageParameterFields } from "@/components/image-parameter-fields";
 import { imageResolutionUsesQuality, imageSizePresets } from "@/lib/image-size-presets";
 import { createPortal } from "react-dom";
@@ -13,6 +14,8 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { Select } from "@/components/ui/base/select";
 import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
+import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
 import {
     ArrowDown,
     ArrowUp,
@@ -27,6 +30,7 @@ import {
     Download,
     FileText,
     Film,
+    History,
     Image as ImageIcon,
     Lightbulb,
     LoaderCircle,
@@ -57,7 +61,7 @@ import { formatVideoResolutionLabel as videoResolutionLabel } from "@/lib/video-
 import { useAssetStore } from "@/stores/use-asset-store";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { UserAvatar } from "@/components/layout/user-avatar";
-import { CreationSyncNotice, MediaResult } from "./creation-workspace-messages";
+import { CreationSyncNotice } from "./creation-workspace-messages";
 import { creationMessageNeedsResultSync } from "./creation-conversations";
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
@@ -65,13 +69,17 @@ import { VoiceRecordingButton } from "@/components/conversation/voice-recording-
 import { UserPromptEditorModal } from "@/components/user-prompt-editor-modal";
 import { InspirationDetailModal } from "@/pages/inspirations/inspiration-detail-modal";
 import { HoverBorderGradient } from "@/components/ui/aceternity/hover-border-gradient";
+import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { ModelPicker } from "@/components/model-picker";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { CreditSymbol, requestCreditCost } from "@/constant/credits";
 import { ASSET_CATEGORY_LABELS } from "@/lib/asset-category";
 import { formatShotOrdinal } from "@/lib/shot-label";
 import { buildImageResolutionOptions, formatImageResolutionSize, supportsImageResolutionPresets } from "@/lib/image-resolution-tiers";
-import { normalizeVideoValue, videoDurationOptions, type ImageCapabilityConfig, type VideoCapabilityConfig } from "@/lib/model-capabilities";
+import { videoDurationOptions, type ImageCapabilityConfig, type VideoCapabilityConfig } from "@/lib/model-capabilities";
+import { preserveVideoSettings as normalizeVideoValue } from "@/lib/media-settings";
+import { mediaSettingIssues } from "@/lib/media-settings";
+import { MediaSettingsNotice } from "@/components/media-settings-notice";
 import { mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
 import { imageQualityLabel } from "@/lib/image-quality";
 import { modelQuoteDescription, modelQuoteRequest } from "@/lib/model-pricing";
@@ -79,6 +87,7 @@ import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-model
 import { resolveResourceUrl, resourceFileUrl } from "@/services/api/resources";
 import { modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch-limit";
 import type { PromptOptimizerProvider } from "@/lib/plugins/plugin-types";
 import { displayCreationPrompt, type CreationReference } from "./creation-references";
 import { creationAttachmentKind, removeCreationAttachment, type CreationAttachment, type CreationMode } from "./creation-assets";
@@ -107,6 +116,7 @@ import { MessageReasoning } from "@/components/ai/message-reasoning";
 import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
 import { WorkingDots } from "@/components/ai/working-indicator";
 import { generationErrorMessage } from "@/lib/generation-error";
+import { hasCreationReferenceDrop, readCreationReferenceDrop, type CreationReferenceDrop } from "./creation-reference-drop";
 import "./creation-product.css";
 import { inspirationCoverUrl, listInspirations, type Inspiration } from "@/services/api/inspirations";
 import { listUserPrompts, type UserPrompt } from "@/services/api/user-prompts";
@@ -351,12 +361,14 @@ export function CreationWorkspaceToolbar({
     shots,
     onJumpToShot,
     onNewConversation,
+    onOpenHistory,
     onContinueCanvas,
     openingCanvas,
 }: {
     shots: CreationShotRailEntry[];
     onJumpToShot: (shot: CreationShotRailEntry) => void;
     onNewConversation: () => void;
+    onOpenHistory?: () => void;
     onContinueCanvas: () => void;
     openingCanvas: boolean;
 }) {
@@ -431,6 +443,13 @@ export function CreationWorkspaceToolbar({
                     画布中继续
                 </Button>
                 <span className="creation-toolbar-conversation-actions">
+                    {onOpenHistory ? (
+                        <Tooltip title="历史对话">
+                            <button type="button" aria-label="查看历史对话" className="creation-toolbar-action" onClick={onOpenHistory}>
+                                <History />
+                            </button>
+                        </Tooltip>
+                    ) : null}
                     <Tooltip title={translate("create.history.new")}>
                         <button type="button" aria-label={translate("create.history.new")} className="creation-toolbar-action" onClick={onNewConversation}>
                             <Plus />
@@ -445,224 +464,10 @@ export function CreationWorkspaceToolbar({
     return toolbar;
 }
 
-export function CreationMessageView({
-    item,
-    shotNumber,
-    onRetryFailure,
-    onRefreshResult,
-    onRecoverMedia,
-    refreshingResult = false,
-    onCreateVariant,
-    onEditUserMessage,
-    onContinueCanvas,
-    openingCanvas,
-}: {
-    item: CreationMessage;
-    shotNumber: number;
-    onRetryFailure: () => void;
-    onRefreshResult: () => void;
-    onRecoverMedia: () => void;
-    refreshingResult?: boolean;
-    onCreateVariant: () => void;
-    onEditUserMessage: (text: string) => void;
-    onContinueCanvas: (ids?: string[]) => void;
-    openingCanvas: boolean;
-}) {
-    const assistantName = useAppearanceStore((state) => state.appearance.canvas?.agentName || "创作助手");
-    if (item.role === "user") return <CreationUserMessage item={item} shotNumber={shotNumber} onEditUserMessage={onEditUserMessage} />;
-    const mode = item.mode || "text";
-    const stateLabel = item.status === "pending" ? "生成中" : item.status === "cancelled" ? "已停止" : item.status === "error" ? "生成失败" : "";
-    const heading =
-        mode !== "text" ? (
-            <>
-                {shotNumber > 0 ? <span className="creation-shot-badge">镜 {shotNumber}</span> : null}
-                <span className="creation-message-mark">
-                    <Sparkles />
-                </span>
-                <strong>{mode === "image" ? translate("create.message.imageGeneration") : translate("create.message.videoGeneration")}</strong>
-                {item.status === "pending" ? (
-                    <span className="creation-message-progress-copy">
-                        {assistantName}正在生成{mode === "video" ? translate("create.mode.video") : "图像"}……
-                    </span>
-                ) : item.status === "done" ? (
-                    <span className="creation-message-progress-copy">你的{mode === "video" ? translate("create.mode.video") : "图像"}已创建</span>
-                ) : null}
-                {item.status === "done" ? (
-                    <button type="button" className="creation-message-variant-action" onClick={onCreateVariant}>
-                        <RefreshCw />
-                        生成同款
-                    </button>
-                ) : null}
-                {item.createdAt ? <time dateTime={item.createdAt}>{formatMessageTime(item.createdAt)}</time> : null}
-                {stateLabel ? <span className={`creation-message-state is-${item.status}`}>{stateLabel}</span> : null}
-            </>
-        ) : (
-            <>
-                {shotNumber > 0 ? <span className="creation-shot-badge">镜 {shotNumber}</span> : null}
-                <span className="creation-message-mark">
-                    <Sparkles />
-                </span>
-                <strong>{assistantName}</strong>
-                {item.createdAt ? <time dateTime={item.createdAt}>{formatMessageTime(item.createdAt)}</time> : null}
-                {stateLabel ? <span className={`creation-message-state is-${item.status}`}>{stateLabel}</span> : null}
-            </>
-        );
-    const toolStatus: GenerationToolStatus = item.status === "pending" ? "running" : item.status === "error" ? "error" : item.status === "cancelled" ? "cancelled" : "completed";
-    return (
-        <article className={`creation-assistant-message is-${mode}`}>
-            {mode === "text" ? (
-                <>
-                    <div className="creation-message-heading">{heading}</div>
-                    {creationMessageNeedsResultSync(item) ? <CreationSyncNotice refreshing={refreshingResult} onRefresh={onRefreshResult} onRetry={onRetryFailure} /> : null}
-                    {item.reasoning ? (
-                        <div className="creation-message-reasoning-wrap">
-                            <MessageReasoning reasoning={item.reasoning} isStreaming={item.status === "streaming"} />
-                        </div>
-                    ) : null}
-                    <div className="creation-message-content">
-                        {item.content ? (
-                            <AIMessageMarkdown isStreaming={item.status === "streaming"}>{item.content}</AIMessageMarkdown>
-                        ) : (
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                                <WorkingDots dotSize={5} gap={2} />
-                                <span>正在生成…</span>
-                            </span>
-                        )}
-                    </div>
-                </>
-            ) : (
-                <GenerationToolCard status={toolStatus} heading={heading}>
-                    <MediaResult
-                        item={item}
-                        onRefreshResult={onRefreshResult}
-                        onRecoverMedia={onRecoverMedia}
-                        refreshingResult={refreshingResult}
-                        onRetryFailure={onRetryFailure}
-                        onCreateVariant={onCreateVariant}
-                        onContinueCanvas={onContinueCanvas}
-                        openingCanvas={openingCanvas}
-                    />
-                </GenerationToolCard>
-            )}
-            {item.error && mode === "text" ? (
-                <div className="creation-message-error">
-                    <span>{generationErrorMessage(item.error)}</span>
-                    <button type="button" onClick={onRetryFailure}>
-                        <RefreshCw />
-                        重新生成
-                    </button>
-                </div>
-            ) : null}
-        </article>
-    );
-}
+export { CreationMessageView } from "./creation-workspace-messages";
 
-function CreationUserMessage({ item, shotNumber, onEditUserMessage }: { item: CreationMessage; shotNumber: number; onEditUserMessage: (text: string) => void }) {
-    const [previewUrl, setPreviewUrl] = useState("");
-    const [previewType, setPreviewType] = useState<"image" | "video">("image");
-    const copyText = useCopyText();
-    const visiblePrompt = displayCreationPrompt(item.content, item.references || []);
-    const user = useUserStore((state) => state.user);
-    return (
-        <article className="creation-user-message">
-            <div className="creation-user-message-meta">
-                {shotNumber > 0 ? <span className="creation-shot-badge">镜 {shotNumber}</span> : null}
-                {item.createdAt ? <time dateTime={item.createdAt}>{formatMessageTime(item.createdAt)}</time> : null}
-                <strong>{user?.username || translate("create.message.you")}</strong>
-                {user ? (
-                    <UserAvatar user={user} className="creation-user-avatar" />
-                ) : (
-                    <span className="creation-user-avatar">
-                        <UserRound />
-                    </span>
-                )}
-            </div>
-            <div className="creation-user-message-copy-wrap">
-                <p>{visiblePrompt}</p>
-            </div>
-            {item.references?.length ? <CreationMessageReferences references={item.references} /> : null}
-            {item.attachments?.length ? (
-                <div className="creation-user-message-attachments">
-                    {item.attachments.map((attachment) => {
-                        const kind = creationAttachmentKind(attachment);
-                        const previewable = kind === "image" || kind === "video";
-                        const url = attachment.previewUrl || ("dataUrl" in attachment ? attachment.dataUrl : attachment.url) || "";
-                        const imageUrl = kind === "image" ? resolveResourceUrl(attachment.storageKey, url) : "";
-                        const previewUrl = kind === "image" ? imageUrl : url;
-                        return (
-                            <button
-                                key={attachment.id}
-                                type="button"
-                                className={!previewable ? "is-file" : undefined}
-                                onClick={() => {
-                                    if (!previewable) return;
-                                    setPreviewType(kind === "video" ? "video" : "image");
-                                    setPreviewUrl(kind === "video" ? attachment.url || "" : previewUrl);
-                                }}
-                                aria-label={previewable ? `预览 ${attachment.name || "附件"}` : attachment.name || "附件"}
-                                disabled={previewable && !previewUrl}
-                            >
-                                {kind === "video" ? (
-                                    <video src={attachment.url || ""} poster={url !== attachment.url ? url : undefined} muted playsInline preload="metadata" />
-                                ) : kind === "image" ? (
-                                    <CachedResourceImage storageKey={attachment.storageKey} src={imageUrl} alt={attachment.name || "附件"} width={44} height={44} loading="lazy" decoding="async" />
-                                ) : kind === "audio" ? (
-                                    <Music2 />
-                                ) : (
-                                    <FileText />
-                                )}
-                                {previewable ? (
-                                    <span aria-hidden="true">
-                                        <Maximize2 />
-                                    </span>
-                                ) : null}
-                            </button>
-                        );
-                    })}
-                </div>
-            ) : null}
-            <div className="creation-user-message-actions">
-                <Tooltip title={translate("canvasA.artCritique.copyPrompt")}>
-                    <button type="button" className="creation-user-message-copy" aria-label={translate("canvasA.artCritique.copyPrompt")} onClick={() => copyText(visiblePrompt, "提示词已复制")}>
-                        <Copy />
-                    </button>
-                </Tooltip>
-                <Tooltip title="编辑并重新发送">
-                    <button type="button" className="creation-user-message-edit" aria-label="编辑提示词" onClick={() => onEditUserMessage(visiblePrompt)}>
-                        <Pencil />
-                    </button>
-                </Tooltip>
-            </div>
-            <CreationMediaPreviewModal url={previewUrl} type={previewType} onClose={() => setPreviewUrl("")} />
-        </article>
-    );
-}
-
-function CreationMessageReferences({ references }: { references: CreationReference[] }) {
-    return (
-        <div className="creation-user-message-references" aria-label="本次引用">
-            {references.map((reference) => {
-                const Icon = reference.kind === "skill" ? Sparkles : reference.kind === "image" ? ImageIcon : reference.kind === "video" ? Film : reference.kind === "audio" ? Music2 : FileText;
-                const imageUrl = reference.kind === "image" ? resolveResourceUrl(reference.storageKey, reference.previewUrl) : reference.previewUrl;
-                return (
-                    <span key={reference.id} className="creation-user-message-reference">
-                        {imageUrl && reference.kind === "video" ? (
-                            <video src={imageUrl} muted playsInline preload="metadata" aria-label={reference.label} />
-                        ) : imageUrl && reference.kind === "image" ? (
-                            <CachedResourceImage storageKey={reference.storageKey} src={imageUrl} alt="" loading="lazy" decoding="async" />
-                        ) : (
-                            <Icon />
-                        )}
-                        <span>{reference.label}</span>
-                    </span>
-                );
-            })}
-        </div>
-    );
-}
-
-function CreationMediaPreviewModal({ url, type, onClose }: { url: string; type: "image" | "video"; onClose: () => void }) {
-    if (type === "image") return <CanvasImagePreview src={url} alt="媒体预览" onClose={onClose} />;
+function CreationMediaPreviewModal({ url, storageKey, type, onClose }: { url: string; storageKey?: string; type: "image" | "video"; onClose: () => void }) {
+    if (type === "image") return <CanvasImagePreview src={resolveResourceUrl(storageKey, url)} alt="媒体预览" onClose={onClose} />;
 
     return (
         <AppModal flush open={Boolean(url)} title={null} footer={null} centered destroyOnHidden width="min(1160px, calc(100vw - 32px))" onCancel={onClose} className="creation-media-preview-modal">
@@ -738,7 +543,8 @@ type ComposerProps = {
     busy: boolean;
     generationActive: boolean;
     referenceReplacementBusy: boolean;
-    referenceUploadBusy: boolean;
+    referenceDropBusy: boolean;
+    onReferenceDrop: (drop: CreationReferenceDrop) => void;
     attachments: CreationAttachment[];
     referenceImageSize?: { width: number; height: number };
     maxReferences: number;
@@ -749,7 +555,6 @@ type ComposerProps = {
     onReorderAttachments: (attachments: CreationAttachment[]) => void;
     onReplaceAttachment: (targetAttachmentId: string, replacement: CreationAttachment) => void;
     onReplaceReferenceFiles: (targetAttachmentId: string, files: File[]) => void;
-    onAddReferenceFiles: (files: File[]) => void;
     onOpenLibrary: () => void;
     onModeChange: (mode: CreationMode) => void;
     model: string;
@@ -775,8 +580,12 @@ type ComposerProps = {
     setCount: (value: string) => void;
     textStreaming: boolean;
     setTextStreaming: (value: boolean) => void;
-    textThinking: boolean;
-    setTextThinking: (value: boolean) => void;
+    /** 当前模型可选的思考档位；为空时不显示思考控件。 */
+    textThinkingLevels: ThinkingLevel[];
+    /** 当前生效档位；空字符串表示跟随模型默认且模型没有声明默认值。 */
+    textThinkingLevel: ThinkingLevel | "";
+    textThinkingRequest: ThinkingRequest;
+    setTextThinkingLevel: (value: ThinkingRequest) => void;
     promptOptimizerProvider: PromptOptimizerProvider | null;
     composerFocusRef: RefObject<HTMLTextAreaElement | null>;
     onPromptFocus: () => void;
@@ -786,25 +595,43 @@ type ComposerProps = {
 
 type CreationReferenceFilter = "all" | "image" | "video" | "audio" | "file";
 
+const CREATION_PROMPT_MIN_HEIGHT = 48;
+const CREATION_PROMPT_MAX_HEIGHT = 300;
+
+function clampCreationPromptHeight(height: number) {
+    return Math.min(CREATION_PROMPT_MAX_HEIGHT, Math.max(CREATION_PROMPT_MIN_HEIGHT, Math.ceil(height)));
+}
+
 export function CreationComposer(props: ComposerProps) {
+    const [referenceDragOver, setReferenceDragOver] = useState(false);
     const [previewUrl, setPreviewUrl] = useState("");
+    const [previewStorageKey, setPreviewStorageKey] = useState<string | undefined>(undefined);
     const [previewType, setPreviewType] = useState<"image" | "video">("image");
     const [promptOptimizerOpen, setPromptOptimizerOpen] = useState(false);
+    const [promptHeight, setPromptHeight] = useState(CREATION_PROMPT_MIN_HEIGHT);
     const [referenceFilter, setReferenceFilter] = useState<CreationReferenceFilter>("all");
     const [canDragReferences, setCanDragReferences] = useState(false);
-    const [fileDropActive, setFileDropActive] = useState(false);
     const [dropTargetReferenceId, setDropTargetReferenceId] = useState<string | null>(null);
     const attachmentTrackRef = useRef<HTMLUListElement>(null);
     const cardDragRef = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
     const suppressAttachmentClickRef = useRef(false);
     const [trackState, setTrackState] = useState({ canScrollLeft: false, canScrollRight: false, isExpanded: true, isDragging: false });
     const previousAttachmentCountRef = useRef(0);
-    const interactionBusy = props.busy || props.referenceReplacementBusy || props.referenceUploadBusy;
-    const userId = useUserStore((state) => state.user?.id || "");
-    const canSubmit = (!userId || Boolean(props.prompt.trim())) && !interactionBusy;
+    const interactionBusy = props.busy || props.referenceReplacementBusy || props.referenceDropBusy;
+    // 创作页张数等于拆单数，上限按账号同时任务数，硬上限仍为 15。
+    const imageBatchLimit = Math.min(15, useGenerationBatchLimit());
+    const settingsError = mediaSettingIssues(props.config, props.mode, props.model)
+        .map((item) => item.message)
+        .join("；");
+    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError;
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
+    const userId = useUserStore((state) => state.user?.id);
     const priceChannel = resolveModelChannel(props.config, props.model);
-    const quoteRequest = useMemo(() => modelQuoteRequest(props.config, props.model, props.mode, props.modelRequirements), [props.config, props.mode, props.model, props.modelRequirements]);
+    // 实际提交单数与 index.tsx 的 taskCount 同样 clamp。
+    const imageTaskCount = Math.max(1, Math.min(imageBatchLimit, Math.floor(Number(props.count)) || 1));
+    // 服务端按单任务报价，图片按每单 1 张询价，显示时再乘实际单数。
+    const quoteRequirements = useMemo(() => (props.mode === "image" ? { ...props.modelRequirements, options: { ...props.modelRequirements.options, count: 1 } } : props.modelRequirements), [props.mode, props.modelRequirements]);
+    const quoteRequest = useMemo(() => modelQuoteRequest(props.config, props.model, props.mode, quoteRequirements), [props.config, props.mode, props.model, quoteRequirements]);
     const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | null>(null);
     const canOptimizePrompt = Boolean(props.promptOptimizerProvider) && (props.mode === "image" || props.mode === "video");
     const optimizerReferences = props.references.filter((reference) => reference.active && reference.kind !== "skill");
@@ -812,7 +639,7 @@ export function CreationComposer(props: ComposerProps) {
         channelMode: priceChannel.scope === "system" ? "remote" : "local",
         modelCosts: priceChannel.modelCosts,
         model: modelOptionName(props.model),
-        count: props.mode === "image" ? props.count : 1,
+        count: props.mode === "image" ? imageTaskCount : 1,
         seconds: props.mode === "video" ? props.seconds : 1,
         capability: props.mode,
         config: props.config,
@@ -832,10 +659,10 @@ export function CreationComposer(props: ComposerProps) {
             });
         return () => controller.abort();
     }, [creditsEnabled, quoteRequest, userId]);
-    const generationCredits = routeQuote ? routeQuote.amountMicrocredits / 1_000_000 : credits;
+    const generationCredits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, props.mode === "image" ? imageTaskCount : 1) : credits;
     const showCost = creditsEnabled && generationCredits !== null && generationCredits !== undefined;
     const formattedCredits = generationCredits?.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-    const actionLabel = props.referenceUploadBusy
+    const actionLabel = props.referenceDropBusy
         ? "正在上传参考图"
         : props.referenceReplacementBusy
           ? "正在替换参考图"
@@ -855,15 +682,11 @@ export function CreationComposer(props: ComposerProps) {
     const imageReferencesSupported = props.imageProfile.references.maxImages > 0;
     const referencesSupported = props.mode === "image" ? imageReferencesSupported : props.mode !== "video" || props.maxReferences > 0;
     const canAddMoreReferences = referencesSupported && props.attachments.length < props.maxReferences;
-    const addReferenceLabel = interactionBusy
-        ? props.referenceUploadBusy
-            ? "正在上传参考图"
-            : props.referenceReplacementBusy
-              ? "正在替换参考图"
-              : "生成中暂不能添加参考内容"
-        : canAddMoreReferences
-          ? "添加更多参考内容"
-          : `已达到当前模型的参考内容上限（${props.maxReferences} 个）`;
+    const addReferenceLabel = interactionBusy ? (props.referenceReplacementBusy ? "正在替换参考图" : "生成中暂不能添加参考内容") : canAddMoreReferences ? "添加更多参考内容" : `已达到当前模型的参考内容上限（${props.maxReferences} 个）`;
+    const handlePromptContentSizeChange = useCallback((naturalHeight: number) => {
+        const nextHeight = clampCreationPromptHeight(naturalHeight);
+        setPromptHeight((currentHeight) => (currentHeight === nextHeight ? currentHeight : nextHeight));
+    }, []);
     const referenceCounts = useMemo(
         () =>
             props.attachments.reduce(
@@ -877,7 +700,7 @@ export function CreationComposer(props: ComposerProps) {
         [props.attachments],
     );
     const visibleAttachments = useMemo(() => (referenceFilter === "all" ? props.attachments : props.attachments.filter((attachment) => creationAttachmentKind(attachment) === referenceFilter)), [props.attachments, referenceFilter]);
-    const imageSettingsSupported = props.imageProfile.size.parameter !== "none" || props.imageProfile.quality.supported || props.imageProfile.maxOutputs > 1;
+    const imageSettingsSupported = props.imageProfile.size.parameter !== "none" || props.imageProfile.quality.supported || imageBatchLimit > 1;
     const updateTrackScrollState = useCallback(() => {
         const track = attachmentTrackRef.current;
         if (!track) return;
@@ -934,9 +757,10 @@ export function CreationComposer(props: ComposerProps) {
         drag.moved = true;
         setTrackState((current) => ({ ...current, isDragging: true, isExpanded: true }));
     };
-    const previewAttachment = (type: "image" | "video", url: string) => {
+    const previewAttachment = (type: "image" | "video", url: string, storageKey?: string) => {
         if (suppressAttachmentClickRef.current || cardDragRef.current?.moved) return;
         setPreviewType(type);
+        setPreviewStorageKey(storageKey);
         setPreviewUrl(url);
     };
     const reorderVisibleAttachments = useCallback(
@@ -970,47 +794,47 @@ export function CreationComposer(props: ComposerProps) {
         }
         return undefined;
     };
-    const hasDraggedFiles = (event: DragEvent<HTMLElement>) => Array.from(event.dataTransfer.types).includes("Files");
-    const canAcceptDraggedImage = (event: DragEvent<HTMLElement>) => {
-        const items = Array.from(event.dataTransfer.items).filter((item) => item.kind === "file");
-        return !items.length || items.some((item) => !item.type || item.type.startsWith("image/"));
-    };
-    const handleComposerDragOver = (event: DragEvent<HTMLDivElement>) => {
-        if (!hasDraggedFiles(event)) return;
-        event.preventDefault();
-        const acceptsImage = !interactionBusy && canAcceptDraggedImage(event);
-        event.dataTransfer.dropEffect = acceptsImage ? "copy" : "none";
-        setFileDropActive(acceptsImage);
-    };
-    const handleComposerDragLeave = (event: DragEvent<HTMLDivElement>) => {
-        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-        setFileDropActive(false);
-    };
-    const handleComposerDrop = (event: DragEvent<HTMLDivElement>) => {
-        if (!hasDraggedFiles(event)) return;
-        setFileDropActive(false);
-        if (event.defaultPrevented) return;
-        event.preventDefault();
-        if (interactionBusy) return;
-        props.onAddReferenceFiles(Array.from(event.dataTransfer.files));
-    };
-    const composer = (
-        <HoverBorderGradient as="div" duration={2.2} containerClassName="creation-composer-shell" className="creation-composer-shell-inner">
-            <div
-                className={`creation-chat-composer is-${props.variant}${props.attachments.length ? " has-reference-attachments" : ""}${fileDropActive ? " is-file-drop-active" : ""}${props.referenceUploadBusy ? " is-reference-uploading" : ""}`}
-                onDragOver={handleComposerDragOver}
-                onDragLeave={handleComposerDragLeave}
-                onDrop={handleComposerDrop}
-            >
-                {fileDropActive || props.referenceUploadBusy ? (
-                    <div className="creation-reference-drop-overlay" role="status" aria-live="polite">
-                        {props.referenceUploadBusy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <ImageIcon aria-hidden="true" />}
-                        <strong>{props.referenceUploadBusy ? translate("library.assets.form.imageUploading") : "松开即可添加为参考图"}</strong>
-                        <span>{props.referenceUploadBusy ? "上传完成后会同步保存到素材库" : "图片会同时保存到素材库"}</span>
-                    </div>
-                ) : null}
-                <div className="creation-chat-writing-surface">
-                    <div className="creation-chat-editor">
+    // 首页空态嵌在 CreationModeCard 里：外框、投影和悬停描边由卡片统一提供。指针高光也关掉，
+    // 否则高光停在页签下沿，会把选中页签和内容面切成两块。
+    const embedded = props.variant === "empty";
+    const surface = (
+        <SpotlightSurface
+            className={`creation-chat-composer is-${props.variant}${referenceDragOver ? " is-reference-drag-over" : ""}`}
+            contentClassName="contents"
+            spotlightColor={embedded ? "transparent" : "color-mix(in srgb, var(--user-ink) 12%, transparent)"}
+            spotlightRadius={280}
+            onDragOver={(event) => {
+                if (!hasCreationReferenceDrop(event.dataTransfer)) return;
+                if (event.defaultPrevented) {
+                    setReferenceDragOver(false);
+                    return;
+                }
+                event.preventDefault();
+                event.dataTransfer.dropEffect = interactionBusy ? "none" : "copy";
+                setReferenceDragOver(!interactionBusy);
+            }}
+            onDragLeave={(event) => {
+                if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setReferenceDragOver(false);
+            }}
+            onDrop={(event) => {
+                setReferenceDragOver(false);
+                // 引用标签已处理的文件替换不能再追加一遍。
+                if (event.defaultPrevented || !hasCreationReferenceDrop(event.dataTransfer)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (interactionBusy) return;
+                const drop = readCreationReferenceDrop(event.dataTransfer);
+                if (drop) props.onReferenceDrop(drop);
+            }}
+        >
+            {referenceDragOver || props.referenceDropBusy ? (
+                <div className="creation-reference-drop-hint" role="status">
+                    {props.referenceDropBusy ? "正在添加参考图…" : "松开添加参考图"}
+                </div>
+            ) : null}
+            <div className="creation-chat-writing-surface">
+                <div className="creation-chat-editor">
+                    <div className="creation-chat-editor-input" style={props.variant === "empty" ? { height: promptHeight } : undefined}>
                         <CanvasResourceMentionTextarea
                             ref={props.composerFocusRef}
                             value={props.prompt}
@@ -1020,7 +844,8 @@ export function CreationComposer(props: ComposerProps) {
                             onFocus={props.onPromptFocus}
                             onChange={props.setPrompt}
                             onSubmit={props.onSubmit}
-                            containerClassName="creation-chat-mention-container"
+                            onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
+                            containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
                             className="creation-chat-mention-editor creation-scrollbar"
                             style={{ color: "var(--creation-text)" }}
                             placeholder={props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
@@ -1033,209 +858,233 @@ export function CreationComposer(props: ComposerProps) {
                                 if (target?.attachmentId) props.onReplaceReferenceFiles(target.attachmentId, files);
                             }}
                         />
-                        {props.attachments.length || referencesSupported ? (
-                            <div className={`creation-reference-panel${trackState.isExpanded ? " is-expanded" : ""}`} aria-busy={interactionBusy}>
-                                {trackState.isExpanded ? (
-                                    <div className="creation-reference-panel-header">
-                                        <div className="creation-reference-filter-tabs" role="group" aria-label="筛选参考内容">
-                                            {(
-                                                [
-                                                    { id: "all", label: translate("library.tasks.filter.all"), count: props.attachments.length },
-                                                    { id: "image", label: translate("create.mode.image"), count: referenceCounts.image },
-                                                    { id: "video", label: translate("create.mode.video"), count: referenceCounts.video },
-                                                    { id: "audio", label: translate("create.kind.audio"), count: referenceCounts.audio },
-                                                    { id: "file", label: "文件", count: referenceCounts.file },
-                                                ] as const
-                                            ).map((filter) => (
-                                                <button key={filter.id} type="button" aria-pressed={referenceFilter === filter.id} className={referenceFilter === filter.id ? "is-active" : undefined} onClick={() => setReferenceFilter(filter.id)}>
-                                                    {filter.label}
-                                                    {filter.count ? ` (${filter.count})` : ""}
-                                                </button>
-                                            ))}
-                                        </div>
-                                        <div className="creation-reference-panel-actions">
-                                            {props.attachments.length ? (
-                                                <button type="button" onClick={props.onClearAttachments} disabled={interactionBusy}>
-                                                    清空全部素材
-                                                </button>
-                                            ) : null}
-                                            <Tooltip title="收起素材面板">
-                                                <button type="button" className="creation-reference-panel-collapse" onClick={() => setReferencePanelExpanded(false)} aria-label="收起素材面板">
-                                                    <Minimize2 aria-hidden="true" />
-                                                </button>
-                                            </Tooltip>
-                                        </div>
+                    </div>
+                    {props.attachments.length || referencesSupported ? (
+                        <div className={`creation-reference-panel${trackState.isExpanded ? " is-expanded" : ""}`} aria-busy={interactionBusy}>
+                            {trackState.isExpanded ? (
+                                <div className="creation-reference-panel-header">
+                                    <div className="creation-reference-filter-tabs" role="group" aria-label="筛选参考内容">
+                                        {(
+                                            [
+                                                { id: "all", label: "全部", count: props.attachments.length },
+                                                { id: "image", label: "图片", count: referenceCounts.image },
+                                                { id: "video", label: "视频", count: referenceCounts.video },
+                                                { id: "audio", label: "音频", count: referenceCounts.audio },
+                                                { id: "file", label: "文件", count: referenceCounts.file },
+                                            ] as const
+                                        ).map((filter) => (
+                                            <button key={filter.id} type="button" aria-pressed={referenceFilter === filter.id} className={referenceFilter === filter.id ? "is-active" : undefined} onClick={() => setReferenceFilter(filter.id)}>
+                                                {filter.label}
+                                                {filter.count ? ` (${filter.count})` : ""}
+                                            </button>
+                                        ))}
                                     </div>
-                                ) : null}
-                                <div className="creation-reference-track-wrapper">
-                                    <div className="creation-reference-stack-shell">
-                                        {trackState.canScrollLeft ? (
-                                            <button type="button" className="creation-reference-track-button is-left" onClick={() => scrollAttachmentTrack(-1)} aria-label="向左浏览参考内容" title="向左浏览参考内容">
-                                                <ChevronLeft aria-hidden="true" />
+                                    <div className="creation-reference-panel-actions">
+                                        {props.attachments.length || referencesSupported ? (
+                                            <button type="button" onClick={props.onClearAttachments} disabled={interactionBusy}>
+                                                清空全部素材
                                             </button>
                                         ) : null}
-                                        <Reorder.Group<CreationAttachment[]>
-                                            as="ul"
-                                            ref={attachmentTrackRef}
-                                            className={`creation-reference-track${trackState.isExpanded ? " is-expanded" : ""}${trackState.isDragging ? " is-dragging" : ""}${visibleAttachments.length ? "" : " is-empty"}`}
-                                            axis="x"
-                                            values={visibleAttachments}
-                                            onReorder={reorderVisibleAttachments}
-                                            layoutScroll
-                                            role="list"
-                                            aria-label="参考内容轨道"
-                                            onScroll={updateTrackScrollState}
-                                        >
-                                            {visibleAttachments.map((item) => (
-                                                <Reorder.Item<CreationAttachment>
-                                                    key={item.id}
-                                                    value={item}
-                                                    layout="position"
-                                                    drag={trackState.isExpanded && canDragReferences && !interactionBusy}
-                                                    className="creation-reference-stack-card"
-                                                    onPointerDown={beginCardDrag}
-                                                    onPointerMove={moveCardDrag}
-                                                    onPointerUp={endCardDrag}
-                                                    onPointerCancel={endCardDrag}
-                                                    onDragStart={() => {
-                                                        setDropTargetReferenceId(null);
-                                                        setTrackState((current) => ({ ...current, isDragging: true, isExpanded: true }));
-                                                    }}
-                                                    onDrag={(_, info) => {
-                                                        if (creationAttachmentKind(item) !== "image") return;
-                                                        const target = imageReferenceAtPoint(info.point.x, info.point.y);
-                                                        setDropTargetReferenceId(target?.attachmentId !== item.id ? target?.id || null : null);
-                                                    }}
-                                                    onDragEnd={(_, info) => {
-                                                        const target = creationAttachmentKind(item) === "image" ? imageReferenceAtPoint(info.point.x, info.point.y) : undefined;
-                                                        setDropTargetReferenceId(null);
-                                                        setTrackState((current) => ({ ...current, isDragging: false, isExpanded: true }));
-                                                        if (target?.attachmentId && target.attachmentId !== item.id) props.onReplaceAttachment(target.attachmentId, item);
-                                                    }}
-                                                >
-                                                    <CreationAttachmentThumbnail item={item} onPreview={previewAttachment} onRemove={props.onRemoveAttachment} />
-                                                </Reorder.Item>
-                                            ))}
-                                            {!visibleAttachments.length && props.attachments.length ? <li className="creation-reference-filter-empty">该类型暂无参考内容</li> : null}
-                                            {referencesSupported ? (
-                                                <li className="creation-reference-add-slot">
-                                                    <Tooltip title={addReferenceLabel}>
-                                                        <button type="button" className="creation-reference-add-button" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
-                                                            <Plus aria-hidden="true" />
-                                                            <span>{translate("library.picker.eyebrow")}</span>
-                                                        </button>
-                                                    </Tooltip>
-                                                </li>
-                                            ) : null}
-                                        </Reorder.Group>
-                                        {trackState.canScrollRight ? (
-                                            <button type="button" className="creation-reference-track-button is-right" onClick={() => scrollAttachmentTrack(1)} aria-label="向右浏览参考内容" title="向右浏览参考内容">
-                                                <ChevronRight aria-hidden="true" />
+                                        <Tooltip title="收起素材面板">
+                                            <button type="button" className="creation-reference-panel-collapse" onClick={() => setReferencePanelExpanded(false)} aria-label="收起素材面板">
+                                                <Minimize2 aria-hidden="true" />
                                             </button>
-                                        ) : null}
-                                        {!trackState.isExpanded && props.attachments.length ? (
-                                            <Tooltip title={translate("create.recent.viewAll")}>
-                                                <button type="button" className="creation-reference-panel-expand" onClick={() => setReferencePanelExpanded(true)} aria-label={`查看全部 ${props.attachments.length} 个参考内容`} aria-expanded="false">
-                                                    <Maximize2 aria-hidden="true" />
-                                                </button>
-                                            </Tooltip>
-                                        ) : null}
+                                        </Tooltip>
                                     </div>
                                 </div>
+                            ) : null}
+                            <div className="creation-reference-track-wrapper">
+                                <div className="creation-reference-stack-shell">
+                                    {trackState.canScrollLeft ? (
+                                        <button type="button" className="creation-reference-track-button is-left" onClick={() => scrollAttachmentTrack(-1)} aria-label="向左浏览参考内容" title="向左浏览参考内容">
+                                            <ChevronLeft aria-hidden="true" />
+                                        </button>
+                                    ) : null}
+                                    <Reorder.Group<CreationAttachment[]>
+                                        as="ul"
+                                        ref={attachmentTrackRef}
+                                        className={`creation-reference-track${trackState.isExpanded ? " is-expanded" : ""}${trackState.isDragging ? " is-dragging" : ""}${visibleAttachments.length ? "" : " is-empty"}`}
+                                        axis="x"
+                                        values={visibleAttachments}
+                                        onReorder={reorderVisibleAttachments}
+                                        layoutScroll
+                                        role="list"
+                                        aria-label="参考内容轨道"
+                                        onScroll={updateTrackScrollState}
+                                    >
+                                        {visibleAttachments.map((item) => (
+                                            <Reorder.Item<CreationAttachment>
+                                                key={item.id}
+                                                value={item}
+                                                layout="position"
+                                                drag={trackState.isExpanded && canDragReferences && !interactionBusy}
+                                                className="creation-reference-stack-card"
+                                                onPointerDown={beginCardDrag}
+                                                onPointerMove={moveCardDrag}
+                                                onPointerUp={endCardDrag}
+                                                onPointerCancel={endCardDrag}
+                                                onDragStart={() => {
+                                                    setDropTargetReferenceId(null);
+                                                    setTrackState((current) => ({ ...current, isDragging: true, isExpanded: true }));
+                                                }}
+                                                onDrag={(_, info) => {
+                                                    if (creationAttachmentKind(item) !== "image") return;
+                                                    const target = imageReferenceAtPoint(info.point.x, info.point.y);
+                                                    setDropTargetReferenceId(target?.attachmentId !== item.id ? target?.id || null : null);
+                                                }}
+                                                onDragEnd={(_, info) => {
+                                                    const target = creationAttachmentKind(item) === "image" ? imageReferenceAtPoint(info.point.x, info.point.y) : undefined;
+                                                    setDropTargetReferenceId(null);
+                                                    setTrackState((current) => ({ ...current, isDragging: false, isExpanded: true }));
+                                                    if (target?.attachmentId && target.attachmentId !== item.id) props.onReplaceAttachment(target.attachmentId, item);
+                                                }}
+                                            >
+                                                <CreationAttachmentThumbnail item={item} onPreview={previewAttachment} onRemove={props.onRemoveAttachment} />
+                                            </Reorder.Item>
+                                        ))}
+                                        {!visibleAttachments.length && props.attachments.length ? <li className="creation-reference-filter-empty">该类型暂无参考内容</li> : null}
+                                        {referencesSupported ? (
+                                            <li className="creation-reference-add-slot">
+                                                <Tooltip title={addReferenceLabel}>
+                                                    <button type="button" className="creation-reference-add-button" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
+                                                        <Plus aria-hidden="true" />
+                                                        <span>参考内容</span>
+                                                    </button>
+                                                </Tooltip>
+                                            </li>
+                                        ) : null}
+                                    </Reorder.Group>
+                                    {trackState.canScrollRight ? (
+                                        <button type="button" className="creation-reference-track-button is-right" onClick={() => scrollAttachmentTrack(1)} aria-label="向右浏览参考内容" title="向右浏览参考内容">
+                                            <ChevronRight aria-hidden="true" />
+                                        </button>
+                                    ) : null}
+                                    {!trackState.isExpanded && props.attachments.length ? (
+                                        <Tooltip title="查看全部">
+                                            <button type="button" className="creation-reference-panel-expand" onClick={() => setReferencePanelExpanded(true)} aria-label={`查看全部 ${props.attachments.length} 个参考内容`} aria-expanded="false">
+                                                <Maximize2 aria-hidden="true" />
+                                            </button>
+                                        </Tooltip>
+                                    ) : null}
+                                </div>
                             </div>
-                        ) : null}
-                    </div>
+                        </div>
+                    ) : null}
                 </div>
-                <footer className="creation-chat-dock">
-                    <div className="creation-chat-controls">
-                        {props.variant === "thread" ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
-                        {referencesSupported && !props.attachments.length ? (
-                            <Tooltip title={addReferenceLabel}>
-                                <button type="button" className="creation-chat-control is-add-reference" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
-                                    <Plus aria-hidden="true" />
-                                    <span>{translate("library.picker.eyebrow")}</span>
-                                </button>
-                            </Tooltip>
-                        ) : null}
-                        <VoiceRecordingButton className="creation-voice-trigger" disabled={interactionBusy} onTranscribed={(text) => props.setPrompt(props.prompt.trim() ? `${props.prompt} ${text}` : text)} />
-                        {canOptimizePrompt ? (
-                            <Tooltip title="用 AI 优化提示词">
-                                <button type="button" className="creation-chat-control" onClick={() => setPromptOptimizerOpen(true)} aria-label="优化提示词" aria-expanded={promptOptimizerOpen} aria-haspopup="dialog">
-                                    <PenLine />
-                                    <span>优化</span>
-                                </button>
-                            </Tooltip>
-                        ) : null}
-                        <ModelPicker
-                            config={props.config}
-                            value={props.model}
-                            onChange={props.onModelChange}
-                            capability={props.mode}
-                            requirements={props.modelRequirements}
-                            className="creation-model-picker"
-                            placeholder={`选择${modeLabels[props.mode]}模型`}
-                            showSelectedPrice={false}
-                            showOptionPrices
-                            variant="creation"
-                        />
-                        {props.mode === "video" || (props.mode === "image" && imageSettingsSupported) ? <GenerationSettingsMenu {...props} /> : null}
-                        {props.mode === "video" ? <DurationMenu profile={props.videoProfile} seconds={props.seconds} onChange={props.setSeconds} /> : null}
-                        {props.mode === "text" ? (
-                            <>
-                                <Tooltip title={interactionBusy ? "生成中，此开关将在下次发送时生效" : props.textStreaming ? "流式输出已开启" : "流式输出已关闭"}>
-                                    <button type="button" className="creation-chat-control" aria-pressed={props.textStreaming} disabled={interactionBusy} onClick={() => props.setTextStreaming(!props.textStreaming)}>
-                                        <Waves />
-                                        <span>流式</span>
-                                        {props.textStreaming ? <span className="size-1.5 rounded-full bg-blue-400 shrink-0 shadow-sm" /> : null}
-                                    </button>
-                                </Tooltip>
-                                <Tooltip title={interactionBusy ? "生成中，此开关将在下次发送时生效" : props.textThinking ? "思考已开启，会展示模型返回的推理摘要" : "开启模型思考"}>
-                                    <button type="button" className="creation-chat-control" aria-pressed={props.textThinking} disabled={interactionBusy} onClick={() => props.setTextThinking(!props.textThinking)}>
-                                        <Lightbulb />
-                                        <span>思考</span>
-                                        {props.textThinking ? <span className="size-1.5 rounded-full bg-current shrink-0" aria-hidden /> : null}
-                                    </button>
-                                </Tooltip>
-                            </>
-                        ) : null}
-                        {props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
-                            <Tooltip title="清空提示词和参考内容">
-                                <button type="button" className="creation-chat-control is-clear" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
-                                    <Trash2 />
-                                    <span>{translate("library.assets.trash.confirmOk")}</span>
-                                </button>
-                            </Tooltip>
-                        ) : null}
-                    </div>
-                    <Button
-                        type="text"
-                        className={`creation-submit ${showCost ? "has-cost" : ""}`}
-                        disabled={interactionBusy || !canSubmit}
-                        style={
-                            {
-                                position: "relative",
-                                color: "var(--user-ink)",
-                            } as CSSProperties
-                        }
-                        onClick={interactionBusy ? undefined : props.onSubmit}
-                        aria-label={actionLabel}
-                        title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
-                    >
-                        {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="var(--button-radius)" /> : null}
-                        {showCost ? (
-                            <span className="creation-submit-cost" title={routeQuote ? modelQuoteDescription(routeQuote) : undefined}>
-                                <CreditSymbol />
-                                <span>{routeQuote?.estimated ? `预估:${formattedCredits}` : formattedCredits}</span>
-                            </span>
-                        ) : null}
-                        <span className="creation-submit-action" aria-hidden>
-                            {showWorkingSpinner ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
-                            <span>{showWorkingSpinner ? translate("canvasPage.taskStatus.running") : translate("create.page.launchpadLabel")}</span>
-                        </span>
-                    </Button>
-                </footer>
-                <CreationMediaPreviewModal url={previewUrl} type={previewType} onClose={() => setPreviewUrl("")} />
             </div>
+            <footer className="creation-chat-dock">
+                <div className="creation-chat-controls">
+                    {props.variant === "thread" && !workspaceTeamId ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
+                    {referencesSupported && !props.attachments.length ? (
+                        <Tooltip title={addReferenceLabel}>
+                            <button type="button" className="creation-chat-control" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
+                                <Plus aria-hidden="true" />
+                                <span>参考内容</span>
+                            </button>
+                        </Tooltip>
+                    ) : null}
+                    <VoiceRecordingButton className="creation-voice-trigger" disabled={interactionBusy} onTranscribed={(text) => props.setPrompt(props.prompt.trim() ? `${props.prompt} ${text}` : text)} />
+                    {canOptimizePrompt ? (
+                        <Tooltip title="用 AI 优化提示词">
+                            <button type="button" className="creation-chat-control" onClick={() => setPromptOptimizerOpen(true)} aria-label="优化提示词" aria-expanded={promptOptimizerOpen} aria-haspopup="dialog">
+                                <PenLine />
+                                <span>优化</span>
+                            </button>
+                        </Tooltip>
+                    ) : null}
+                    <ModelPicker
+                        config={props.config}
+                        value={props.model}
+                        onChange={props.onModelChange}
+                        capability={props.mode}
+                        requirements={props.modelRequirements}
+                        className="creation-model-picker"
+                        placeholder={`选择${modeLabels[props.mode]}模型`}
+                        showSelectedPrice={false}
+                        showOptionPrices
+                        variant="creation"
+                    />
+                    {props.mode === "video" || (props.mode === "image" && imageSettingsSupported) ? <GenerationSettingsMenu {...props} /> : null}
+                    {props.mode === "video" ? <DurationMenu profile={props.videoProfile} seconds={props.seconds} onChange={props.setSeconds} /> : null}
+                    {props.mode === "text" ? (
+                        <>
+                            <Tooltip title={interactionBusy ? "生成中，此开关将在下次发送时生效" : props.textStreaming ? "流式输出已开启" : "流式输出已关闭"}>
+                                <button type="button" className="creation-chat-control" aria-pressed={props.textStreaming} disabled={interactionBusy} onClick={() => props.setTextStreaming(!props.textStreaming)}>
+                                    <Waves />
+                                    <span>流式</span>
+                                    {props.textStreaming ? <span className="size-1.5 rounded-full bg-blue-400 shrink-0 shadow-sm" /> : null}
+                                </button>
+                            </Tooltip>
+                            <ThinkingControl levels={props.textThinkingLevels} value={props.textThinkingRequest} resolvedLevel={props.textThinkingLevel} onChange={props.setTextThinkingLevel} disabled={interactionBusy} />
+                        </>
+                    ) : null}
+                    {props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
+                        <Tooltip title="清空提示词和参考内容">
+                            <button type="button" className="creation-chat-control is-clear" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
+                                <Trash2 />
+                                <span>清空</span>
+                            </button>
+                        </Tooltip>
+                    ) : null}
+                </div>
+                <Button
+                    type="text"
+                    className={`creation-submit ${showCost ? "has-cost" : ""}`}
+                    disabled={interactionBusy || !canSubmit}
+                    style={
+                        {
+                            position: "relative",
+                            color: "var(--user-ink)",
+                        } as CSSProperties
+                    }
+                    onClick={interactionBusy ? undefined : props.onSubmit}
+                    aria-label={actionLabel}
+                    title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
+                >
+                    {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="var(--button-radius)" /> : null}
+                    {showCost ? (
+                        <span className="creation-submit-cost" title={routeQuote ? modelQuoteDescription(routeQuote) : undefined}>
+                            <CreditSymbol />
+                            <span>{routeQuote?.estimated ? `预估:${formattedCredits}` : formattedCredits}</span>
+                        </span>
+                    ) : null}
+                    <span className="creation-submit-action" aria-hidden>
+                        {showWorkingSpinner ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+                        <span>{showWorkingSpinner ? "生成中" : "开始创作"}</span>
+                    </span>
+                </Button>
+            </footer>
+            {props.mode === "image" || props.mode === "video" ? (
+                <MediaSettingsNotice
+                    config={{ ...props.config, model: props.model }}
+                    capability={props.mode}
+                    onChange={(field, value) => {
+                        if (field === "size") props.setRatio(value);
+                        else if (field === "quality") props.setQuality(value);
+                        else if (field === "imageResolution") props.setImageResolution(value);
+                        else if (field === "imageParameters") props.setImageParameters(value);
+                        else if (field === "count") props.setCount(value);
+                        else if (field === "videoSeconds") props.setSeconds(value);
+                        else if (field === "vquality") props.setVideoQuality(value);
+                    }}
+                />
+            ) : null}
+            <CreationMediaPreviewModal
+                url={previewUrl}
+                storageKey={previewStorageKey}
+                type={previewType}
+                onClose={() => {
+                    setPreviewUrl("");
+                    setPreviewStorageKey(undefined);
+                }}
+            />
+        </SpotlightSurface>
+    );
+    const composer = embedded ? (
+        surface
+    ) : (
+        <HoverBorderGradient as="div" duration={2.2} containerClassName="creation-composer-shell" className="creation-composer-shell-inner">
+            {surface}
         </HoverBorderGradient>
     );
 
@@ -1270,20 +1119,18 @@ const creationModeItems: { mode: CreationMode; icon: ReactNode; label: string }[
 
 type CreationModeKey = CreationMode | "agent";
 
-// 首页页签的拉伸滑动：朝目标一侧的边用更硬的弹簧先到，另一侧稍后跟上，页签先拉长再收拢。
+const homeModeOptions: { mode: CreationModeKey; icon: ReactNode; label: string }[] = workspaceTeamId ? creationModeItems.filter((item) => item.mode === "text") : [...creationModeItems, { mode: "agent", icon: <Orbit />, label: "Agent" }];
+
 const folderTabLeadingSpring = { type: "spring", stiffness: 540, damping: 42, mass: 0.6 } as const;
 const folderTabTrailingSpring = { type: "spring", stiffness: 280, damping: 32, mass: 0.8 } as const;
 
-/** 首页创作卡：顶部文件夹页签切换视频 / 图片 / 文本 / Agent，选中页签与下方内容面同色相连。 */
 export function CreationModeCard({ mode, agentActive, onModeChange, onAgentSelect, children }: { mode: CreationMode; agentActive: boolean; onModeChange: (mode: CreationMode) => void; onAgentSelect: () => void; children: ReactNode }) {
     const reducedMotion = useReducedMotion();
-    const keys: CreationModeKey[] = [...creationModeItems.map((item) => item.mode), "agent"];
     const activeKey: CreationModeKey = agentActive ? "agent" : mode;
-    const activeIndex = Math.max(0, keys.indexOf(activeKey));
-    // 记住上一次的位置来判断滑动方向；在渲染期调整状态，切换当帧就拿到新方向。
+    const activeIndex = homeModeOptions.findIndex((item) => item.mode === activeKey);
     const [slide, setSlide] = useState({ index: activeIndex, direction: 0 });
     if (slide.index !== activeIndex) setSlide({ index: activeIndex, direction: Math.sign(activeIndex - slide.index) });
-    const step = 100 / keys.length;
+    const step = 100 / homeModeOptions.length;
     const tabTransition: Transition = reducedMotion
         ? { duration: 0 }
         : {
@@ -1292,29 +1139,36 @@ export function CreationModeCard({ mode, agentActive, onModeChange, onAgentSelec
           };
     return (
         <HoverBorderGradient as="div" duration={2.2} containerClassName="creation-mode-card" className="creation-mode-card-inner">
-            <div className="creation-mode-folder" role="group" aria-label="创作模式" data-active-mode={activeKey} style={{ "--creation-mode-count": keys.length } as CSSProperties}>
-                <motion.span className="creation-mode-folder-tab" aria-hidden initial={false} animate={{ left: `${activeIndex * step}%`, right: `${(keys.length - 1 - activeIndex) * step}%` }} transition={tabTransition}>
+            <div className="creation-mode-folder" role="group" aria-label="创作模式" data-active-mode={activeKey} style={{ "--creation-mode-count": homeModeOptions.length } as CSSProperties}>
+                <motion.span className="creation-mode-folder-tab" aria-hidden initial={false} animate={{ left: `${activeIndex * step}%`, right: `${(homeModeOptions.length - 1 - activeIndex) * step}%` }} transition={tabTransition}>
                     <CreationModeFolderWing side="start" />
                     <CreationModeFolderWing side="end" />
                 </motion.span>
-                {creationModeItems.map((item) => (
-                    <button key={item.mode} type="button" className="creation-mode-folder-button" data-mode={item.mode} aria-pressed={activeKey === item.mode} aria-label={`${item.label}生成`} onClick={() => onModeChange(item.mode)}>
-                        {item.icon}
-                        <span>{item.label}</span>
+                {homeModeOptions.map(({ mode: next, icon, label }) => (
+                    <button
+                        key={next}
+                        type="button"
+                        className="creation-mode-folder-button"
+                        data-mode={next}
+                        aria-pressed={activeKey === next}
+                        aria-label={next === "agent" ? label : `${label}生成`}
+                        onClick={() => {
+                            if (next === activeKey) return;
+                            if (next === "agent") onAgentSelect();
+                            else onModeChange(next);
+                        }}
+                    >
+                        {icon}
+                        <span>{label}</span>
+                        {next === "agent" && <i className="creation-mode-spark" aria-hidden />}
                     </button>
                 ))}
-                <button type="button" className="creation-mode-folder-button" data-mode="agent" aria-pressed={agentActive} onClick={onAgentSelect}>
-                    <Orbit />
-                    <span>Agent</span>
-                    <i className="creation-mode-spark" aria-hidden />
-                </button>
             </div>
             <div className="creation-mode-panel">{children}</div>
         </HoverBorderGradient>
     );
 }
 
-// 选中页签两侧的 S 形翼片：顶边水平切入、底边水平落到内容面；与页签主体重叠 1px，避免亚像素接缝。
 function CreationModeFolderWing({ side }: { side: "start" | "end" }) {
     return (
         <svg className={`creation-mode-folder-wing is-${side}`} viewBox="0 0 30 48" preserveAspectRatio="none" aria-hidden focusable="false">
@@ -1337,12 +1191,13 @@ export function CreationModeTabs({
     orientation?: "horizontal" | "vertical";
 }) {
     const reducedMotion = useReducedMotion();
-    const items: { mode: CreationMode; icon: ReactNode; label: string }[] = [
+    const allItems: { mode: CreationMode; icon: ReactNode; label: string }[] = [
         { mode: "video", icon: <Film />, label: translate("create.mode.video") },
         { mode: "image", icon: <ImageIcon />, label: translate("create.mode.image") },
         { mode: "text", icon: <MessageSquareText />, label: translate("create.mode.text") },
     ];
     const indicator = (pressed: boolean) => (pressed ? <motion.span layoutId={`creation-mode-indicator-${orientation}`} className="creation-mode-indicator" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null);
+    const items = workspaceTeamId ? allItems.filter((item) => item.mode === "text") : allItems;
     return (
         <LayoutGroup id={`creation-mode-tabs-${orientation}`}>
             <div
@@ -1360,7 +1215,7 @@ export function CreationModeTabs({
                         <span>{item.label}</span>
                     </button>
                 ))}
-                {onAgentSelect ? (
+                {onAgentSelect && !workspaceTeamId ? (
                     <button type="button" className="creation-mode-button" data-mode="agent" aria-pressed={agentActive} onClick={onAgentSelect}>
                         {indicator(agentActive)}
                         <Orbit />
@@ -1379,6 +1234,8 @@ function ModePicker({ mode, onModeChange }: { mode: CreationMode; onModeChange: 
 
 function GenerationSettingsMenu(props: ComposerProps) {
     const [open, setOpen] = useState(false);
+    // 张数上限与发送时的实际单数保持一致。
+    const imageBatchLimit = Math.min(15, useGenerationBatchLimit());
     const activeQualityOptions = props.imageProfile.quality.values.map((value) => qualityOptions.find((item) => item.value === value) || { value, label: imageQualityLabel(value), description: "模型支持的质量/分辨率" });
     const qualityLabel = activeQualityOptions.find((item) => item.value === props.quality)?.label || qualityOptions.find((item) => item.value === props.quality)?.label || props.quality || "自动";
     // 尺寸/比例/分辨率选项取同显示名分组内全部模型的并集，路由模型只决定发送参数。
@@ -1399,16 +1256,16 @@ function GenerationSettingsMenu(props: ComposerProps) {
     const imageSummary = [
         ...(mergedProfile.size.parameter !== "none" ? [referenceImageSizeSelected ? referenceImageSizeLabel : usesImageResolutionPicker ? formatImageResolutionSize(props.ratio, imageResolutionOptions) : props.ratio] : []),
         ...(props.imageProfile.quality.supported ? [qualityLabel] : []),
-        ...(props.imageProfile.maxOutputs > 1 ? [props.count] : []),
+        ...(imageBatchLimit > 1 ? [props.count] : []),
     ].join(" · ");
     const videoRatioSupported = props.mode === "video" && ratios.length > 0;
     const summary = props.mode === "video" ? [...(videoRatioSupported ? [props.ratio] : []), ...(videoResolutionSupported ? [videoResolutionLabel(props.videoQuality)] : [])].join(" · ") : imageSummary;
     const panel =
         props.mode === "image" && props.imageProfile.parameters ? (
-            <div className="creation-parameter-menu">
+            <div className="creation-parameter-menu max-h-[65vh] overflow-y-auto">
                 <ImageParameterFields
                     profile={props.imageProfile}
-                    config={{ ...props.config, model: props.model, size: props.ratio, quality: props.quality, imageResolution: props.imageResolution, imageParameters: props.imageParameters, count: props.count }}
+                    config={{ ...props.config, size: props.ratio, quality: props.quality, imageResolution: props.imageResolution, imageParameters: props.imageParameters, count: props.count }}
                     onChange={(key, value) => {
                         const setters = {
                             size: props.setRatio,
@@ -1423,7 +1280,7 @@ function GenerationSettingsMenu(props: ComposerProps) {
                 />
             </div>
         ) : (
-            <div className="creation-parameter-menu">
+            <div className="creation-parameter-menu max-h-[65vh] overflow-y-auto">
                 {props.mode === "image" ? (
                     <ImageSizePicker
                         profile={mergedProfile}
@@ -1481,12 +1338,12 @@ function GenerationSettingsMenu(props: ComposerProps) {
                                 </div>
                             </SettingSection>
                         ) : null}
-                        {props.imageProfile.maxOutputs > 1 ? (
+                        {imageBatchLimit > 1 ? (
                             <SettingSection title="生成张数" value={`${props.count} 张`}>
                                 <div className="creation-parameter-content">
                                     <div className="creation-choice-grid is-count">
                                         {countOptions
-                                            .filter((option) => Number(option) <= props.imageProfile.maxOutputs)
+                                            .filter((option) => Number(option) <= imageBatchLimit)
                                             .map((option) => (
                                                 <button key={option} type="button" aria-pressed={option === props.count} className={option === props.count ? "is-selected" : ""} onClick={() => props.setCount(option)}>
                                                     {option}
@@ -1499,8 +1356,8 @@ function GenerationSettingsMenu(props: ComposerProps) {
                                             inputMode="numeric"
                                             pattern="[0-9]*"
                                             value={props.count}
-                                            onChange={(event) => props.setCount(String(Math.max(1, Math.min(props.imageProfile.maxOutputs, Number(event.target.value) || 1))))}
-                                            aria-label={`生成张数，范围 1 到 ${props.imageProfile.maxOutputs}`}
+                                            onChange={(event) => props.setCount(String(Math.max(1, Math.min(imageBatchLimit, Number(event.target.value) || 1))))}
+                                            aria-label={`生成张数，范围 1 到 ${imageBatchLimit}`}
                                         />
                                         <em>{translate("canvasA.characterLibrary.pageItem")}</em>
                                     </label>
@@ -1534,9 +1391,19 @@ function SettingSection({ title, value, children }: { title: string; value?: str
     );
 }
 
-function DurationMenu({ profile, seconds, onChange }: { profile: VideoCapabilityConfig; seconds: string; onChange: (value: string) => void }) {
+// 首页与 Agent 共用离散档位滑条，保留模型默认意图，不把它提前固化为某个档位。
+function ThinkingControl({ levels, value, resolvedLevel, onChange, disabled }: { levels: ThinkingLevel[]; value: ThinkingRequest; resolvedLevel: ThinkingLevel | ""; onChange: (value: ThinkingRequest) => void; disabled: boolean }) {
+    if (!levels.length) return null;
+    return (
+        <div className="creation-thinking-inline">
+            <ThinkingLevelSlider levels={levels} value={value} resolvedLevel={resolvedLevel} onChange={onChange} disabled={disabled} />
+        </div>
+    );
+}
+
+function DurationMenu({ profile, seconds, onChange, protocol }: { profile: VideoCapabilityConfig; seconds: string; onChange: (value: string) => void; protocol?: string }) {
     const [open, setOpen] = useState(false);
-    const value = Number(normalizeVideoValue(profile, { seconds }).seconds);
+    const value = Number(normalizeVideoValue(profile, { seconds }, protocol).seconds);
     const presets = profile.duration.selection === "enum" ? videoDurationOptions(profile) : [];
     const fallbackPreset = presets.length ? presets : [profile.duration.default];
     const min = profile.duration.selection === "range" ? profile.duration.min || 1 : Math.min(...fallbackPreset);

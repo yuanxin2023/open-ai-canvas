@@ -43,14 +43,21 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 	if len(assetRecords) != len(assetIDs) {
 		return NotFound("素材不存在或无权删除")
 	}
-	// 删除语义（产品约定，勿收紧）：
+	// 删除语义：
 	//   - purge=true 是用户在素材库确认后的「彻底删除」（单个 DELETE、批量删除、清空回收站），
-	//     不因画布、任务、项目或画布历史快照仍引用而拒绝；旧引用随之失效，画布保存时由
-	//     由统一 operations 提交前的资源完整性校验修复断链。
+	//     保留画布历史和请求日志引用保护；其他旧引用仍由统一 operations 的完整性校验修复。
 	//   - purge=false 是内部普通删除：回收站（archived）素材同样直接删除，其余素材保留引用保护。
 	//   - 无论哪种，被其他素材复用的资源与物理对象都保留，物理删除一律经 Outbox 异步执行。
 	deleteReferencedResources := purge
-	if !purge {
+	_, team := model.TeamIDFromContentKey(userID)
+	if team {
+		for _, asset := range assetRecords {
+			if asset.Status != model.AssetVersionStatusArchived {
+				return BadAuthRequest("请先归档素材，再执行清理")
+			}
+		}
+		deleteReferencedResources = false
+	} else if !purge {
 		if len(assetRecords) != 1 {
 			return BadAuthRequest("普通删除仅支持单个素材")
 		}
@@ -105,7 +112,16 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 			}
 		}
 	}
-	if len(ownedIDs) > 0 {
+	if len(ownedIDs) > 0 || team {
+		retained, retainedErr := s.repo.OfficialRecommendationResourceIDs()
+		if retainedErr != nil {
+			return retainedErr
+		}
+		for _, resourceID := range ownedIDs {
+			if _, exists := retained[resourceID]; exists {
+				return BadAuthRequest("素材正在被官方素材库或待审核推荐引用，暂不能删除")
+			}
+		}
 		var snapshot repository.ResourceReferenceSnapshot
 		var snapshotErr error
 		if deleteReferencedResources {
@@ -116,6 +132,16 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 				var dramaReferences []repository.ResourceDirectReference
 				dramaReferences, snapshotErr = s.repo.DramaResourceReferences(userID, ownedIDs)
 				snapshot.Direct = append(snapshot.Direct, dramaReferences...)
+			}
+			if snapshotErr == nil {
+				var historyReferences []repository.ResourceDirectReference
+				historyReferences, snapshotErr = s.repo.CanvasHistoryResourceReferences(ownedIDs)
+				snapshot.Direct = append(snapshot.Direct, historyReferences...)
+			}
+			if snapshotErr == nil {
+				var logReferences []repository.ResourceDirectReference
+				logReferences, snapshotErr = s.repo.APICallLogResourceReferences(userID, ownedIDs)
+				snapshot.Direct = append(snapshot.Direct, logReferences...)
 			}
 		} else {
 			snapshot, snapshotErr = s.repo.ResourceReferenceSnapshotExcludingAssets(userID, assetIDs, ownedIDs)
@@ -130,12 +156,28 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 					sharedAssetResourceIDs[reference.ResourceID] = struct{}{}
 					continue
 				}
-				if !deleteReferencedResources {
+				if !deleteReferencedResources || reference.Kind == "画布历史版本" || reference.Kind == repository.APICallLogResourceReferenceKind {
+					if reference.Kind == "画布历史版本" {
+						// Shared originals can be referenced by another account's private history.
+						reference.ID, reference.Title = "", "受保护的历史快照"
+					}
 					usages = append(usages, resourceUsage{Kind: reference.Kind, ID: reference.ID, Title: reference.Title})
 				}
 			}
 		}
 		for _, document := range snapshot.Documents {
+			if team {
+				for _, raw := range []string{document.PrimaryJSON, document.SecondaryJSON} {
+					found, err := referencesWorkspaceAsset(raw, seen)
+					if err != nil {
+						return fmt.Errorf("%s引用无法解析，已停止清理：%w", document.Kind, err)
+					}
+					if found {
+						usages = append(usages, resourceUsage{Kind: document.Kind, ID: document.ID, Title: document.Title})
+						break
+					}
+				}
+			}
 			primaryJSON, secondaryJSON := deletionBlockingDocumentPayloads(document)
 			referencedIDs := documentReferencedResourceIDs(primaryJSON, ownedIDSet)
 			for resourceID := range documentReferencedResourceIDs(secondaryJSON, ownedIDSet) {
@@ -164,6 +206,9 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 		}
 	}
 	if message := resourceOccupiedMessage(usages); message != "" {
+		if team {
+			return teamError(409, "team_asset_referenced", message)
+		}
 		return BadAuthRequest(message)
 	}
 
@@ -184,11 +229,17 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 	// 业务记录和 Outbox 必须在同一事务提交。事务失败时物理文件完全不动；
 	// 提交成功后由幂等 worker 清理，进程退出或对象存储暂时失败都可继续重试。
 	if err := s.repo.DeleteAssetsAndResources(userID, assetIDs, ownedIDs, deletionJobs, deleteReferencedResources); err != nil {
+		if errors.Is(err, repository.ErrOfficialResourceReferenced) {
+			return BadAuthRequest("素材正在被官方素材库或待审核推荐引用，暂不能删除")
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return NotFound("素材不存在或无权删除")
 		}
 		if errors.Is(err, repository.ErrCanvasHistoryResourceReferenced) {
 			return BadAuthRequest("素材仍被画布历史版本引用，已保留文件")
+		}
+		if errors.Is(err, repository.ErrAdminResourceStillReferenced) {
+			return BadAuthRequest("素材仍被请求日志引用，已保留文件")
 		}
 		return fmt.Errorf("素材记录删除失败，请重试：%w", err)
 	}
@@ -209,14 +260,25 @@ func resourceDeletionJobs(userID string, physicalObjects map[string]*model.Resou
 	jobs := make([]model.ResourceDeletionJob, 0, len(keys))
 	for _, key := range keys {
 		resource := physicalObjects[key]
-		jobs = append(jobs, model.ResourceDeletionJob{
-			ID: newID(), UserID: userID, ResourceID: resource.ID,
-			Provider: resource.Provider, Endpoint: resource.Endpoint, Bucket: resource.Bucket,
-			StorageSettingID: resource.StorageSettingID, ObjectKey: resource.ObjectKey,
-			Status: model.ResourceDeletionStatusPending, NextAttemptAt: now,
-		})
+		jobs = append(jobs, resourceObjectDeletionJob(userID, resource, resource.ObjectKey, now))
+		if resource.ThumbnailStatus == model.ThumbnailStatusReady || (resource.Status == model.ResourceStatusReady && resourceThumbnailEligible(resource) && resource.ThumbnailStatus != model.ThumbnailStatusNone) {
+			jobs = append(jobs, resourceObjectDeletionJob(userID, resource, assets.ThumbnailObjectKey(resource.ObjectKey), now))
+		}
+		// 云端播放副本是独立对象；资源记录删除后只能由 outbox 保留其对象键。
+		if resource.Provider != "local" && resource.PlaybackStatus == model.PlaybackStatusReady && resource.PlaybackObjectKey != "" && resource.PlaybackObjectKey != resource.ObjectKey {
+			jobs = append(jobs, resourceObjectDeletionJob(userID, resource, resource.PlaybackObjectKey, now))
+		}
 	}
 	return jobs
+}
+
+func resourceObjectDeletionJob(userID string, resource *model.Resource, objectKey string, now time.Time) model.ResourceDeletionJob {
+	return model.ResourceDeletionJob{
+		ID: newID(), UserID: userID, ResourceID: resource.ID,
+		Provider: resource.Provider, Endpoint: resource.Endpoint, Bucket: resource.Bucket,
+		StorageSettingID: resource.StorageSettingID, ObjectKey: objectKey,
+		Status: model.ResourceDeletionStatusPending, NextAttemptAt: now,
+	}
 }
 
 type resourceUsage struct {

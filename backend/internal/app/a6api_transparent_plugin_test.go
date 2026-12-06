@@ -6,7 +6,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"infinite-canvas/backend/internal/protocol"
@@ -51,8 +50,8 @@ func TestA6APITransparentPNGUploadCoexistsWithBuiltinAndSurvivesRestart(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := center.install(original, "a6api.yingce-plugin"); err == nil || !strings.Contains(err.Error(), "不能通过上传覆盖") {
-		t.Fatalf("built-in overwrite rejection was not reproduced: %v", err)
+	if same, err := center.install(original, "a6api.yingce-plugin"); err != nil || same.changed || same.Source == "uploaded" {
+		t.Fatalf("identical built-in package must remain unchanged: %#v, %v", same, err)
 	}
 	for _, operation := range []string{"install", "update"} {
 		t.Run(operation, func(t *testing.T) {

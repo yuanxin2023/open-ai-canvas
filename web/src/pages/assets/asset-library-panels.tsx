@@ -4,6 +4,7 @@ import { Button, Drawer, Tag } from "antd";
 import { Box, CheckCheck, Clapperboard, Copy, Download, FileText, FileUp, Link2, Maximize2, Mic, Plus, RotateCcw, ShieldCheck, Trash2, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AudioPlayButton, CharacterAssetCover } from "@/components/assets/asset-rich-cover";
+import { CachedResourceImage } from "@/components/cached-resource-image";
 import { StatusBadge } from "@/components/ui/base/badges";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { currentLocale } from "@/i18n";
@@ -31,6 +32,7 @@ export function AssetsBatchBar({
     onExport,
     onRestore,
     onArchive,
+    onShareTeam,
     onDelete,
 }: {
     count: number;
@@ -43,6 +45,7 @@ export function AssetsBatchBar({
     onExport: () => void;
     onRestore?: () => void;
     onArchive?: () => void;
+    onShareTeam?: () => void;
     onDelete: () => void;
 }) {
     return (
@@ -68,6 +71,11 @@ export function AssetsBatchBar({
                     </>
                 ) : (
                     <>
+                        {onShareTeam ? (
+                            <Button size="small" disabled={!count || busy} onClick={onShareTeam}>
+                                共享到团队
+                            </Button>
+                        ) : null}
                         <Button size="small" disabled={!count || busy} icon={<Download className="size-3.5" />} onClick={onExport}>
                             导出
                         </Button>
@@ -92,10 +100,12 @@ export const assetsEmptyBannerFrames = [
 
 export function AssetsEmptyState({ onNew, onImport, onGoCanvas }: { onNew: () => void; onImport: () => void; onGoCanvas: () => void }) {
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
+    // 当前皮肤的主题包带了示意图时用主题包的。
+    const frames = assetsEmptyBannerFrames;
     return (
         <div className="assets-empty">
             <div className="assets-empty-banner" aria-hidden="true">
-                {assetsEmptyBannerFrames.map((frame, index) => (
+                {frames.map((frame, index) => (
                     <figure key={frame.caption} className={`assets-empty-banner-frame ${index === 1 ? "is-main" : index === 0 ? "is-back" : "is-front"}`}>
                         <img src={frame.src} alt="" loading="lazy" decoding="async" />
                         <span>{frame.caption}</span>
@@ -476,7 +486,15 @@ export function AssetImageZoom({ asset }: { asset: LibraryAsset & { kind: "image
                 dragRef.current = null;
             }}
         >
-            <img src={asset.coverUrl || asset.data.dataUrl} alt={asset.title} loading="lazy" decoding="async" className="asset-archive-preview-media asset-zoom-image" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }} />
+            <CachedResourceImage
+                storageKey={asset.data.storageKey}
+                src={asset.data.dataUrl || asset.coverUrl}
+                alt={asset.title}
+                eager
+                decoding="async"
+                className="asset-archive-preview-media asset-zoom-image"
+                style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}
+            />
             <div className="asset-zoom-controls" data-canvas-no-zoom>
                 <button type="button" title="缩小" aria-label="缩小" onClick={() => setScale((value) => Math.max(0.25, value / 1.25))}>
                     <ZoomOut className="size-4" />

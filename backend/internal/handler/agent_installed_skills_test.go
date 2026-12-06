@@ -39,8 +39,14 @@ func TestAgentInstalledSkillsRemainAvailableWhenLibraryClosed(t *testing.T) {
 	}
 	svc := service.New(repository.New(db), t.TempDir())
 	t.Cleanup(func() { _ = svc.Close() })
+	if err := db.Model(&model.User{}).Where("id = ?", "owner").Update("role", model.UserRoleAdmin).Error; err != nil {
+		t.Fatal(err)
+	}
 	skill, err := svc.CreateSkill("owner", service.SkillMutationRequest{SkillName: "Private Agent Skill", Description: "Installed skill", Instruction: "# Private skill", IsPrivate: true, Tag: "creative"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.User{}).Where("id = ?", "owner").Update("role", model.UserRoleUser).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&model.SystemSetting{Key: "feature_availability", ValueJSON: `{"skillLibraryEnabled":false}`}).Error; err != nil {

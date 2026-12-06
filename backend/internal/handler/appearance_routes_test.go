@@ -34,15 +34,12 @@ func TestAppearanceRoutesAreRegistered(t *testing.T) {
 		"PATCH /api/admin/settings/appearance":                false,
 		"DELETE /api/admin/settings/appearance":               false,
 		"POST /api/admin/settings/appearance/assets/:slot":    false,
+		"POST /api/admin/settings/appearance/avatar-bundles":  false,
+		"GET /api/admin/settings/appearance/avatar/:id/*file": false,
+		"GET /api/public/appearance/avatar/:id/*file":         false,
 	}
 	for _, route := range router.Routes() {
 		key := route.Method + " " + route.Path
-		switch key {
-		case "POST /api/admin/settings/appearance/avatar-bundles",
-			"GET /api/admin/settings/appearance/avatar/:id/*file",
-			"GET /api/public/appearance/avatar/:id/*file":
-			t.Errorf("excluded video animation route %s is registered", key)
-		}
 		if _, exists := wanted[key]; exists {
 			wanted[key] = true
 		}

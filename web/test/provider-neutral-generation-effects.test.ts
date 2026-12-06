@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import type { GenerationTaskEffectClaim } from "@/services/generation-task-materializer";
+import localforage from "localforage";
+import { createProviderNeutralGenerationTaskEffectStore } from "@/services/provider-neutral-generation-effects";
 
 type WorkerRequest = { kind: "request"; id: number; action: string; args: unknown[] };
 type WorkerResult = { kind: "result"; id: number; value?: unknown; error?: string };
@@ -100,6 +102,40 @@ function sharedBrowserHarness(gateFirstRead = false) {
     };
 }
 
+function singleRealmHarness(required: boolean) {
+    const originals = new Map<string, PropertyDescriptor | undefined>();
+    for (const [key, value] of Object.entries({ window: { localStorage: { getItem: () => "single-realm-owner" } }, document: {}, navigator: {} })) {
+        originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+        Object.defineProperty(globalThis, key, { configurable: true, value });
+    }
+    const getItem = localforage.getItem;
+    const setItem = localforage.setItem;
+    const records = new Map<string, unknown>();
+    let storageReads = 0;
+    localforage.getItem = (async (key: string) => {
+        storageReads++;
+        return records.get(key) ?? null;
+    }) as typeof getItem;
+    localforage.setItem = (async (key: string, value: unknown) => {
+        records.set(key, value);
+        return value;
+    }) as typeof setItem;
+    return {
+        effects: createProviderNeutralGenerationTaskEffectStore({ requireCrossRealmLock: required }),
+        get storageReads() {
+            return storageReads;
+        },
+        dispose() {
+            localforage.getItem = getItem;
+            localforage.setItem = setItem;
+            for (const [key, descriptor] of originals) {
+                if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+                else Reflect.deleteProperty(globalThis, key);
+            }
+        },
+    };
+}
+
 describe("生成副作用跨标签租约", () => {
     test("两个独立页面同时领取只有一个owner，另一页面等待后可读到完成结果", async () => {
         const harness = sharedBrowserHarness(true);
@@ -123,29 +159,32 @@ describe("生成副作用跨标签租约", () => {
         }
     });
 
-    test("生产要求跨标签锁而浏览器未提供时，在读取和改写租约前终止", async () => {
-        const harness = sharedBrowserHarness();
+    test("生产要求跨标签锁而浏览器未提供时，降级为进程内互斥仍可领取", async () => {
+        const harness = singleRealmHarness(true);
         try {
-            const realm = harness.createRealm();
-            await realm.invoke("initialize", { browserLocks: false, required: true });
-            await expect(realm.invoke("claim", "materialize:no-lock:0", "no-lock")).rejects.toThrow("跨页面生成副作用互斥");
-            expect(harness.storageReads).toBe(0);
+            const [owner, contender] = await Promise.all([harness.effects.claim("materialize:no-lock:0", "no-lock"), harness.effects.claim("materialize:no-lock:0", "no-lock")]);
+            expect(owner.status).toBe("claimed");
+            expect(contender.status).toBe("busy");
+            if (owner.status !== "claimed") throw new Error("Expected a claimed lease");
+            await harness.effects.complete("materialize:no-lock:0", "no-lock", { materializedAssetId: "saved-without-web-locks" }, owner.binding);
+            await expect(harness.effects.claim("materialize:no-lock:0", "no-lock")).resolves.toEqual({
+                status: "completed",
+                result: { materializedAssetId: "saved-without-web-locks" },
+            });
+            expect(harness.storageReads).toBeGreaterThan(0);
         } finally {
             harness.dispose();
         }
     });
 
     test("未要求跨标签锁的现有调用仍可使用进程内降级", async () => {
-        const harness = sharedBrowserHarness();
+        const harness = singleRealmHarness(false);
         try {
-            const realm = harness.createRealm();
-            await realm.invoke("initialize", { browserLocks: false, required: false });
-            const owner = await realm.invoke<GenerationTaskEffectClaim>("claim", "materialize:fallback:0", "fallback");
+            const owner = await harness.effects.claim("materialize:fallback:0", "fallback");
             expect(owner.status).toBe("claimed");
             if (owner.status !== "claimed") throw new Error("Expected a claimed lease");
-            await realm.invoke("complete", "materialize:fallback:0", "fallback", {}, owner.binding);
-            await expect(realm.invoke("claim", "materialize:fallback:0", "fallback")).resolves.toEqual({ status: "completed", result: {} });
-            expect(harness.lockRequests).toBe(0);
+            await harness.effects.complete("materialize:fallback:0", "fallback", {}, owner.binding);
+            await expect(harness.effects.claim("materialize:fallback:0", "fallback")).resolves.toEqual({ status: "completed", result: {} });
         } finally {
             harness.dispose();
         }

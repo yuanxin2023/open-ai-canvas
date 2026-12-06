@@ -7,6 +7,7 @@ export type InputConstraint = { min: number; max: number };
 export type OptionConstraint = { values?: unknown[]; min?: number; max?: number; step?: number };
 export type CapabilityImageSizePreset = ImageResolutionOption;
 export type CapabilityImageSize = {
+    defaultTier?: string;
     parameter?: "size" | "aspect_ratio";
     allowCustom?: boolean;
     presets?: CapabilityImageSizePreset[];
@@ -39,7 +40,7 @@ export type PublicLogicalModel = {
     capability: CapabilitySpec["capability"];
     sortOrder: number;
     pricePolicy: "channel" | "unified";
-    billingMode: "fixed_request" | "per_second" | "token";
+    billingMode: "fixed_request" | "per_second" | "token" | "image_usage";
     unitPriceMicrocredits: number;
     inputPriceMicrocredits: number;
     outputPriceMicrocredits: number;
@@ -54,10 +55,11 @@ export type PublicLogicalModel = {
 };
 
 export type PublicLogicalModelPriceTier = {
+    imagePricing?: import("./wallet").ImagePricing | null;
     selector: Record<string, string>;
     resolution: string;
     videoSeconds: number;
-    billingMode: "fixed_request" | "per_second" | "token";
+    billingMode: "fixed_request" | "per_second" | "token" | "image_usage";
     unitPriceMicrocredits: number;
     inputTokenPriceMicrocredits: number;
     outputTokenPriceMicrocredits: number;
@@ -134,6 +136,7 @@ export type RouteSimulationResult = {
 };
 
 export type LogicalModelQuote = {
+    imageUsage?: { inputImages: number; maxOutputImages: number };
     logicalModelId: string;
     billingMode: PublicLogicalModel["billingMode"];
     quantity: number;
@@ -225,6 +228,7 @@ export type PublicChannelModelAvailabilityDay = {
 };
 
 export type PublicChannelModelPriceTier = {
+    imagePricing?: import("./wallet").ImagePricing | null;
     id: string;
     selector?: Record<string, string>;
     resolution: string;
@@ -245,6 +249,7 @@ export type ModelCatalogResponse = {
     source: ModelCatalogSource;
     models?: PublicLogicalModel[];
     channels?: PublicChannelCatalog[];
+    displayGroupOrder?: string[];
 };
 
 // 创作目录直接读取系统渠道模型，不使用逻辑模型及其功能开关。

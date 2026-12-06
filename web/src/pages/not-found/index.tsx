@@ -9,11 +9,11 @@ export default function NotFound() {
     const { t } = useTranslation();
     return (
         <div className="app-workspace-page flex h-dvh flex-col overflow-hidden text-foreground">
-            <main className="app-workspace-page flex h-full min-h-0 items-center justify-center overflow-y-auto px-6 py-10 text-foreground">
-                <section className="w-full max-w-md text-center">
+            <main className="app-workspace-page relative flex h-full min-h-0 items-center justify-center overflow-y-auto px-6 py-10 text-foreground">
+                <section className="relative w-full max-w-md text-center">
                     <WorkspaceSignalIcon variant="empty" size="lg" className="mx-auto mb-5" />
                     <div className="mb-2 text-xs font-semibold tabular-nums text-foreground/45">404</div>
-                    <h1 className="text-3xl font-semibold tracking-normal">{t("account.notFound.title")}</h1>
+                    <h1 className="not-found-title text-3xl font-semibold tracking-normal">{t("account.notFound.title")}</h1>
                     <p className="mt-3 text-sm leading-6 text-stone-500 dark:text-stone-400">{t("account.notFound.description")}</p>
                     <div className="mt-8 flex flex-wrap justify-center gap-3">
                         <Link

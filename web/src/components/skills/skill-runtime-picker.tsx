@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSkillLibraryAccess } from "@/lib/skill-access";
+import { useUserStore } from "@/stores/use-user-store";
 import { useTranslation } from "react-i18next";
 
 import { listAddedSkills, type Skill } from "@/services/api/skills";
 import { SKILL_RUNTIME_PROFILES, type SkillRuntimeProfile } from "@/services/skill-runtime";
-import { useUserStore } from "@/stores/use-user-store";
 import { Select } from "@/components/ui/base/select";
 
 export function useSkillRuntimeCatalog() {
-    const enabled = useUserStore((state) => state.features.skillLibraryEnabled);
+    const allowed = useSkillLibraryAccess();
+    const userId = useUserStore((state) => state.user?.id);
+    const [ownerId, setOwnerId] = useState<string>();
     const [skills, setSkills] = useState<Skill[]>([]);
-    const [loading, setLoading] = useState(enabled);
+    const [loading, setLoading] = useState(allowed);
 
     useEffect(() => {
-        if (!enabled) {
-            setSkills([]);
-            setLoading(false);
-            return;
-        }
+        setSkills([]);
+        setOwnerId(userId);
+        setLoading(allowed);
+        if (!allowed) return;
         let cancelled = false;
         setLoading(true);
         listAddedSkills()
@@ -32,9 +34,9 @@ export function useSkillRuntimeCatalog() {
         return () => {
             cancelled = true;
         };
-    }, [enabled]);
+    }, [allowed, userId]);
 
-    return { skills, loading, enabled };
+    return { skills: allowed && ownerId === userId ? skills : [], loading: allowed && loading, enabled: allowed };
 }
 
 export function SkillRuntimePicker({
@@ -53,9 +55,15 @@ export function SkillRuntimePicker({
     profile?: SkillRuntimeProfile;
 }) {
     const { t } = useTranslation();
+    const allowed = useSkillLibraryAccess();
+    const hydrated = useUserStore((state) => state.hydrated);
+    useEffect(() => {
+        if (hydrated && !allowed && value.length) onChange([]);
+    }, [allowed, hydrated, onChange, value]);
     const options = useMemo(() => skills.map((skill) => ({ value: skill.skillId, label: skill.skillName, title: skill.description })), [skills]);
     const maxSkills = SKILL_RUNTIME_PROFILES[profile].maxSkills;
 
+    if (!allowed) return null;
     return (
         <Select
             className="w-full"

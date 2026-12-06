@@ -32,6 +32,7 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
     const editorRef = useRef<CanvasDrawingEditorHandle | null>(null);
     const [snapshot, setSnapshot] = useState<unknown>(null);
     const [loaded, setLoaded] = useState(false);
+    const [entered, setEntered] = useState(false);
     const [ready, setReady] = useState(false);
     const [saving, setSaving] = useState(false);
     const [loadError, setLoadError] = useState("");
@@ -86,8 +87,10 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
     };
 
     const unavailable = !isDrawingEngineAvailable(engine, tldrawLicenseKey);
+    // Excalidraw 挂载时用屏幕上的绘图区尺寸定位笔迹，需要等弹窗缩放结束。
+    const canMountEditor = loaded && (engine !== "excalidraw" || entered);
     return (
-        <AppModal flush open={open} onCancel={() => void handleClose()} footer={null} closable={false} destroyOnHidden width="100vw" centered className="canvas-drawing-editor-modal">
+        <AppModal flush open={open} afterOpenChange={setEntered} onCancel={() => void handleClose()} footer={null} closable={false} destroyOnHidden width="100vw" centered className="canvas-drawing-editor-modal">
             <div className="flex h-[min(92dvh,980px)] flex-col">
                 <div className="flex h-12 shrink-0 items-center justify-between border-b px-4" style={{ background: "var(--background)", borderColor: "var(--border)" }}>
                     <div className="flex min-w-0 items-center gap-2">
@@ -117,7 +120,7 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
                         <EditorState title={t("canvasA.drawingModal.tldrawUnlicensed")} detail={t("canvasA.drawingModal.tldrawUnlicensedDetail")} />
                     ) : loadError ? (
                         <EditorState title={t("canvasA.drawingModal.openFailed")} detail={loadError} />
-                    ) : loaded ? (
+                    ) : canMountEditor ? (
                         <Suspense fallback={<EditorState title={t("canvasA.drawingModal.loadingTools")} />}>
                             {engine === "excalidraw" ? (
                                 <CanvasDrawingExcalidrawEditor ref={editorRef} snapshot={snapshot} colorScheme={colorScheme} onReady={() => setReady(true)} />

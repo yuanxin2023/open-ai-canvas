@@ -23,7 +23,6 @@ export type InspirationCatalog = {
     entries: CreationInspiration[];
     /** 各来源的分类选项，只保留有条目的那些。 */
     categoriesBySource: Record<InspirationSourceId, InspirationCategoryOption[]>;
-    /** 未知分类码的兜底译名表，页面直接用 code 显示。 */
     revisions: Record<string, string>;
     loadedAt: number;
 };

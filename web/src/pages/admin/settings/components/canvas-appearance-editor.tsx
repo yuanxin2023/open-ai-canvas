@@ -3,10 +3,21 @@ import { Alert, App, Button, Form, Input, InputNumber, Radio } from "antd";
 import { ExternalLink, Upload } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { Live2DAvatar } from "@/components/canvas/live2d-avatar";
+import {
+    AGENT_AVATAR_STATES,
+    DEFAULT_AGENT_AVATAR_CLIP_STATES,
+    agentAvatarClipForState,
+    agentCopy,
+    isAgentAvatarBundleManifest,
+    suggestedAgentAvatarClipStates,
+    type AgentAvatarBundleManifest,
+    type AgentAvatarState,
+    type CanvasAppearance,
+} from "@/lib/canvas/agent-appearance";
+import { agentAvatarBundleFileURL, live2DModelURL, uploadAgentAvatarBundle, uploadLive2D } from "@/services/api/appearance";
 import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
 import { FluidOrb } from "@/components/ui/fluid-orb";
-import { agentCopy, builtInAgentAvatarURL, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
-import { live2DModelURL, uploadLive2D } from "@/services/api/appearance";
+import { builtInAgentAvatarURL } from "@/lib/canvas/agent-appearance";
 
 export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading }: { value: CanvasAppearance; onChange: (value: CanvasAppearance) => void; disabled: boolean; onUploading: (value: boolean) => void }) {
     const { message } = App.useApp();
@@ -18,7 +29,16 @@ export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading 
     const [attempt, setAttempt] = useState(0);
     const [animationFailed, setAnimationFailed] = useState(false);
     const [previewLive2D, setPreviewLive2D] = useState(false);
-    const url = value.live2dResourceId ? live2DModelURL(value.live2dResourceId, value.live2dEntry, true) : "";
+    const [bundleManifest, setBundleManifest] = useState<AgentAvatarBundleManifest | null>(null);
+    const [bundleLoading, setBundleLoading] = useState(false);
+    const [bundleError, setBundleError] = useState("");
+    const [selectedAvatarState, setSelectedAvatarState] = useState<AgentAvatarState>("idle");
+    const url = value.live2dResourceId ? live2DModelURL(value.live2dResourceId, value.live2dEntry, "admin") : "";
+    const bundleID = value.avatarBundleResourceId;
+    const bundleManifestURL = bundleID ? agentAvatarBundleFileURL(bundleID, "avatar.json", "admin") : "/doll/avatar.json";
+    const previewClip = bundleManifest ? agentAvatarClipForState(value, selectedAvatarState, bundleManifest) : "";
+    const previewFile = bundleManifest?.clips[previewClip] || "";
+    const previewBundleURL = previewFile ? (bundleID ? agentAvatarBundleFileURL(bundleID, previewFile, "admin") : `/doll/${encodeURIComponent(previewFile)}`) : "";
     const change = (patch: Partial<CanvasAppearance>) => onChange({ ...value, ...patch });
     async function upload(file?: File) {
         if (!file) return;

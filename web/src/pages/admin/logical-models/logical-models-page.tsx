@@ -1,9 +1,10 @@
-import { Alert, App, Button, Form, Input, InputNumber, Segmented, Switch, Table, Tag } from "antd";
+import { Alert, App, Button, Form, Grid, Input, InputNumber, Segmented, Switch, Table, Tag } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import type { FormInstance } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { Archive, FlaskConical, GitBranch, Layers3, Pencil, Plus, Search } from "lucide-react";
+import { Archive, FlaskConical, GitBranch, Layers3, Pencil, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
 import { ModelIconPicker, ModelLogo } from "@/components/model-logo";
@@ -11,6 +12,7 @@ import { ChoiceBrowser } from "@/components/choice-browser";
 import { ModelEditorModal } from "@/components/model-editor-modal";
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
 import { AdminDataTable, AdminFilterChip, AdminRowActions, AdminStatusBadge, AdminTableEmpty } from "@/pages/admin/components/admin-ui";
+import { AdminFieldTag, AdminRecordCell } from "@/pages/admin/ui/record";
 import { listAdminChannels } from "@/services/api/auth";
 import { listAdminChannelModels, type ChannelModel } from "@/services/api/wallet";
 import { Select } from "@/components/ui/base/select";
@@ -42,6 +44,8 @@ import {
     type CapabilityKind,
 } from "./model-routing-capabilities";
 
+const channelParametersPaths = { image: "/admin/channels?view=models&capability=image", video: "/admin/channels?view=models&capability=video" };
+
 type RouteRuleRow = { channelModelId: string; enabled: boolean; priority: number; weight: number };
 type LogicalModelFormValues = {
     code: string;
@@ -63,6 +67,7 @@ type LogicalModelFormValues = {
 };
 export default function LogicalModelsPage() {
     const { message, modal } = App.useApp();
+    const screens = Grid.useBreakpoint();
     const [editorTab, setEditorTab] = useState("identity");
     const dirtyRef = useRef(false);
     const closeEditor = () => {
@@ -248,38 +253,45 @@ export default function LogicalModelsPage() {
         {
             title: "前台模型",
             dataIndex: "name",
+            width: 240,
             render: (_, item) => (
                 <div className="flex min-w-0 items-center gap-2">
                     <ModelLogo icon={item.icon} size={20} />
-                    <div className="min-w-0">
-                        <div className="truncate font-medium">{item.name}</div>
-                        <div className="mt-0.5 truncate text-xs text-foreground/45">{item.code}</div>
-                    </div>
+                    <AdminRecordCell
+                        primary={
+                            <span className="flex min-w-0 items-center gap-1.5">
+                                <AdminFieldTag>{capabilityLabel(item.capability)}</AdminFieldTag>
+                                <span className="truncate" title={item.name}>
+                                    {item.name}
+                                </span>
+                            </span>
+                        }
+                        secondary={
+                            <span className="font-mono" title={item.code}>
+                                {item.code}
+                            </span>
+                        }
+                    />
                 </div>
             ),
         },
-        { title: "类型", dataIndex: "capability", width: 90, render: (value: CapabilityKind) => capabilityLabel(value) },
-        { title: "创作端能力", width: 360, render: (_, item) => <CapabilitySummary spec={item.capabilitySpec} /> },
+        { title: "状态", width: 138, render: (_, item) => logicalModelStatusTag(item) },
         {
             title: "供应线路",
             width: 110,
-            render: (_, item) => (
-                <div className="text-xs">
-                    <div>{(item.routes || []).filter((route) => route.enabled && route.available).length} 条可用</div>
-                    <div className="text-foreground/45">共 {(item.routes || []).length} 条</div>
-                </div>
-            ),
+            render: (_, item) => <AdminRecordCell primary={`${(item.routes || []).filter((route) => route.enabled && route.available).length} 条可用`} secondary={`共 ${(item.routes || []).length} 条`} />,
         },
-        { title: "用户价格", width: 160, render: (_, item) => logicalPriceLabel(item) },
-        { title: "状态", width: 130, render: (_, item) => logicalModelStatusTag(item) },
+        { title: "创作端能力", width: 275, render: (_, item) => <CapabilitySummary spec={item.capabilitySpec} /> },
+        { title: "用户价格", width: 145, render: (_, item) => logicalPriceLabel(item) },
         {
             title: "操作",
-            width: 300,
+            width: 198,
             align: "right",
+            fixed: screens.md ? "right" : undefined,
             render: (_, item) => (
                 <AdminRowActions
                     primary={{ label: "编辑", icon: <Pencil className="size-3.5" />, onClick: () => openModel(item) }}
-                    visibleActionCount={3}
+                    visibleActionCount={1}
                     actions={[
                         { key: "simulate", label: "模拟线路", icon: <FlaskConical className="size-3.5" />, onClick: () => openSimulation(item) },
                         { key: "toggle", label: item.enabled ? "停用" : "启用", onClick: () => void toggleModel(item) },
@@ -306,9 +318,17 @@ export default function LogicalModelsPage() {
         <AdminPageFrame
             title="前台模型目录"
             actions={
-                <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openModel()}>
-                    新增模型
-                </Button>
+                <>
+                    {(["image", "video"] as const).map((kind) => (
+                        <Link key={kind} to={channelParametersPaths[kind]} className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:ring-2">
+                            <SlidersHorizontal className="size-4" />
+                            {kind === "image" ? "渠道图片参数" : "渠道视频参数"}
+                        </Link>
+                    ))}
+                    <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openModel()}>
+                        新增模型
+                    </Button>
+                </>
             }
         >
             <AdminDataTable
@@ -322,6 +342,7 @@ export default function LogicalModelsPage() {
                             setPage(1);
                         }}
                         placeholder="搜索模型名称、代码或能力"
+                        aria-label="搜索前台模型"
                         className="app-list-search"
                     />
                 }
@@ -341,7 +362,7 @@ export default function LogicalModelsPage() {
                     setKeyword("");
                     setPage(1);
                 }}
-                table={{ className: "admin-logical-model-table", rowKey: "id", size: "small", loading, pagination: false, columns: modelColumns, dataSource: paginatedModels, scroll: { x: 1050 } }}
+                table={{ className: "admin-logical-model-table", rowKey: "id", size: "small", loading, pagination: false, columns: modelColumns, dataSource: paginatedModels, tableLayout: "fixed", scroll: { x: 1106 } }}
                 empty={<AdminTableEmpty filtered={Boolean(deferredKeyword)} title="暂无模型" />}
                 footer={
                     <PaginationBar
@@ -458,6 +479,11 @@ export default function LogicalModelsPage() {
                         children: (
                             <>
                                 <EditorSection title="创作端可选能力">
+                                    {(modelCapability === "image" || modelCapability === "video") && (
+                                        <Link className="text-sm underline underline-offset-2 focus-visible:ring-2" to={channelParametersPaths[modelCapability]} target="_blank" rel="noopener noreferrer">
+                                            {modelCapability === "image" ? "编辑渠道图片参数（新窗口）" : "编辑渠道视频参数（新窗口）"}
+                                        </Link>
+                                    )}
                                     <Form.Item name="capabilitySpec" noStyle>
                                         <CapabilityScopeEditor capability={modelCapability} sourceSpecs={modelSourceSpecs} mode="front" />
                                     </Form.Item>

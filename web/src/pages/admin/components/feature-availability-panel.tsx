@@ -16,6 +16,7 @@ type FeatureKey =
     | "shortDramaEnabled"
     | "taskCenterEnabled"
     | "creditsEnabled"
+    | "teamsEnabled"
     | "customChannelsEnabled"
     | "frontendModelsEnabled"
     | "skillLibraryEnabled"
@@ -52,6 +53,7 @@ const editableFeatureKeys: FeatureKey[] = [
     "shortDramaEnabled",
     "taskCenterEnabled",
     "creditsEnabled",
+    "teamsEnabled",
     "customChannelsEnabled",
     "frontendModelsEnabled",
     "skillLibraryEnabled",
@@ -66,6 +68,17 @@ const editableFeatureKeys: FeatureKey[] = [
 ];
 
 const allFeatureRows: FeatureRow[] = [
+    {
+        key: "teamsEnabled",
+        section: "creation",
+        title: "团队空间",
+        description: "开放团队、成员邀请、素材共享与独立团队积分账户；关闭后保留历史数据。",
+        icon: <MonitorCog className="size-4" aria-hidden="true" />,
+        changeCopy: {
+            enabled: { title: "确认开启团队空间？", operation: "开放团队与成员协作入口。", userImpact: "团队使用独立积分账户，个人余额与账单保留。", okText: "确认开启" },
+            disabled: { title: "确认关闭团队空间？", operation: "关闭团队空间入口。", userImpact: "团队成员、积分与作品保留，重新开启后可继续使用。", okText: "确认关闭" },
+        },
+    },
     {
         key: "ecommerceEnabled",
         section: "creation",
@@ -622,6 +635,7 @@ function toEditablePayload(features: FeatureAvailability) {
         shortDramaEnabled: features.shortDramaEnabled,
         taskCenterEnabled: features.taskCenterEnabled,
         creditsEnabled: features.creditsEnabled,
+        teamsEnabled: features.teamsEnabled,
         customChannelsEnabled: features.customChannelsEnabled,
         inspirationSourcesVisible: features.inspirationSourcesVisible,
         inspirationHallEnabled: features.inspirationHallEnabled,
@@ -649,10 +663,10 @@ function parseFeatureAvailability(value: unknown): FeatureAvailability {
         if (typeof record[key] !== "boolean") throw new Error("功能开放配置响应缺少有效开关状态");
     }
     return {
-        welcomeEnabled: record.welcomeEnabled as boolean,
         shortDramaEnabled: record.shortDramaEnabled as boolean,
         taskCenterEnabled: record.taskCenterEnabled as boolean,
         creditsEnabled: record.creditsEnabled as boolean,
+        teamsEnabled: record.teamsEnabled as boolean,
         customChannelsEnabled: record.customChannelsEnabled as boolean,
         inspirationSourcesVisible: record.inspirationSourcesVisible as boolean,
         inspirationHallEnabled: record.inspirationHallEnabled as boolean,

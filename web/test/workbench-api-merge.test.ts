@@ -80,7 +80,7 @@ test("generic task response after an account switch cannot publish into the new 
         setActiveUserScope("account-b");
         return { status: 200, data: { code: 0, data: { ...task, projectId: "canvas-a" }, msg: "ok" } };
     }) as typeof apiClient.request;
-    expect((await createGenerationTask({ type: "canvas_image", prompt: "test", input: { mode: "image" } })).id).toBe(task.id);
+    await expect(createGenerationTask({ type: "canvas_image", prompt: "test", input: { mode: "image" } })).rejects.toMatchObject({ name: "AbortError" });
     expect(events).toEqual([]);
 });
 
@@ -90,7 +90,7 @@ test("workbench receipt after an account switch cannot notify the new account", 
         setActiveUserScope("account-b");
         return { status: 200, data: { code: 0, data: task, msg: "ok" } };
     }) as typeof apiClient.request;
-    expect(await createWorkbenchTask(input)).toEqual(task);
+    await expect(createWorkbenchTask(input)).rejects.toMatchObject({ name: "AbortError" });
     expect(events).toEqual([]);
 });
 
@@ -109,7 +109,7 @@ for (const [name, read, list] of [
             const oldTask = { ...task, id: "old-account-read" };
             return { status: 200, data: { code: 0, data: list ? [oldTask] : oldTask, msg: "ok" } };
         }) as typeof apiClient.request;
-        await read();
+        await expect(read()).rejects.toMatchObject({ name: "AbortError" });
         expect(staleActiveGenerationTaskIds(0, 60_000, 100)).not.toContain("old-account-read");
     });
 }
@@ -120,7 +120,7 @@ test("old-account credit failures still reject without notifying the new account
         setActiveUserScope("account-b");
         return { status: 200, data: { code: 403, data: null, msg: "insufficient", reason: "insufficient_credits" } };
     }) as typeof apiClient.request;
-    await expect(createGenerationTask({ type: "canvas_image", prompt: "test", input: { mode: "image" } })).rejects.toBeInstanceOf(ApiError);
+    await expect(createGenerationTask({ type: "canvas_image", prompt: "test", input: { mode: "image" } })).rejects.toMatchObject({ name: "AbortError" });
     expect(events).toEqual([]);
 });
 
@@ -130,7 +130,7 @@ test("cancellation completed after an account switch cannot publish old task dat
         setActiveUserScope("account-b");
         return { status: 200, data: { code: 0, data: { ...task, status: "cancelled" }, msg: "ok" } };
     }) as typeof apiClient.request;
-    expect((await cancelGenerationTask(task.id)).status).toBe("cancelled");
+    await expect(cancelGenerationTask(task.id)).rejects.toMatchObject({ name: "AbortError" });
     expect(events).toEqual([]);
 });
 
@@ -174,5 +174,6 @@ test("loading retry parameters is an authenticated GET with cancellation support
     expect(await getWorkbenchRetryIntent(task.id, controller.signal)).toEqual(intent);
     expect(sent.url).toBe("/workbench/tasks/created-task/retry-intent");
     expect(sent.method.toLowerCase()).toBe("get");
-    expect(sent.signal).toBe(controller.signal);
+    expect(sent.signal).toBeInstanceOf(AbortSignal);
+    expect(sent.signal.aborted).toBe(false);
 });

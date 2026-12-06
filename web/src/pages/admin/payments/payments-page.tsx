@@ -2,6 +2,7 @@ import { PaymentBrandIcon } from "@/components/payment-brand-icons";
 import { Callout } from "@/pages/admin/ui/controls";
 import { App, Button, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Select, Typography } from "antd";
 import { AdminDrawer } from "@/pages/admin/ui/overlays";
+import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "../ui/record";
 import { Switch } from "@/pages/admin/ui/controls";
 import type { ColumnsType } from "antd/es/table";
 import dayjs, { type Dayjs } from "dayjs";
@@ -54,6 +55,12 @@ const reconciliationResult: Record<string, { label: string; tone: "neutral" | "s
     trade_no_mismatch: { label: "交易号不一致", tone: "error" },
     credit_failed: { label: "补发失败", tone: "error" },
 };
+
+const reconciliationStatus = {
+    completed: { label: "已完成", tone: "success" },
+    running: { label: "执行中", tone: "info" },
+    failed: { label: "失败", tone: "error" },
+} as const;
 
 type AdminPaymentView = "providers" | "orders" | "reconciliation";
 
@@ -334,7 +341,7 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
                 </div>
             ),
         },
-        { title: "支付方式", dataIndex: "checkoutMode", width: 120, align: "center", render: (value) => (value === "qr_code" ? "扫码支付" : "网站跳转") },
+        { title: "支付方式", dataIndex: "checkoutMode", width: 120, render: (value) => <AdminFieldTag>{value === "qr_code" ? "扫码支付" : "网站跳转"}</AdminFieldTag> },
         {
             title: "状态",
             key: "status",
@@ -365,10 +372,11 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
     ];
 
     const orderColumns: ColumnsType<AdminPaymentOrder> = [
+        { title: "创建时间", dataIndex: "createdAt", width: 115, render: (value: string) => <AdminRecordTime value={value} /> },
         {
-            title: "用户",
-            key: "user",
-            width: 230,
+            title: "商品 / 订单号",
+            key: "order",
+            width: 215,
             render: (_, order) => (
                 <div className="min-w-0">
                     {order.user ? (
@@ -403,19 +411,22 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
             ),
         },
         {
-            title: "订单 / 商品",
-            key: "order",
-            width: 210,
-            render: (_, order) => (
-                <div>
-                    <Typography.Text className="font-mono text-xs" title={order.merchantOrderNo} copyable={{ text: order.merchantOrderNo }}>
-                        {order.merchantOrderNo.length > 20 ? `${order.merchantOrderNo.slice(0, 10)}…${order.merchantOrderNo.slice(-6)}` : order.merchantOrderNo}
-                    </Typography.Text>
-                    <div className="mt-1 truncate text-xs text-foreground/45" title={order.productName}>
-                        {order.productName}
-                    </div>
-                </div>
-            ),
+            title: "用户",
+            key: "user",
+            width: 205,
+            render: (_, { user, userId }) =>
+                user ? (
+                    <AdminRecordCell
+                        primary={
+                            <button type="button" className="admin-table-primary-link" title={user.displayName || user.username} onClick={() => setSelectedUserId(user.id)}>
+                                {user.displayName || user.username}
+                            </button>
+                        }
+                        secondary={`@${user.username} · ${user.email || "未填写邮箱"}`}
+                    />
+                ) : (
+                    <AdminRecordCell primary="用户不存在" secondary={userId && <Typography.Text className="text-xs" title={userId} copyable={{ text: userId }}>{`${userId.slice(0, 8)}…${userId.slice(-6)}`}</Typography.Text>} />
+                ),
         },
         {
             title: "渠道",
@@ -481,7 +492,7 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
     ];
 
     const runColumns: ColumnsType<PaymentReconciliationRun> = [
-        { title: "账单日期", dataIndex: "billDate", width: 120 },
+        { title: "账单日期", dataIndex: "billDate", width: 120, render: (value: string) => <AdminRecordCell primary={value} /> },
         {
             title: "渠道",
             dataIndex: "providerId",
@@ -498,12 +509,12 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
             dataIndex: "status",
             width: 110,
             align: "center",
-            render: (value) => <AdminStatusBadge label={value === "completed" ? "已完成" : value === "running" ? "执行中" : "失败"} tone={value === "completed" ? "success" : value === "running" ? "info" : "error"} />,
+            render: (value: PaymentReconciliationRun["status"]) => <AdminStatusBadge {...reconciliationStatus[value]} />,
         },
         { title: "一致", dataIndex: "matchItems", width: 80, align: "right" },
         { title: "自动补发", dataIndex: "recoveredItems", width: 100, align: "right", render: (value) => <span className={value ? "font-medium text-status-success" : ""}>{value}</span> },
         { title: "异常", dataIndex: "errorItems", width: 80, align: "right", render: (value) => <span className={value ? "font-medium text-status-error" : ""}>{value}</span> },
-        { title: "完成时间", dataIndex: "completedAt", width: 170, render: (value) => (value ? formatDateTime(value) : "--") },
+        { title: "完成时间", dataIndex: "completedAt", width: 125, render: (value?: string) => (value ? <AdminRecordTime value={value} /> : "—") },
         {
             title: "明细",
             key: "actions",
@@ -518,11 +529,32 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
     ];
 
     const detailColumns: ColumnsType<PaymentReconciliationItem> = [
-        { title: "结果", dataIndex: "result", width: 135, render: (value) => <AdminStatusBadge {...(reconciliationResult[value] || { label: value, tone: "neutral" as const })} /> },
-        { title: "商户订单号", dataIndex: "merchantOrderNo", width: 255, render: (value) => <span className="font-mono text-xs">{value}</span> },
-        { title: "渠道交易号", dataIndex: "providerTradeNo", width: 220, render: (value) => (value ? <span className="font-mono text-xs">{value}</span> : "--") },
+        {
+            title: "商户订单号",
+            dataIndex: "merchantOrderNo",
+            width: 250,
+            render: (value: string) => (
+                <Typography.Text className="font-mono text-xs" copyable>
+                    {value}
+                </Typography.Text>
+            ),
+        },
+        {
+            title: "渠道交易号",
+            dataIndex: "providerTradeNo",
+            width: 220,
+            render: (value?: string) =>
+                value ? (
+                    <Typography.Text className="font-mono text-xs" copyable>
+                        {value}
+                    </Typography.Text>
+                ) : (
+                    "—"
+                ),
+        },
         { title: "金额", dataIndex: "amountFen", width: 110, align: "right", render: (value, item) => `${item.currency} ${(value / 100).toFixed(2)}` },
-        { title: "说明", dataIndex: "detail", render: (value) => value || "账单与本地订单一致" },
+        { title: "结果", dataIndex: "result", width: 135, render: (value) => <AdminStatusBadge {...(reconciliationResult[value] || { label: value, tone: "neutral" as const })} /> },
+        { title: "说明", dataIndex: "detail", render: (value, item) => value || (item.result === "matched" ? "账单与本地订单一致" : "—") },
     ];
 
     return (
@@ -684,7 +716,7 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
                 ].find((section) => section.key === view)?.children
             }
 
-            <AdminDrawer title="支付订单详情" size="min(680px, 100vw)" open={Boolean(selectedOrder)} onClose={() => setSelectedOrder(null)}>
+            <AdminDrawer title="支付订单详情" detail open={Boolean(selectedOrder)} onClose={() => setSelectedOrder(null)}>
                 {selectedOrder && (
                     <Descriptions
                         column={1}

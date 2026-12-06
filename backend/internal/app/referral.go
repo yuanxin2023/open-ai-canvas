@@ -176,6 +176,30 @@ func (s *Service) ReferralDashboard(user *model.User) (*ReferralDashboard, error
 	return result, nil
 }
 
+func (s *Service) referralAvailable(user *model.User) (bool, error) {
+	if user == nil || user.ID == "" {
+		return false, Unauthorized("请先登录")
+	}
+	policy, err := s.referralPolicy()
+	if err != nil {
+		return false, err
+	}
+	profile, err := s.repo.ReferralProfile(user.ID)
+	if err != nil {
+		return false, err
+	}
+	if !policy.Enabled || profile.Paused {
+		return false, nil
+	}
+	if profile.PolicyVersionID != "" {
+		policy, err = s.repo.ReferralPolicyVersion(profile.PolicyVersionID)
+		if err != nil {
+			return false, err
+		}
+	}
+	return policy.Enabled, nil
+}
+
 func maskReferralEmail(email string) string {
 	parts := strings.SplitN(email, "@", 2)
 	if len(parts) != 2 || parts[0] == "" {

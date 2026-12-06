@@ -131,6 +131,7 @@ func (s *Service) AdminUserDetail(actor *model.User, userID string) (*AdminUserD
 	if err != nil {
 		return nil, err
 	}
+	usage.AgentLimitBytes = policy.Resource.AgentHistoryMB << 20
 	capacity, err := s.AccountFileStorageUsage(user.ID)
 	if err != nil {
 		return nil, err

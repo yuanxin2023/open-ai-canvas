@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ModelPicker } from "../src/components/model-picker";
 
 import { modelQuoteRequest, systemModelQuoteRequest, normalizeTierResolution, priceTierSummaryLabel, priceTiersForCurrentSelection, requestCreditCost } from "../src/lib/model-pricing";
+import { defaultModelCapabilityConfig } from "../src/lib/model-capabilities";
 import type { ModelRequirements } from "../src/lib/model-selection";
 import { createModelChannel, defaultConfig, normalizeConfigSnapshot, resolveModelChannel, type AiConfig } from "../src/stores/use-config-store";
 import { buildNodeConfig } from "../src/components/canvas/canvas-node-prompt-panel";
@@ -13,11 +14,13 @@ import { defaultImageCapabilityConfig, normalizeImageValue } from "../src/lib/mo
 import { projectImageParameters } from "../src/lib/image-parameters";
 import { prepareBackendGenerationTask } from "../src/services/api/generation-task";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
+import { dramaSegmentVideoRequirements } from "../src/pages/projects/studio/segment-quote";
+import type { DramaSegmentRequest } from "../src/services/api/drama";
 
 function systemConfig(input: {
     capability?: "image" | "video";
     logicalModelId?: string;
-    tiers: Array<{ selector: Record<string, string>; billingMode: "fixed_request" | "per_second" | "token"; unitPriceMicrocredits: number; outputTokenPriceMicrocredits?: number }>;
+    tiers: Array<{ selector: Record<string, string>; billingMode: "fixed_request" | "per_second" | "token" | "image_usage"; unitPriceMicrocredits: number; outputTokenPriceMicrocredits?: number }>;
 }) {
     const capability = input.capability || "video";
     const model = capability === "video" ? "agnes-video-2.5" : "image-model";
@@ -59,6 +62,7 @@ function systemConfig(input: {
             size: "16:9",
             vquality: "720P",
             videoSeconds: "5",
+            videoGenerateAudio: "false",
             count: "3",
         },
     }).config;
@@ -80,25 +84,68 @@ describe("model request pricing", () => {
         expect(modelQuoteRequest(config, config.model, "image")).toBeUndefined();
         expect(systemModelQuoteRequest(config, config.model, "image")).toMatchObject({ channelId: "system-channel", modelKey: "image-model", intent: { capability: "image", options: { size: "1024x1024" } } });
     });
-    test("incomplete image settings do not crash pricing or bypass generation validation", async () => {
+    test("common image mismatches adapt to configured defaults; missing required defaults still block generation", async () => {
         for (const missing of [false, true]) {
             const config = systemConfig({ capability: "image", logicalModelId: "image-logical", tiers: [{ selector: {}, billingMode: "fixed_request", unitPriceMicrocredits: 1_000_000 }] });
             const image = projectImageParameters(defaultImageCapabilityConfig(), [{ name: "size", label: "画幅 / 尺寸", type: "string", values: ["1024x1024", "1536x1024"], required: true, pricing: true, ...(missing ? {} : { default: "1024x1024" }) }]);
             config.channels[0].modelCosts![0].capabilityConfig = { version: 1, image };
             config.size = missing ? "" : "1:1";
+            if (!missing) {
+                expect(modelRequestOptions(config, "image")).toEqual({ size: "1024x1024" });
+                expect(modelQuoteRequest(config, config.model, "image")?.intent.options.size).toBe("1024x1024");
+                const task = await prepareBackendGenerationTask({ mode: "image", prompt: "test image", config });
+                expect(task.input.config.size).toBe("1024x1024");
+                continue;
+            }
             expect(() => modelRequestOptions(config, "image")).toThrow("画幅 / 尺寸");
             expect(modelQuoteRequest(config, config.model, "image")).toBeUndefined();
             expect(priceTiersForCurrentSelection(config.channels[0].modelCosts![0].logicalPriceTiers!, "image", config)).toEqual([]);
             expect(requestCreditCost({ channelMode: "remote", modelCosts: config.channels[0].modelCosts, model: "image-model", capability: "image", config })).toBeNull();
             expect(renderToStaticMarkup(createElement(ModelPicker, { config, value: config.model, capability: "image", onChange() {} }))).toContain("canvas-model-picker");
             await expect(prepareBackendGenerationTask({ mode: "image", prompt: "test image", config })).rejects.toThrow("画幅 / 尺寸");
-            if (!missing) {
-                const restored = { ...config, ...normalizeImageValue(image, config) };
-                expect(restored.size).toBe("1024x1024");
-                expect(modelQuoteRequest(restored, restored.model, "image")?.intent.options.size).toBe("1024x1024");
-            }
         }
     });
+    test("image usage uses the server quote and never displays a zero fixed price", () => {
+        const config = systemConfig({ capability: "image", tiers: [{ selector: {}, billingMode: "image_usage", unitPriceMicrocredits: 0 }] });
+        const quote = modelQuoteRequest(config, config.imageModel, "image", { capability: "image", input: { textCount: 1, imageCount: 3, videoCount: 0, audioCount: 0, characterCount: 0 } });
+        expect(quote?.channelId).toBe("system-channel");
+        expect(quote?.intent.inputs?.image).toBe(3);
+        expect(requestCreditCost({ channelMode: "remote", modelCosts: config.channels[0].modelCosts, model: "image-model", capability: "image", config })).toBeNull();
+    });
+    test("quotes a drama segment with its own duration, screen and audio instead of canvas defaults", () => {
+        const config = systemConfig({
+            tiers: [{ selector: { videoSeconds: "12", vquality: "768p", videoGenerateAudio: "true" }, billingMode: "per_second", unitPriceMicrocredits: 2_000_000 }],
+        });
+        const request: DramaSegmentRequest = {
+            operation: "image_to_video",
+            seconds: 12,
+            maxVideoSeconds: 15,
+            aspectRatio: "9:16",
+            size: "9:16",
+            resolution: "768P",
+            generateAudio: true,
+            firstFramePending: true,
+            references: [],
+            referenceCapacity: 4,
+            modelMaxImages: 5,
+            header: "",
+        };
+        const requirements = dramaSegmentVideoRequirements(request, undefined, false);
+        expect(
+            dramaSegmentVideoRequirements(request, { choice: { channelId: "system-channel", modelKey: "video" }, capability: "video", label: "视频", priceLabel: "", videoResolutions: ["720p"], defaultVideoResolution: "720p", generateAudio: true }, true),
+        ).toBeUndefined();
+        const cost = resolveModelChannel(config, config.model).modelCosts![0];
+        const capabilityConfig = defaultModelCapabilityConfig("agnes-video", "agnes-video-2.5");
+        Object.assign(capabilityConfig.video!, { resolutions: ["720p", "768p"], defaultResolution: "720p", duration: { selection: "range", min: 5, max: 15, step: 1, default: 5 }, generateAudio: { supported: true, default: false } });
+        cost.capabilityConfig = capabilityConfig;
+        expect(priceTiersForCurrentSelection(cost.logicalPriceTiers!, "video", config)).toHaveLength(0);
+        expect(priceTiersForCurrentSelection(cost.logicalPriceTiers!, "video", config, requirements)).toHaveLength(1);
+        const quote = modelQuoteRequest(config, config.model, "video", requirements);
+        expect(quote?.intent.options).toMatchObject({ videoSeconds: 12, size: "9:16", vquality: "768p", videoGenerateAudio: true });
+        expect(quote?.intent.inputs?.image).toBe(1);
+        expect(priceTiersForCurrentSelection(cost.logicalPriceTiers!, "video", config, { ...requirements, videoSeconds: "13" })).toHaveLength(0);
+    });
+
     test("keeps the panel quote and generation options aligned without selecting a price tier as quality", () => {
         const config = systemConfig({
             capability: "image",
@@ -160,6 +207,9 @@ describe("model request pricing", () => {
             ),
         });
         const channel = resolveModelChannel(config, config.model);
+        const capabilityConfig = defaultModelCapabilityConfig();
+        capabilityConfig.image!.quality = { supported: true, values: qualities, default: "1k" };
+        channel.modelCosts![0].capabilityConfig = capabilityConfig;
         for (const imageCount of [0, 1]) {
             for (const [index, quality] of qualities.entries()) {
                 const requirements: ModelRequirements = {
@@ -168,17 +218,17 @@ describe("model request pricing", () => {
                     options: { quality: quality.toUpperCase(), size: "16:9" },
                 };
                 expect(requestCreditCost({ channelMode: "remote", modelCosts: channel.modelCosts, model: "image-model", capability: "image", config, requirements, count: 1 })).toBe(index + 1 + imageCount * 3);
-                expect(modelQuoteRequest(config, config.model, "image", requirements)?.intent).toMatchObject({
+                expect(systemModelQuoteRequest(config, config.model, "image", requirements)?.intent).toMatchObject({
                     operation: imageCount ? "image_to_image" : "text_to_image",
                     inputs: { image: imageCount },
-                    options: { quality: quality.toUpperCase() },
+                    options: { quality },
                 });
             }
         }
         const characterRequirements: ModelRequirements = { capability: "image", input: { textCount: 1, imageCount: 0, characterCount: 1, videoCount: 0, audioCount: 0 }, options: { quality: "2k" } };
-        expect(modelQuoteRequest(config, config.model, "image", characterRequirements)?.intent).toMatchObject({ operation: "image_to_image", inputs: { image: 1 } });
+        expect(systemModelQuoteRequest(config, config.model, "image", characterRequirements)?.intent).toMatchObject({ operation: "image_to_image", inputs: { image: 1 } });
         expect(requestCreditCost({ channelMode: "remote", modelCosts: channel.modelCosts, model: "image-model", capability: "image", config, requirements: characterRequirements, count: 1 })).toBe(5);
-        expect(priceTiersForCurrentSelection(channel.modelCosts![0]!.logicalPriceTiers!, "image", { ...config, quality: "8k" })).toHaveLength(0);
+        expect(priceTiersForCurrentSelection(channel.modelCosts![0]!.logicalPriceTiers!, "image", { ...config, quality: "8k" })[0]?.unitPriceMicrocredits).toBe(1_000_000);
     });
 
     test("prefers a matching image specification over the uniform fallback", () => {
@@ -189,6 +239,9 @@ describe("model request pricing", () => {
                 { selector: { operation: "text_to_image", quality: "2k" }, billingMode: "fixed_request", unitPriceMicrocredits: 2_000_000 },
             ],
         });
+        const capabilityConfig = defaultModelCapabilityConfig();
+        capabilityConfig.image!.quality = { supported: true, values: ["2k", "4k"], default: "2k" };
+        resolveModelChannel(config, config.model).modelCosts![0].capabilityConfig = capabilityConfig;
         const tiers = resolveModelChannel(config, config.model).modelCosts![0]!.logicalPriceTiers!;
         expect(priceTiersForCurrentSelection(tiers, "image", { ...config, quality: "2k" })[0]?.unitPriceMicrocredits).toBe(2_000_000);
         expect(priceTiersForCurrentSelection(tiers, "image", { ...config, quality: "4k" })[0]?.unitPriceMicrocredits).toBe(1_000_000);
@@ -297,7 +350,7 @@ describe("model request pricing", () => {
                 capability: "video",
                 operation: "text_to_video",
                 inputs: { image: 0, video: 0, audio: 0 },
-                options: { vquality: "720", videoSeconds: 5 },
+                options: { vquality: "720p", videoSeconds: 5 },
             },
         });
     });
@@ -310,6 +363,10 @@ describe("model request pricing", () => {
                 { selector: { vquality: "1080p", videoSeconds: "10", videoGenerateAudio: "true" }, billingMode: "token", unitPriceMicrocredits: 0, outputTokenPriceMicrocredits: 3_000_000 },
             ],
         });
+        const capabilityConfig = defaultModelCapabilityConfig("agnes-video", "agnes-video-2.5");
+        capabilityConfig.video!.generateAudio = { supported: true, default: false };
+        capabilityConfig.video!.resolutions = ["720P", "1080P"];
+        config.channels[0].modelCosts![0].capabilityConfig = capabilityConfig;
         const tiers = resolveModelChannel(config, config.model).modelCosts![0]!.logicalPriceTiers!;
         for (const videoGenerateAudio of [false, "false", true, "true"]) {
             const requirements = { ...textVideoRequirements, videoSeconds: "10", options: { vquality: "1080P", videoSeconds: 5, videoGenerateAudio } };
@@ -335,7 +392,8 @@ describe("model request pricing", () => {
     test("builds a direct system-video quote without inventing a logical model ID", () => {
         const config = systemConfig({ tiers: [{ selector: {}, billingMode: "token", unitPriceMicrocredits: 0 }] });
         const requirements = { ...textVideoRequirements, options: { videoGenerateAudio: false, vquality: "1080p" } };
-        expect(modelQuoteRequest(config, config.model, "video", requirements)).toMatchObject({ channelId: "system-channel", modelKey: "agnes-video-2.5", intent: { options: { videoGenerateAudio: false, vquality: "1080p" } } });
+        expect(modelQuoteRequest(config, config.model, "video", requirements)).toMatchObject({ channelId: "system-channel", modelKey: "agnes-video-2.5", intent: { options: { vquality: "1080p" } } });
+        expect(modelQuoteRequest(config, config.model, "video", requirements)?.intent.options).not.toHaveProperty("videoGenerateAudio");
         expect(modelQuoteRequest(config, config.model, "video", requirements)?.logicalModelID).toBeUndefined();
         expect(modelQuoteRequest(config, config.model, "image", requirements)).toBeUndefined();
     });

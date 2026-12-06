@@ -1,5 +1,7 @@
 import { getActiveUserScope } from "@/lib/user-scope";
 
+import { workspacePath, workspaceTeamId } from "./workspace-routes";
+
 export const WORKSPACE_WALLET_OPEN_EVENT = "wallet:open";
 const PAYMENT_RETURN_PATH_KEY = "wallet:payment-return-path";
 const PAYMENT_RETURN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -38,9 +40,17 @@ export type WorkspaceWalletOpenDetail = {
     paymentOrderId?: string;
     paymentInvalid?: boolean;
     view?: "products" | "redeem";
+    /** 打开后所在的标签，默认“充值”。 */
+    tab?: "topup" | "redeem" | "income" | "history" | "orders";
+    /** 充值页的商品分类，默认“全部”。 */
+    category?: "all" | "credits";
 };
 
 /** 工作台任意购买入口打开唯一套餐中心，也可直接兑换或恢复订单。 */
 export function openWorkspaceWallet(detail: WorkspaceWalletOpenDetail = {}) {
+    if (workspaceTeamId) {
+        window.location.assign(workspacePath("/wallet"));
+        return;
+    }
     window.dispatchEvent(new CustomEvent<WorkspaceWalletOpenDetail>(WORKSPACE_WALLET_OPEN_EVENT, { detail }));
 }

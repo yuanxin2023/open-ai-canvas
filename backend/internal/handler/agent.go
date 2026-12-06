@@ -19,31 +19,21 @@ import (
 // Agent orchestration is durable; the browser stream never drives execution.
 func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.GET("/agent/capabilities", func(c *gin.Context) {
-		if _, err := currentUser(c, svc); err != nil {
+		user, err := currentUser(c, svc)
+		if err != nil {
 			failService(c, err)
 			return
 		}
-		skillsEnabled, err := svc.FeatureEnabled(service.FeatureSkillLibrary)
+		skillsEnabled, tools, err := svc.CloudAgentSkillCapabilities(user.ID)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		capabilities := service.CloudAgentCapabilitySetInfo()
-		tools := service.CloudAgentSupportedToolNames()
-		if !skillsEnabled {
-			filtered := make([]string, 0, len(tools))
-			for _, tool := range tools {
-				if tool != "skill_read_file" {
-					filtered = append(filtered, tool)
-				}
-			}
-			tools = filtered
-		}
 		ok(c, gin.H{"version": 2, "permissionModes": []string{"read_only", "request_approval", "auto"}, "contextScopes": []string{"canvas"}, "skills": skillsEnabled, "writeTools": true, "billing": "fixed_request", "maxHistoryPairs": 10, "maxHistoryBytes": 64000, "maxSteps": 0, "tools": tools, "capabilitySetVersion": capabilities.Version, "capabilitySetHash": capabilities.Hash, "nodeTypes": capabilities.Nodes})
 	})
-	// Skill usage is derived from the caller's own journal receipts, so it stays
-	// read-only and never exposes another user's runs.
-	r.GET("/agent/skills/usage", func(c *gin.Context) {
+	// Usage is scoped to the authenticated user's own Agent runs.
+	r.GET("/agent/skills/usage", requireSkillAccess(svc), func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -104,6 +94,31 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, page)
+	})
+	r.DELETE("/agent/conversations/:id", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if err := svc.DeleteCloudAgentConversation(user.ID, c.Param("id")); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"deleted": true})
+	})
+	r.POST("/agent/conversations/:id/compact", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		freed, err := svc.CompactCloudAgentConversation(user.ID, c.Param("id"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"freedBytes": freed})
 	})
 	// Profiles are durable preference data, not an authorization surface. The
 	// service validates scope ownership and the compiler injects the effective
@@ -255,6 +270,34 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"accepted": true, "pending": pending})
 	})
+	r.POST("/agent/runs/:id/page-observations", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if _, err = svc.CloudAgentRun(user.ID, c.Param("id")); err != nil {
+			failService(c, err)
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
+		var req service.CloudAgentPageObservationRequest
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+			fail(c, http.StatusBadRequest, errors.New("请求必须只包含一个 JSON 对象"))
+			return
+		}
+		if err := svc.ObserveCloudAgentPage(user.ID, c.Param("id"), req); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"accepted": true})
+	})
 	// 撤回尚未送达的插话；只改待送队列，不停止本轮，也不取消已提交的生成任务。
 	r.DELETE("/agent/runs/:id/interjections/:messageId", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
@@ -390,7 +433,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, 400, err)
 			return
 		}
-		options := service.CloudAgentRunViewOptions{SinceSeq: int(after)}
+		options := service.CloudAgentRunViewOptions{SinceSeq: int(after), EventStream: true, FromStart: c.GetHeader("Last-Event-ID") != ""}
 		run, err := svc.CloudAgentRun(user.ID, c.Param("id"), options)
 		if err != nil {
 			failService(c, err)
@@ -410,22 +453,39 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 				return
 			}
 			if run != nil {
+				if c.Request.Context().Err() != nil {
+					return
+				}
 				for _, event := range run.Events {
 					if int64(event.Seq) > after {
 						writeAgentSSE(c, "agent_event", int64(event.Seq), event)
 						after = int64(event.Seq)
 					}
 				}
+				options.SinceSeq, options.FromStart = int(after), true
+				if after < int64(run.EventCount) {
+					run, err = svc.CloudAgentRun(user.ID, c.Param("id"), options)
+					continue
+				}
+				// A cleanup or new revision can commit while the page is in flight.
+				newer, readErr := svc.CloudAgentRunIfChanged(user.ID, c.Param("id"), run.Revision, options)
+				if readErr != nil || newer != nil {
+					run, err = newer, readErr
+					continue
+				}
 				// Snapshots are state observations, not replayable Agent events; they
 				// intentionally have no SSE id and therefore never advance the cursor.
 				snapshot := *run
 				snapshot.Events = nil // Events were sent once above, never in every snapshot too.
+				terminal := run.Status == "completed" || run.Status == "failed" || run.Status == "cancelled" || run.Status == "rejected"
 				writeAgentSSE(c, "run_snapshot", 0, &snapshot)
-				revision, lastWrite = run.Revision, time.Now()
-				if !run.CleanupPending && (run.Status == "completed" || run.Status == "failed" || run.Status == "cancelled" || run.Status == "rejected") {
+				lastWrite = time.Now()
+				revision = run.Revision
+				if terminal && !run.CleanupPending {
 					return
 				}
-			} else if time.Since(lastWrite) >= 15*time.Second {
+			}
+			if time.Since(lastWrite) >= 15*time.Second {
 				_, _ = fmt.Fprint(c.Writer, ": heartbeat\n\n")
 				c.Writer.Flush()
 				lastWrite = time.Now()

@@ -3,7 +3,6 @@ package model
 import "time"
 
 const (
-	SkillStatusEnabled  = 1
 	SkillSourceUser     = 1
 	SkillSourcePlatform = 3
 )
@@ -158,6 +157,12 @@ type UserDailyUploadUsage struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
+
+const (
+	SkillStatusDisabled = 0
+	SkillStatusEnabled  = 1
+	SkillStatusRetired  = 2
+)
 
 type Skill struct {
 	ID                string     `json:"id" gorm:"primaryKey;size:36"`

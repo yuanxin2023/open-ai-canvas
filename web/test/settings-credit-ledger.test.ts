@@ -44,21 +44,15 @@ describe("settings credit ledger", () => {
         expect(settings).not.toContain('description: "按领域选择默认模型"');
     });
 
-    test("uses the wallet API with filters, paging, readable types and balances", () => {
+    test("uses unified wallet history with filters and paging", () => {
         const pane = source("../src/pages/settings/credit-ledger-pane.tsx");
 
         for (const filter of ["all", "income", "consume", "refund"]) {
             expect(pane).toContain(`value: "${filter}"`);
         }
-        for (const label of ["兑换充值", "在线充值", "管理员充值", "模型消费", "消费退款", "管理员调账", "注册奖励", "签到奖励"]) {
-            expect(pane).toContain(`label: "${label}"`);
-        }
+        expect(pane).toContain("<WalletHistoryRow entry={entry} />");
         expect(pane).toContain("getWallet(targetPage, targetPageSize, targetFilter)");
-        expect(pane).toContain('title: "积分变化"');
-        expect(pane).toContain('title: "变更后余额"');
-        expect(pane).toContain('value > 0 ? "+" : ""');
-        expect(pane).toContain("modelDisplayName(config, entry.model)");
-        expect(pane).toContain("entry.note");
+        expect(pane).not.toContain('title: "变更后余额"');
         expect(pane).toContain("requestSequence.current");
         expect(pane).toContain("pageSizeOptions={[20, 50, 100]}");
         expect(pane).toContain("scroll={{ x: 1000 }}");

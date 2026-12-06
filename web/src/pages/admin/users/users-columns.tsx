@@ -50,7 +50,12 @@ export function createUserColumns({
             dataIndex: "username",
             render: (_, user) => (
                 <div>
-                    <div className="flex items-center gap-1.5"><button type="button" className="admin-table-primary-link font-medium" onClick={() => onView(user)}>{user.username}</button><IdentityProviderBadge user={user} /></div>
+                    <div className="flex items-center gap-1.5">
+                        <button type="button" className="admin-table-primary-link font-medium" onClick={() => onView(user)}>
+                            {user.username}
+                        </button>
+                        <IdentityProviderBadge user={user} />
+                    </div>
                     <div className="text-xs text-foreground/45">@{user.username}</div>
                 </div>
             ),
@@ -70,18 +75,56 @@ export function createUserColumns({
             dataIndex: "availableMicrocredits",
             width: 130,
             align: "center",
-            render: (value, user) => <span className="tabular-nums" title={`冻结积分：${formatCredits(user.reservedMicrocredits)}`}>{formatCredits(value)}</span>,
+            render: (value, user) => (
+                <div className="tabular-nums">
+                    <div title={`通用冻结：${formatCredits(user.reservedMicrocredits)}`}>{formatCredits(value)}</div>
+                    {(user.imageAvailableMicrocredits || 0) > 0 ? <div className="text-xs text-foreground/60">仅图片 {formatCredits(user.imageAvailableMicrocredits || 0)}</div> : null}
+                    {(user.videoAvailableMicrocredits || 0) > 0 ? <div className="text-xs text-foreground/60">仅视频 {formatCredits(user.videoAvailableMicrocredits || 0)}</div> : null}
+                    {(user.imageReservedMicrocredits || 0) + (user.videoReservedMicrocredits || 0) > 0 ? (
+                        <div className="text-xs text-foreground/45">专享冻结 {formatCredits((user.imageReservedMicrocredits || 0) + (user.videoReservedMicrocredits || 0))}</div>
+                    ) : null}
+                </div>
+            ),
         },
-        { key: "group", title: "分组", width: 130, align: "center", render: (_, user) => {
-            const code = userGroupCode(user.userGroup);
-            const group = groups.find((item) => item.code === code);
-            return <span className="inline-flex items-center gap-1"><span>{group?.name || (code === "default" ? "默认分组" : code)}</span>{group ? <UserGroupBadge group={group} compact /> : null}</span>;
-        } },
+        {
+            key: "group",
+            title: "分组",
+            width: 130,
+            align: "center",
+            render: (_, user) => {
+                const code = userGroupCode(user.userGroup);
+                const group = groups.find((item) => item.code === code);
+                return (
+                    <span className="inline-flex items-center gap-1">
+                        <span>{group?.name || (code === "default" ? "默认分组" : code)}</span>
+                        {group ? <UserGroupBadge group={group} compact /> : null}
+                    </span>
+                );
+            },
+        },
         { key: "recharged", title: "累计充值", dataIndex: "rechargedMicrocredits", width: 130, align: "center", render: (value?: number) => <span className="tabular-nums">{value === undefined ? "—" : formatCredits(value)}</span> },
         { key: "consumed", title: "累计消耗", dataIndex: "consumedMicrocredits", width: 130, align: "center", render: (value?: number) => <span className="tabular-nums">{value === undefined ? "—" : formatCredits(value)}</span> },
-        { key: "lastLoginAt", title: "最近登录", dataIndex: "lastLoginAt", width: 150, align: "center", render: (value?: string) => value ? <span title={formatTime(value)}>{formatTime(value)}</span> : <span className="text-foreground/40">从未登录</span> },
+        {
+            key: "lastLoginAt",
+            title: "最近登录",
+            dataIndex: "lastLoginAt",
+            width: 150,
+            align: "center",
+            render: (value?: string) => (value ? <span title={formatTime(value)}>{formatTime(value)}</span> : <span className="text-foreground/40">从未登录</span>),
+        },
         { key: "status", title: "状态", dataIndex: "status", width: 110, align: "center", render: (status) => <AdminStatusBadge label={status === "active" ? "已启用" : "已停用"} tone={status === "active" ? "success" : "neutral"} /> },
-        { key: "createdAt", title: "注册时间", dataIndex: "createdAt", width: 112, align: "center", render: (value) => <span className="tabular-nums" title={formatTime(value)}>{formatCompactTime(value)}</span> },
+        {
+            key: "createdAt",
+            title: "注册时间",
+            dataIndex: "createdAt",
+            width: 112,
+            align: "center",
+            render: (value) => (
+                <span className="tabular-nums" title={formatTime(value)}>
+                    {formatCompactTime(value)}
+                </span>
+            ),
+        },
         {
             key: "actions",
             title: "操作",
@@ -138,29 +181,30 @@ function UserRemarkCell({ user, onSave }: { user: AdminUser; onSave: (userId: st
         }
     };
 
-    if (editing) return (
-        <Input
-            autoFocus
-            variant="borderless"
-            size="small"
-            maxLength={500}
-            value={draft}
-            readOnly={saving}
-            aria-busy={saving}
-            aria-label={`编辑 ${user.username} 的备注`}
-            placeholder="未备注"
-            onClick={(event) => event.stopPropagation()}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={() => void save()}
-            onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
-                if (event.key === "Enter") {
-                    event.preventDefault();
-                    event.currentTarget.blur();
-                }
-            }}
-        />
-    );
+    if (editing)
+        return (
+            <Input
+                autoFocus
+                variant="borderless"
+                size="small"
+                maxLength={500}
+                value={draft}
+                readOnly={saving}
+                aria-busy={saving}
+                aria-label={`编辑 ${user.username} 的备注`}
+                placeholder="未备注"
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={() => void save()}
+                onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "Enter") {
+                        event.preventDefault();
+                        event.currentTarget.blur();
+                    }
+                }}
+            />
+        );
 
     return (
         <button

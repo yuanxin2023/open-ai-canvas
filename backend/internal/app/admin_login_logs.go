@@ -34,7 +34,7 @@ func (s *Service) AdminLoginLogs(actor *model.User, query LoginLogQuery, page, p
 	}{
 		{filter.Event, []string{"", "login", "logout"}},
 		{filter.Result, []string{"", "success", "failed"}},
-		{filter.Method, []string{"", "password", "email", "email_register", "sms", "linuxdo", "verification", "unknown"}},
+		{filter.Method, []string{"", "password", "email", "email_register", "sms", "linuxdo", "wechat", "oidc", "verification", "unknown"}},
 	} {
 		valid := false
 		for _, option := range enum.options {
