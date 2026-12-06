@@ -43,6 +43,17 @@ func TestNewAdminModulesRejectOtherScopedGrants(t *testing.T) {
 		permission model.AdminPermission
 		call       func(*model.User) error
 	}{
+		{"discover list", model.AdminPermissionDiscoverCanvases, func(user *model.User) error {
+			_, err := svc.AdminListDiscoverCanvases(user, 1, 10, DiscoverCanvasFilter{})
+			return err
+		}},
+		{"discover create", model.AdminPermissionDiscoverCanvases, func(user *model.User) error {
+			_, err := svc.AdminCreateDiscoverCanvas(user, AdminCreateDiscoverCanvasRequest{})
+			return err
+		}},
+		{"membership sales", model.AdminPermissionProducts, func(user *model.User) error { return svc.SetMembershipSales(user, true) }},
+		{"membership card", model.AdminPermissionProducts, func(user *model.User) error { return svc.SaveMembershipCard(user, "week", model.MembershipCardInput{}) }},
+		{"membership groups", model.AdminPermissionProducts, func(user *model.User) error { _, err := svc.MembershipGroupChoices(user); return err }},
 		{"traffic", model.AdminPermissionTraffic, func(user *model.User) error {
 			_, err := svc.AdminSiteTrafficToday(context.Background(), user)
 			return err

@@ -107,28 +107,13 @@ export function CanvasImagePreview({ src = "", storageKey, alt: altProp, title, 
         <AppModal
             open={open}
             flush
-            title={
-                <div className="flex min-w-0 items-center gap-2">
-                    <span
-                        className="grid size-7 shrink-0 place-items-center rounded-[var(--r-sm)] border"
-                        style={{
-                            borderColor: "var(--workspace-border)",
-                            background: "color-mix(in srgb, var(--workspace-surface-strong) 72%, var(--workspace-surface))",
-                            color: "var(--workspace-text-muted)",
-                        }}
-                    >
-                        <ImageIcon className="size-4" />
-                    </span>
-                    <span className="min-w-0 truncate text-sm font-semibold" title={title || alt}>
-                        {title || alt}
-                    </span>
-                </div>
-            }
-            closable={{ "aria-label": t("canvasB.mention.closeImagePreview"), afterClose: onClose }}
+            title={title || alt}
+            closable={{ "aria-label": t("canvasB.mention.closeImagePreview") }}
             footer={null}
             centered
             width="fit-content"
             onCancel={() => setOpen(false)}
+            afterClose={onClose}
             className="canvas-image-preview-modal"
             classNames={{ header: "sr-only" }}
         >

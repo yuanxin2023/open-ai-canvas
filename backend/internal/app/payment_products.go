@@ -31,8 +31,21 @@ func (s *Service) TopupProducts(actor *model.User) (*PaymentCatalog, error) {
 		return nil, err
 	}
 	visible := make([]model.TopupProduct, 0, len(products))
+	var membershipEnabled *bool
 	for _, product := range products {
-		if topupProductKind(product.Kind) == model.TopupProductKindCredits {
+		if product.Kind == model.TopupProductKindMembership {
+			if membershipEnabled == nil {
+				enabled, err := s.membershipSalesEnabled()
+				if err != nil {
+					return nil, err
+				}
+				membershipEnabled = &enabled
+			}
+			if !*membershipEnabled {
+				continue
+			}
+		}
+		if topupProductKind(product.Kind) == model.TopupProductKindCredits || product.Kind == model.TopupProductKindMembership {
 			visible = append(visible, product)
 		}
 	}

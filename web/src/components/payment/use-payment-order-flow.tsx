@@ -37,7 +37,7 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
         if (next.status !== "credited" || grantedOrderIds.current.has(next.id)) return;
         grantedOrderIds.current.add(next.id);
         await onGrantedRef.current(next);
-        if (current(requestRevision)) message.success("支付成功，积分已到账");
+        if (current(requestRevision)) message.success(next.productKind === "membership" ? "支付成功，会员权益已生效" : "支付成功，积分已到账");
     };
 
     const redirect = (next: PaymentOrder) => {
@@ -51,14 +51,14 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
         idempotencyKey.current = "";
     };
 
-    const start = async (productId: string, providerId: string) => {
+    const start = async (productId: string, providerId: string, membershipVersion?: string) => {
         if (busy.current || !current(revision.current)) return;
         const requestRevision = revision.current;
         busy.current = true;
         setCreating(true);
         try {
             if (!idempotencyKey.current) idempotencyKey.current = createClientUUID();
-            const result = await createPaymentOrder({ productId, providerId, idempotencyKey: idempotencyKey.current });
+            const result = await createPaymentOrder({ productId, providerId, membershipVersion, idempotencyKey: idempotencyKey.current });
             if (!current(requestRevision)) return;
             idempotencyKey.current = "";
             await accept(result.order, requestRevision);

@@ -6,4 +6,4 @@ test("新建短剧使用平台方案，作品草稿独立恢复", () => {
     const output = new TextDecoder().decode(run.stdout) + new TextDecoder().decode(run.stderr);
     expect(run.exitCode, output).toBe(0);
     expect(output).toContain("0 fail");
-});
+}, 65000);

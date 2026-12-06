@@ -87,10 +87,15 @@ type PublicLogicalModelPriceTier struct {
 	VideoSeconds                     int                 `json:"videoSeconds"`
 	BillingMode                      string              `json:"billingMode"`
 	UnitPriceMicrocredits            int64               `json:"unitPriceMicrocredits"`
+	UnitPriceCredits                 string              `json:"priceCredits,omitempty"`
 	InputTokenPriceMicrocredits      int64               `json:"inputTokenPriceMicrocredits"`
+	InputTokenPriceCredits           string              `json:"inputPriceCredits,omitempty"`
 	OutputTokenPriceMicrocredits     int64               `json:"outputTokenPriceMicrocredits"`
+	OutputTokenPriceCredits          string              `json:"outputPriceCredits,omitempty"`
 	CachedTokenPriceMicrocredits     int64               `json:"cachedTokenPriceMicrocredits"`
+	CachedTokenPriceCredits          string              `json:"cachedPriceCredits,omitempty"`
 	CacheWriteTokenPriceMicrocredits int64               `json:"cacheWriteTokenPriceMicrocredits"`
+	CacheWriteTokenPriceCredits      string              `json:"cacheWritePriceCredits,omitempty"`
 }
 
 type AdminLogicalRoute struct {

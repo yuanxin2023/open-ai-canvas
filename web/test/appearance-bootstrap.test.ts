@@ -3,11 +3,14 @@ import { expect, test } from "bun:test";
 import { appearanceLogoURL, normalizePublicAppearance } from "../src/stores/use-appearance-store";
 import { moduleGroupSource } from "./helpers/module-group-source";
 
-test("initial HTML stays brand neutral until the public appearance is resolved", async () => {
+test("initial HTML exposes crawlable default metadata before the public appearance is resolved", async () => {
     const [html, mainSource] = await Promise.all([Bun.file(new URL("../index.html", import.meta.url)).text(), Bun.file(new URL("../src/main.tsx", import.meta.url)).text()]);
 
     expect(html).not.toContain("AI 创作工作台");
     expect(html).toContain("<title>正在加载</title>");
+    expect(html).not.toContain("影策");
+    expect(html).toContain('<meta name="robots" content="index,follow" />');
+    expect(html).toContain('<link rel="sitemap" type="application/xml" href="/sitemap.xml" />');
     expect(mainSource).toContain("bootstrapAppearance()");
     expect(mainSource).toContain('import("./application")');
     expect(mainSource.indexOf("bootstrapAppearance()")).toBeLessThan(mainSource.indexOf('import("./application")'));

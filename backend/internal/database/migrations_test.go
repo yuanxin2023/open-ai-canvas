@@ -15,7 +15,7 @@ import (
 
 func createUnrelatedUpgradeTables(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	if err := db.AutoMigrate(&model.DramaCast{}, &model.DramaEpisode{}, &model.DramaJob{}, &model.DramaSegment{}, &model.DramaTake{}, &model.ApiCallLog{}); err != nil {
+	if err := db.AutoMigrate(&model.DramaCast{}, &model.DramaEpisode{}, &model.DramaShot{}, &model.DramaJob{}, &model.DramaSegment{}, &model.DramaTake{}, &model.ApiCallLog{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -31,8 +31,8 @@ func TestCurrentSchemaVersionMatchesMigrationPlan(t *testing.T) {
 			}
 		}
 		latest := plan[len(plan)-1]
-		if CurrentSchemaVersion != latest.version || latest.name != "creation_history_personal_metadata" {
-			t.Fatalf("%s latest migration = %d/%q, want %d/creation_history_personal_metadata", name, latest.version, latest.name, CurrentSchemaVersion)
+		if CurrentSchemaVersion != latest.version || latest.name != "discover_canvases" {
+			t.Fatalf("%s latest migration = %d/%q, want %d/discover_canvases", name, latest.version, latest.name, CurrentSchemaVersion)
 		}
 	}
 }
@@ -301,7 +301,7 @@ func TestMigrateSchemaSupportsLocalAndUpstreamPost23Lineages(t *testing.T) {
 			if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
 				t.Fatalf("status = %+v, err = %v", status, err)
 			}
-			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, CurrentSchemaVersion: "creation_history_personal_metadata"} {
+			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, CurrentSchemaVersion: "discover_canvases"} {
 				var record schemaMigration
 				if err := db.First(&record, "version = ?", version).Error; err != nil {
 					t.Fatal(err)

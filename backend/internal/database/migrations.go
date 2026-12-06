@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 146
+const CurrentSchemaVersion int64 = 148
 
 //go:embed seed/inspirations.json
 var inspirationSeedJSON []byte
@@ -169,7 +169,8 @@ func buildSchemaMigrationPlan() []migration {
 	plan = append(plan, migration{version: 113, name: "storage_grants_to_user_quota", checksum: "sha256:storage-grants-to-user-quota-v113", apply: migrateStorageGrantsToQuota}, migration{version: 114, name: "admin_resource_cleanup", checksum: "sha256:admin-resource-cleanup-v114", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.UserDataCleanupState{}, &model.UserDataCleanupEntry{})
 	}})
-	return append(plan, upstreamV190Migrations()...)
+	plan = append(plan, upstreamV190Migrations()...)
+	return append(plan, upstreamMainMigrations()...)
 }
 
 func migrateSixCharacterReferralCodes(tx *gorm.DB) error {

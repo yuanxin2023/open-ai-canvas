@@ -230,6 +230,7 @@ func RegisterPaymentRoutes(r *gin.RouterGroup, svc *service.Service) {
 	})
 
 	admin := r.Group("/admin/payments")
+	registerMembershipRoutes(r, admin, svc)
 	registerPaymentExportRoutes(admin, svc)
 	admin.GET("/providers", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

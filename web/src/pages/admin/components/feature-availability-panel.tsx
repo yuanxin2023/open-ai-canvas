@@ -5,7 +5,7 @@ import { AlertTriangle, BookOpenCheck, Clapperboard, Coins, ListChecks, MonitorC
 
 import { cn } from "@/lib/utils";
 import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/auth";
-import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
+import { useUserStore, type FeatureAvailability, type HomeHallMode } from "@/stores/use-user-store";
 import { AdminStatusBadge } from "./admin-ui";
 import { InspirationFeedRow } from "./inspiration-feed-row";
 import "./feature-availability-panel.css";
@@ -393,9 +393,7 @@ export default function FeatureAvailabilityPanel() {
         };
     }, [load]);
 
-    const setFeature = async (key: FeatureKey, enabled: boolean) => {
-        if (!savedFeatures || saving || savedFeatures[key] === enabled) return;
-        const expected = { ...savedFeatures, [key]: enabled };
+    const saveFeatures = async (expected: FeatureAvailability, successMessage: string) => {
         setSaving(true);
         setSaveError("");
         try {
@@ -405,7 +403,7 @@ export default function FeatureAvailabilityPanel() {
             setSavedFeatures(value);
             setDraftFeatures(value);
             setGlobalFeatures(value);
-            message.success(`${featureByKey.get(key)?.title || "功能"}已${enabled ? "开启" : "关闭"}`);
+            message.success(successMessage);
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : "保存功能开放配置失败";
             setSaveError(`${errorMessage}。配置保持修改前状态。`);
@@ -413,6 +411,16 @@ export default function FeatureAvailabilityPanel() {
         } finally {
             setSaving(false);
         }
+    };
+
+    const setFeature = async (key: FeatureKey, enabled: boolean) => {
+        if (!savedFeatures || saving || savedFeatures[key] === enabled) return;
+        await saveFeatures({ ...savedFeatures, [key]: enabled }, `${featureByKey.get(key)?.title || "功能"}已${enabled ? "开启" : "关闭"}`);
+    };
+
+    const setHomeHallMode = async (mode: HomeHallMode) => {
+        if (!savedFeatures || saving || savedFeatures.homeHallMode === mode) return;
+        await saveFeatures({ ...savedFeatures, homeHallMode: mode }, "首页内容模式已更新");
     };
 
     const requestFeatureChange = (key: FeatureKey, enabled: boolean) => {
@@ -525,6 +533,20 @@ export default function FeatureAvailabilityPanel() {
                         status={<AdminStatusBadge label={`${enabledEntranceFeatures}/${entranceFeatureRows.length} 开放`} tone="neutral" />}
                     >
                         {renderFeatureRows(entranceFeatureRows)}
+                        <HomeHallModeRow
+                            draft={draftFeatures}
+                            saving={saving}
+                            onChange={(mode) => {
+                                if (mode === savedFeatures.homeHallMode) return;
+                                modal.confirm({
+                                    title: "确认切换首页内容模式？",
+                                    content: "切换发现广场、灵感大厅或双标签展示；已有画布和灵感数据保留，灵感大厅仍受独立开放开关控制。",
+                                    okText: "确认切换",
+                                    cancelText: "取消",
+                                    onOk: () => setHomeHallMode(mode),
+                                });
+                            }}
+                        />
                     </FeatureDomainPanel>
                 </div>
 
@@ -624,6 +646,31 @@ function FeatureSourceRow({ saved, draft, saving, onChange }: { saved: FeatureAv
     );
 }
 
+function HomeHallModeRow({ draft, saving, onChange }: { draft: FeatureAvailability; saving: boolean; onChange: (mode: HomeHallMode) => void }) {
+    const modes: Array<{ value: HomeHallMode; label: string }> = [
+        { value: "inspirations", label: "灵感大厅" },
+        { value: "discover", label: "发现广场" },
+        { value: "both", label: "双标签" },
+    ];
+    return (
+        <article className="admin-feature-board-row is-source">
+            <div className="admin-feature-board-row-copy">
+                <span className="admin-feature-board-row-name">
+                    <strong>首页内容模式</strong>
+                    <span>选择发现画布、灵感提示词或双标签展示；灵感大厅独立开关继续生效。</span>
+                </span>
+            </div>
+            <div className="admin-feature-board-source-selector" role="radiogroup" aria-label="选择首页内容模式">
+                {modes.map((mode) => (
+                    <button key={mode.value} type="button" role="radio" aria-checked={draft.homeHallMode === mode.value} disabled={saving} className={cn(draft.homeHallMode === mode.value && "is-selected")} onClick={() => onChange(mode.value)}>
+                        {mode.label}
+                    </button>
+                ))}
+            </div>
+        </article>
+    );
+}
+
 function effectiveFeatureValue(features: FeatureAvailability, key: FeatureKey) {
     if (key === "systemPluginsVisibleToUsers") return features.pluginCenterEnabled && features.systemPluginsVisibleToUsers;
     if (key === "ecommerceVideoEnabled") return features.ecommerceEnabled && features.ecommerceVideoEnabled;
@@ -632,6 +679,7 @@ function effectiveFeatureValue(features: FeatureAvailability, key: FeatureKey) {
 
 function toEditablePayload(features: FeatureAvailability) {
     return {
+        homeHallMode: features.homeHallMode,
         shortDramaEnabled: features.shortDramaEnabled,
         taskCenterEnabled: features.taskCenterEnabled,
         creditsEnabled: features.creditsEnabled,
@@ -653,7 +701,7 @@ function toEditablePayload(features: FeatureAvailability) {
 }
 
 function sameEditableFeatures(left: FeatureAvailability, right: FeatureAvailability) {
-    return editableFeatureKeys.every((key) => left[key] === right[key]);
+    return editableFeatureKeys.every((key) => left[key] === right[key]) && left.homeHallMode === right.homeHallMode;
 }
 
 function parseFeatureAvailability(value: unknown): FeatureAvailability {
@@ -662,7 +710,9 @@ function parseFeatureAvailability(value: unknown): FeatureAvailability {
     for (const key of editableFeatureKeys) {
         if (typeof record[key] !== "boolean") throw new Error("功能开放配置响应缺少有效开关状态");
     }
+    if (record.homeHallMode !== undefined && record.homeHallMode !== "inspirations" && record.homeHallMode !== "discover" && record.homeHallMode !== "both") throw new Error("首页内容模式无效");
     return {
+        homeHallMode: (record.homeHallMode as HomeHallMode | undefined) ?? "inspirations",
         shortDramaEnabled: record.shortDramaEnabled as boolean,
         taskCenterEnabled: record.taskCenterEnabled as boolean,
         creditsEnabled: record.creditsEnabled as boolean,

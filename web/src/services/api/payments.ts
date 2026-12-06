@@ -16,12 +16,17 @@ export type PaymentProvider = {
     closeAfterMinutes: number;
 };
 
+export type PaymentCurrency = "CNY";
+
 export type TopupSaleStrategy = "unlimited" | "periodic" | "inventory" | "timed";
 
-/** 商品仅支持积分充值。 */
-export type TopupProductKind = "credits";
+/** 支持积分充值及会员卡。 */
+export type TopupProductKind = "credits" | "membership";
 
 export type TopupProduct = {
+    currency?: PaymentCurrency;
+    membershipGroup?: string;
+    membershipDays?: number;
     id: string;
     name: string;
     description?: string;
@@ -102,6 +107,10 @@ export type PaymentOrderStatus = "created" | "pending" | "closing" | "closed" | 
 export type PaymentOrder = {
     referralPolicyVersionId?: string;
     newcomerBonusMicrocredits?: number;
+    membershipGroup?: string;
+    membershipDays?: number;
+    membershipStartsAt?: string;
+    membershipEndsAt?: string;
     id: string;
     userId?: string;
     merchantOrderNo: string;
@@ -166,7 +175,7 @@ export function paymentPromotionImageUrl(promotion: Pick<PublicPaymentPromotion,
     return promotion.revision ? `${resolved}${resolved.includes("?") ? "&" : "?"}v=${encodeURIComponent(promotion.revision)}` : resolved;
 }
 
-export function createPaymentOrder(input: { productId: string; providerId: string; idempotencyKey: string }) {
+export function createPaymentOrder(input: { productId: string; providerId: string; idempotencyKey: string; membershipVersion?: string }) {
     return http.post<{ order: PaymentOrder }>("/payments/orders", input);
 }
 

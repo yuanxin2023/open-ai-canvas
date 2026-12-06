@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/outbound/outboundtest"
 	"infinite-canvas/backend/internal/platform"
 	"infinite-canvas/backend/internal/protocol"
 )
@@ -161,6 +162,7 @@ func TestProviderTaskWaitBoundary(t *testing.T) {
 }
 
 func TestKlingChannelExampleImportsDisabled(t *testing.T) {
+	outboundtest.PublicDNS(t, "api-beijing.klingai.com")
 	service, _ := newChannelModelTestService(t)
 	service.dataDir = channelTestDataDir(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "kling-v4-official", "config", "kling-v4-channels-CN.json"))

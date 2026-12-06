@@ -6,6 +6,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 
+import { MembershipSchedule, membershipQueryKey, refreshMembershipAccess, useMembershipBoundary } from "@/components/payment/membership";
+import { getMembership } from "@/services/api/membership";
+import { paymentOrderGrantLabel } from "@/lib/payment-order-grant";
 import { usePaymentOrderFlow } from "@/components/payment/use-payment-order-flow";
 import { CreditProductCard } from "@/components/payments/credit-product-card";
 import { PaymentPromotionBanner, promotionClockOffset } from "@/components/payments/payment-promotion-banner";
@@ -25,6 +28,7 @@ import { useUserStore } from "@/stores/use-user-store";
 const workspaceCreditTheme = getWorkspaceAntThemeConfig();
 
 export function WorkspacePackageCenterHost() {
+    useMembershipBoundary();
     const userId = useUserStore((state) => state.user?.id);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     return userId && creditsEnabled ? <WorkspacePackageCenter key={userId} userId={userId} /> : null;
@@ -48,7 +52,7 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
         queryFn: async () => {
             const [productsResult, providersResult] = await Promise.all([listTopupProducts(), listPaymentProviders()]);
             return {
-                products: productsResult.products.filter((product) => product.enabled && product.kind === "credits"),
+                products: productsResult.products.filter((product) => product.enabled && (product.kind === "credits" || product.kind === "membership")),
                 promotion: productsResult.promotion,
                 serverTime: productsResult.serverTime,
                 providers: providersResult.providers.filter((provider) => provider.enabled && provider.pluginEnabled && provider.configured),
@@ -71,10 +75,15 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
         enabled: productsOpen || Boolean(selectedProduct),
         staleTime: 0,
     });
+    const membership = useQuery({ queryKey: [...membershipQueryKey, userId], queryFn: getMembership, enabled: productsOpen || Boolean(selectedProduct) });
     const newcomerPolicy = referralQuery.data?.newcomerEligible ? referralQuery.data.boundPolicy : undefined;
     const newcomerBonus = selectedProduct && newcomerPolicy?.newcomerEnabled ? Math.min(referralCredits(selectedProduct.creditsMicrocredits, newcomerPolicy.newcomerRateBps), newcomerPolicy.newcomerCapMicrocredits || Number.MAX_SAFE_INTEGER) : 0;
     const payment = usePaymentOrderFlow({
-        onGranted: () => {
+        onGranted: async (order) => {
+            if (order.productKind === "membership") {
+                await refreshMembershipAccess();
+                await queryClient.invalidateQueries({ queryKey: membershipQueryKey });
+            }
             window.dispatchEvent(new CustomEvent("wallet:updated"));
             void queryClient.invalidateQueries({ queryKey: ["wallet-referral", userId] });
             void queryClient.invalidateQueries({ queryKey: ["payment-catalog", userId] });
@@ -172,7 +181,7 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
             message.error("请选择支付方式");
             return;
         }
-        await payment.start(selectedProduct.id, selectedProvider.id);
+        await payment.start(selectedProduct.id, selectedProvider.id, selectedProduct.kind === "membership" ? selectedProduct.updatedAt : undefined);
     };
     const confirmPayment = payment.refresh;
     const cancelPayment = payment.cancel;
@@ -185,13 +194,14 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
                     {promotion ? <PaymentPromotionBanner promotion={promotion} serverTime={catalogServerTime} onBoundary={() => void paymentCatalogQuery.refetch({ cancelRefetch: false })} /> : null}
                     <header className="workspace-credit-products-header">
                         <h2>选择您的套餐</h2>
-                        <p>选择适合你的积分套餐，购买成功后积分将自动到账</p>
+                        <p>选择积分套餐或会员卡，支付确认后发放对应权益</p>
                         <span className="workspace-credit-products-balance">
                             <Sparkles aria-hidden />
                             当前余额 {balance} 积分
                         </span>
                     </header>
 
+                    {membership.error ? <p role="alert">会员权益读取失败，请稍后重试。</p> : membership.data ? <MembershipSchedule state={membership.data} selected={selectedProduct || undefined} /> : null}
                     {productsLoading ? (
                         <div className="workspace-credit-products-grid" aria-label="正在加载商品套餐">
                             {Array.from({ length: 3 }, (_, index) => (
@@ -211,7 +221,7 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
                                     key={product.id}
                                     product={product}
                                     maxCreditsMicrocredits={maxProductCredits}
-                                    availabilityLabel={topupSaleDescription(product)}
+                                    availabilityLabel={product.kind === "membership" ? `${product.membershipDays} 天 · ${product.membershipGroup} · ${topupSaleDescription(product)}` : topupSaleDescription(product)}
                                     actionLabel={!product.canPurchase ? "暂不可购买" : providers.length ? undefined : "暂无可用支付方式"}
                                     actionDisabled={!product.canPurchase || !providers.length}
                                     onAction={() => openPaymentSelector(product)}
@@ -270,7 +280,7 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
                                         ? paymentOrder.status !== "credited" && paymentOrder.checkout.mode === "qr_code"
                                             ? `请使用${paymentProviderLabel(providers.find((provider) => provider.id === paymentOrder.providerId))}扫描二维码完成付款`
                                             : "请按收银台提示完成付款，到账状态将自动更新。"
-                                        : "确认套餐与支付方式，付款成功后积分自动到账"}
+                                        : "确认套餐与支付方式，付款成功后发放对应权益"}
                                 </p>
                             </div>
                         </header>
@@ -293,6 +303,7 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
                                         <span>到账积分</span>
                                         <strong>{formatCredits(selectedProduct.creditsMicrocredits)} 积分</strong>
                                     </div>
+                                    {selectedProduct.kind === "membership" && membership.data ? <MembershipSchedule state={membership.data} selected={selectedProduct} /> : null}
                                     {newcomerBonus > 0 ? <p className="workspace-credit-checkout-note">邀请新人首充预计另赠 {formatCredits(newcomerBonus)} 积分</p> : null}
                                 </div>
                                 <h3 className="workspace-credit-checkout-method-title">支付方式</h3>
@@ -330,7 +341,7 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
                                 <Button className="workspace-credit-checkout-submit" type="primary" size="large" block loading={paymentCreating} disabled={!selectedProvider} onClick={() => void startPayment()}>
                                     {selectedProvider ? `确认支付 ¥${(selectedProduct.amountFen / 100).toFixed(2)}` : "暂无可用支付方式"}
                                 </Button>
-                                <p className="workspace-credit-checkout-note">支付结果确认后，积分将自动到账</p>
+                                <p className="workspace-credit-checkout-note">支付结果确认后，将发放对应权益</p>
                             </>
                         ) : paymentOrder ? (
                             <>
@@ -387,9 +398,7 @@ function WorkspacePackageCenter({ userId }: { userId: string }) {
                                             </div>
                                             <div>
                                                 <dt>到账积分</dt>
-                                                <dd>
-                                                    {formatCredits(paymentOrder.creditsMicrocredits)} 积分{paymentOrder.newcomerBonusMicrocredits ? ` · 新人赠送 ${formatCredits(paymentOrder.newcomerBonusMicrocredits)} 积分` : ""}
-                                                </dd>
+                                                <dd>{paymentOrderGrantLabel(paymentOrder)}</dd>
                                             </div>
                                             <div>
                                                 <dt>支付方式</dt>

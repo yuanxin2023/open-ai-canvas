@@ -94,7 +94,8 @@ import {
     newMessage,
     reconcileCreationTaskMessages,
 } from "./creation-conversations";
-import { CreationComposer, CreationConversationSidebar, CreationEmptySuggest, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
+import { CreationComposer, CreationConversationSidebar, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
+import { CreationEmptySuggest } from "./creation-workspace-empty";
 import { creationMessageNeedsResultSync, type PersistedCreationTask } from "./creation-conversations";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
@@ -108,8 +109,12 @@ import { useWorkspaceAuth } from "@/components/auth/workspace-auth-context";
 import { discardCreationLoginDraft, readCreationLoginDraft, saveCreationLoginDraft } from "./creation-login-draft";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
+import { getPublicHomeHallConfig } from "@/services/api/auth";
+import type { HomeHallMode } from "@/stores/use-user-store";
 
 const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
+const DiscoverHall = lazy(() => import("@/pages/discover"));
 const loadCreationRuntime = () => import("./creation-runtime");
 type CreationRuntime = Awaited<ReturnType<typeof loadCreationRuntime>>;
 
@@ -217,7 +222,31 @@ function CreationPageContent() {
     const historyTimerRef = useRef<number | null>(null);
     const remoteHistorySnapshots = useRef(new WeakSet<CreationConversation[]>());
     const [historySync, setHistorySync] = useState<HistorySyncStatus>({ phase: "local" });
-    const inspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
+    const storeInspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
+    const storeHomeHallMode = useUserStore((state) => state.features.homeHallMode);
+    const [publicHomeHall, setPublicHomeHall] = useState<{ homeHallMode: HomeHallMode; inspirationSourcesVisible: boolean } | null>(null);
+    const [bothActiveHall, setBothActiveHall] = useState<"discover" | "inspirations">("discover");
+
+    useEffect(() => {
+        if (workspaceTeamId || userId) {
+            setPublicHomeHall(null);
+            return;
+        }
+        let active = true;
+        void getPublicHomeHallConfig()
+            .then((res) => {
+                if (active) setPublicHomeHall(res);
+            })
+            .catch(() => {
+                // 保持默认配置兜底
+            });
+        return () => {
+            active = false;
+        };
+    }, [userId]);
+
+    const effectiveHomeHallMode: HomeHallMode = userId ? storeHomeHallMode : publicHomeHall?.homeHallMode || storeHomeHallMode;
+    const inspirationSourcesVisible = userId ? storeInspirationSourcesVisible : (publicHomeHall?.inspirationSourcesVisible ?? storeInspirationSourcesVisible);
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
@@ -256,7 +285,6 @@ function CreationPageContent() {
     const [referenceReplacementBusy, setReferenceReplacementBusy] = useState(false);
     const [referenceDropBusy, setReferenceDropBusy] = useState(false);
     const referenceDropLock = useRef(false);
-    const [historyOpen, setHistoryOpen] = useState(false);
     const [inspirationHomeOpen, setInspirationHomeOpen] = useState(false);
     const { openAuth, prepareDraft } = useWorkspaceAuth();
     const [libraryOpen, setLibraryOpen] = useState(false);
@@ -708,7 +736,7 @@ function CreationPageContent() {
                                 (item) =>
                                     runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                         ...current,
-                                        status: "done" as const,
+                                        status: current.mode === "image" ? current.status : ("done" as const),
                                         content: current.mode === "video" ? t("create.status.videoGenerated") : t("create.status.imageGenerated"),
                                         error: undefined,
                                         errorKind: undefined,
@@ -1374,7 +1402,6 @@ function CreationPageContent() {
                                     (item) =>
                                         runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                             ...current,
-                                            status: "done" as const,
                                             content: t("create.status.imageGenerated"),
                                             ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(current.resultUrls || []), ...resultUrls])) } : {}),
                                             ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(current.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
@@ -1384,23 +1411,30 @@ function CreationPageContent() {
                             { signal: requestLifecycle.signal },
                         );
                         const urls = runtime.generationTaskMaterializedUrls(materialized);
-                        if (!urls.length) throw new Error(t("create.page.imageResultUnavailable"));
-                        return urls;
+                        const storageKeys = runtime.generationTaskMaterializedStorageKeys(materialized);
+                        if (!urls.length && !storageKeys.length) throw new Error(t("create.page.imageResultUnavailable"));
+                        return { urls, storageKeys };
                     }),
                 );
-                const resultUrls = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? entry.value : []));
+                const results = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? [entry.value] : []));
+                const resultUrls = results.flatMap(({ urls }) => urls);
+                const resultStorageKeys = results.flatMap(({ storageKeys }) => storageKeys);
                 const resourceFailures = storedImages.filter((entry): entry is PromiseRejectedResult => entry.status === "rejected");
                 const failedCount = taskFailures.length + resourceFailures.length;
-                if (!resultUrls.length) {
-                    // 只要有一张图是“页面没跟上”而不是后端确认失败，就交给恢复监听继续跟进，而不是整条判失败。
-                    const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
-                    const reason = reasons.find((candidate) => !runtime.isGenerationTaskTerminalError(candidate)) ?? reasons[0];
-                    throw reason instanceof Error ? reason : new Error("后端任务没有返回图片");
+                const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
+                const interrupted = reasons.find((reason) => !runtime.isGenerationTaskTerminalError(reason));
+                if (interrupted || !results.length) {
+                    // 一张图连接中断时，已返回的图片也不能让整批任务提前结束。
+                    const reason = interrupted ?? reasons[0];
+                    throw reason instanceof Error ? reason : new Error(t("create.page.noImageResult"));
                 }
-                if (failedCount) toast.warning(`${resultUrls.length} 张图片已生成，${failedCount} 张生成失败`);
+                const done = resultStorageKeys.length || resultUrls.length;
+                if (failedCount) toast.warning(t("create.page.imagesPartiallyGenerated", { done, failed: failedCount }));
                 updateOriginAssistant((item) => ({
                     ...item,
-                    content: failedCount ? `${resultUrls.length} 张图片已生成，${failedCount} 张失败` : "图片已生成",
+                    content: failedCount ? t("create.status.imagesPartiallyGenerated", { done, failed: failedCount }) : t("create.status.imageGenerated"),
+                    ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(item.resultUrls || []), ...resultUrls])) } : {}),
+                    ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(item.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
                     generationErrorReason: taskFailures.some((entry) => isInsufficientCreditsError(entry.reason)) ? INSUFFICIENT_CREDITS_REASON : undefined,
                 }));
             } else {
@@ -1499,7 +1533,6 @@ function CreationPageContent() {
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
-        setHistoryOpen(false);
         return next.id;
     };
 
@@ -1876,7 +1909,7 @@ function CreationPageContent() {
                     <CreationHistoryConflicts key={activeConversationScope} session={historySessionRef.current} status={historySync} busy={busy} />
                 </div>
                 {conversationStorageError ? (
-                    <p role="status" className="mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
+                    <p role="status" className="relative z-10 mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
                         本地历史读取失败，当前会话仍保留。 {conversationStorageError}{" "}
                         <button
                             type="button"
@@ -1985,25 +2018,34 @@ function CreationPageContent() {
                                             )}
                                         </CreationModeCard>
                                     </div>
-                                    {!workspaceTeamId && (
-                                        <CreationEmptySuggest
-                                            onStartPrompt={(nextMode, prompt) => {
-                                                setAgentMode(false);
-                                                selectMode(nextMode);
-                                                setPrompt(prompt);
-                                                window.requestAnimationFrame(() => composerFocusRef.current?.focus());
-                                            }}
-                                            onOpenLibrary={() => {
-                                                setAgentMode(false);
-                                                selectMode("image");
-                                                setLibraryOpen(true);
-                                            }}
-                                        />
-                                    )}
                                 </section>
                             </div>
-                            {!workspaceTeamId && <PersonalSpaceCreditOverview />}
-                            <CreationRecentCanvases onRequireLogin={() => void openAuth()} />
+                            {!workspaceTeamId && (
+                                <CreationEmptySuggest
+                                    onStartPrompt={startPrompt}
+                                    onRequireLogin={() => void openAuth()}
+                                    onOpenLibrary={() => {
+                                        if (!requireCreationLogin()) return;
+                                        setAgentMode(false);
+                                        selectMode("image");
+                                        setLibraryOpen(true);
+                                    }}
+                                />
+                            )}
+                            {workspaceTeamId ? <CreationRecentCanvases onRequireLogin={() => void openAuth()} /> : null}
+                            {!workspaceTeamId && effectiveHomeHallMode === "both" ? (
+                                <div className="mx-auto mt-8 flex w-[min(1180px,100%)] items-center justify-between gap-3">
+                                    <SegmentedControl
+                                        ariaLabel="切换发现广场与灵感大厅"
+                                        value={bothActiveHall}
+                                        onChange={(value) => setBothActiveHall(value as "discover" | "inspirations")}
+                                        options={[
+                                            { label: "发现广场 · 画布模板", value: "discover" },
+                                            { label: "灵感大厅 · 提示词库", value: "inspirations" },
+                                        ]}
+                                    />
+                                </div>
+                            ) : null}
                             <Suspense
                                 fallback={
                                     <div className="creation-hall-loading" role="status">
@@ -2011,17 +2053,32 @@ function CreationPageContent() {
                                     </div>
                                 }
                             >
-                                {!workspaceTeamId && (
-                                    <InspirationHall
-                                        onUse={(item) => {
-                                            setAgentMode(false);
-                                            selectMode(item.mode);
-                                            setPrompt(fillablePrompt(item));
-                                            window.requestAnimationFrame(() => composerFocusRef.current?.focus());
-                                        }}
-                                    />
-                                )}
+                                {!workspaceTeamId && (effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover")) ? <DiscoverHall /> : null}
+                                {!workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
+                                    <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
+                                ) : null}
                             </Suspense>
+                            {!workspaceTeamId && <PersonalSpaceCreditOverview />}
+                            {!workspaceTeamId && inspirationSourcesVisible && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
+                                <div className="creation-source-notice">
+                                    <details>
+                                        <summary>{t("create.page.sourcesSummary")}</summary>
+                                        {declaredInspirationSources().map((source) => (
+                                            <p key={source.name ?? source.label}>
+                                                {source.notice}
+                                                {source.repository ? (
+                                                    <>
+                                                        {" "}
+                                                        <a href={source.repository} target="_blank" rel="noreferrer">
+                                                            {source.name} · {source.license}
+                                                        </a>
+                                                    </>
+                                                ) : null}
+                                            </p>
+                                        ))}
+                                    </details>
+                                </div>
+                            ) : null}
                             <SiteComplianceFooter variant="workspace" />
                         </main>
                     </>

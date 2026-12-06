@@ -44,6 +44,7 @@ const RequestProtocolsPage = lazyAdminPage(() => import("@/pages/admin/request-p
 const LogicalModelsPage = lazyAdminPage(() => import("@/pages/admin/logical-models/logical-models-page"));
 const AdminPluginsPage = lazyAdminPage(() => import("@/pages/admin/plugins/plugins-page"));
 const AdminOfficialAssetsPage = lazyAdminPage(() => import("@/pages/admin/official-assets-page"));
+const AdminDiscoverCanvasesPage = lazyAdminPage(() => import("@/pages/admin/discover-canvases-page"));
 const AdminOfficialAssetRecommendationsPage = lazyAdminPage(() => import("@/pages/admin/official-asset-recommendations-page"));
 const AdminMCPPage = lazyAdminPage(() => import("@/pages/admin/mcp/mcp-page"));
 const SkillCurationPage = lazyAdminPage(() => import("@/pages/admin/skill-curation-page"));
@@ -383,6 +384,7 @@ const routes: RouteObject[] = [
                     { path: "official-assets", element: adminRoute("admin.content.official_assets", <AdminOfficialAssetsPage />) },
                     { path: "official-asset-recommendations", element: adminRoute("admin.content.official_assets", <AdminOfficialAssetRecommendationsPage />) },
                     { path: "mcp", element: adminRoute("admin.settings.mcp", <AdminMCPPage />) },
+                    { path: "discover-canvases", element: adminRoute("admin.content.discover_canvases", <AdminDiscoverCanvasesPage />) },
                     { path: "storyboard-prompts", element: <Navigate to="/admin/prompt-templates" replace /> },
                     { path: "announcements", element: adminRoute("admin.content.announcements", <AnnouncementsPage />) },
                     { path: "customer-service", element: adminRoute("admin.users.customer_service", <CustomerServicePage />) },

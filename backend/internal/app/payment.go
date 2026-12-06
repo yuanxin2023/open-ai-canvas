@@ -84,10 +84,11 @@ type TopupProductRequest struct {
 }
 
 type CreatePaymentOrderRequest struct {
-	ProductID      string `json:"productId"`
-	ProviderID     string `json:"providerId"`
-	IdempotencyKey string `json:"idempotencyKey"`
-	ClientIP       string `json:"-"`
+	MembershipVersion string `json:"membershipVersion"`
+	ProductID         string `json:"productId"`
+	ProviderID        string `json:"providerId"`
+	IdempotencyKey    string `json:"idempotencyKey"`
+	ClientIP          string `json:"-"`
 }
 
 type PaymentCheckoutView struct {
@@ -98,6 +99,9 @@ type PaymentCheckoutView struct {
 }
 
 type PaymentOrderView struct {
+	model.MembershipTerms
+	MembershipStartsAt        *time.Time               `json:"membershipStartsAt,omitempty"`
+	MembershipEndsAt          *time.Time               `json:"membershipEndsAt,omitempty"`
 	ReferralPolicyVersionID   string                   `json:"referralPolicyVersionId,omitempty"`
 	NewcomerBonusMicrocredits int64                    `json:"newcomerBonusMicrocredits"`
 	ClosurePending            bool                     `json:"closurePending"`
@@ -176,9 +180,11 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	if err != nil || !product.Enabled {
 		return nil, BadAuthRequest("充值商品不存在或已停用")
 	}
-	// 商品仅支持积分充值，并遵守积分功能开关。
-	if topupProductKind(product.Kind) != model.TopupProductKindCredits {
+	if topupProductKind(product.Kind) != model.TopupProductKindCredits && product.Kind != model.TopupProductKindMembership {
 		return nil, BadAuthRequest("不支持独立存储商品")
+	}
+	if product.Kind == model.TopupProductKindMembership && request.MembershipVersion != product.UpdatedAt.Format(time.RFC3339Nano) {
+		return nil, BadAuthRequest("会员卡配置已变更，请重新查看后购买")
 	}
 	if err := s.RequireFeature(FeatureCredits); err != nil {
 		return nil, err
@@ -217,7 +223,8 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		return nil, err
 	}
 	order := &model.PaymentOrder{
-		ID: newID(), UserID: actor.ID, IdempotencyKey: idempotencyKey, MerchantOrderNo: newID(),
+		MembershipTerms: product.MembershipTerms,
+		ID:              newID(), UserID: actor.ID, IdempotencyKey: idempotencyKey, MerchantOrderNo: newID(),
 		ProductID: product.ID, ProductName: product.Name, ProductKind: topupProductKind(product.Kind),
 		ProviderID: provider.Descriptor().ID,
 		PluginID:   provider.Descriptor().PluginID, PluginVersion: provider.Descriptor().PluginVersion, ProviderConfigID: config.ID, ProviderConfigVersion: config.Version,
@@ -655,6 +662,7 @@ func paymentOrderView(order model.PaymentOrder) PaymentOrderView {
 	}
 	return PaymentOrderView{
 		ReferralPolicyVersionID: order.ReferralPolicyVersionID, NewcomerBonusMicrocredits: order.NewcomerBonusMicrocredits,
+		MembershipTerms: order.MembershipTerms, MembershipStartsAt: order.MembershipStartsAt, MembershipEndsAt: order.MembershipEndsAt,
 		ID: order.ID, UserID: order.UserID, MerchantOrderNo: order.MerchantOrderNo, ProductID: order.ProductID, ProductName: order.ProductName,
 		ProductKind: topupProductKind(order.ProductKind),
 		ProviderID:  order.ProviderID, AmountFen: order.AmountFen, Currency: order.Currency,

@@ -411,7 +411,6 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
 .commerce-language-options {
     display: grid;
     max-height: 280px;
-    overflow-y: auto;
     margin-top: 6px;
     padding: 5px;
     border: 1px solid var(--user-border);
@@ -3399,4 +3398,14 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
     font-size: 12px;
     line-height: 1.6;
     overflow-wrap: anywhere;
+}
+
+:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card {
+    border-color: color-mix(in srgb, var(--user-border) 72%, transparent);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card:hover,
+:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card.is-chosen {
+    background: color-mix(in srgb, var(--user-surface-muted) 78%, transparent);
+    border-color: color-mix(in srgb, #6366f1 34%, var(--user-border));
 }

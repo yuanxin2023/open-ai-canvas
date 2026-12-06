@@ -53,7 +53,7 @@ func TestSplitOfficialMigrationLedger(t *testing.T) {
 						t.Fatal(err)
 					}
 					status, err := ReadSchemaStatus(db)
-					if err != nil || !status.Ready || status.Current != CurrentSchemaVersion || status.YingceCurrent != 4 || status.YingceExpected != 4 {
+					if err != nil || !status.Ready || status.Current != CurrentSchemaVersion || status.YingceCurrent != int64(len(yingceSchemaMigrations)) || status.YingceExpected != int64(len(yingceSchemaMigrations)) {
 						t.Fatalf("catalog recovery: %#v %v", status, err)
 					}
 					if err := RequireSchemaVersion(db); err != nil {

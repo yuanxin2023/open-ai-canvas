@@ -9,6 +9,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { App, Button, Dropdown, Input, Popover } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { CreationSettingsOverlay } from "./creation-settings-overlay";
+import { useTranslation } from "react-i18next";
 import { useWorkspaceTopBarMount } from "@/components/layout/workspace-top-bar-extension";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -507,7 +508,7 @@ function CreationAttachmentThumbnail({ item, onPreview, onRemove }: { item: Crea
     return (
         <div className="creation-reference-card-content">
             {previewable ? (
-                <button type="button" className="creation-reference-card-preview" onClick={() => onPreview(kind === "video" ? "video" : "image", previewUrl)} aria-label={`放大预览 ${item.name}`} disabled={!previewUrl}>
+                <button type="button" className="creation-reference-card-preview" title={item.name} onClick={() => onPreview(kind === "video" ? "video" : "image", previewUrl)} aria-label={`放大预览 ${item.name}`} disabled={!previewUrl}>
                     {content}
                     <span aria-hidden="true">
                         <Maximize2 />
@@ -603,6 +604,7 @@ function clampCreationPromptHeight(height: number) {
 }
 
 export function CreationComposer(props: ComposerProps) {
+    const { t } = useTranslation();
     const [referenceDragOver, setReferenceDragOver] = useState(false);
     const [previewUrl, setPreviewUrl] = useState("");
     const [previewStorageKey, setPreviewStorageKey] = useState<string | undefined>(undefined);
@@ -797,6 +799,15 @@ export function CreationComposer(props: ComposerProps) {
     // 首页空态嵌在 CreationModeCard 里：外框、投影和悬停描边由卡片统一提供。指针高光也关掉，
     // 否则高光停在页签下沿，会把选中页签和内容面切成两块。
     const embedded = props.variant === "empty";
+    const clearButton =
+        props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
+            <Tooltip title="清空提示词和参考内容">
+                <button type="button" className="creation-chat-control is-clear" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
+                    <Trash2 />
+                    <span>清空</span>
+                </button>
+            </Tooltip>
+        ) : null;
     const surface = (
         <SpotlightSurface
             className={`creation-chat-composer is-${props.variant}${referenceDragOver ? " is-reference-drag-over" : ""}`}
@@ -840,6 +851,7 @@ export function CreationComposer(props: ComposerProps) {
                             value={props.prompt}
                             references={props.references}
                             mentionMenuWidth={400}
+                            mentionMenuLabels={{ connected: t("create.references.currentTitle") }}
                             sendOnEnter
                             onFocus={props.onPromptFocus}
                             onChange={props.setPrompt}
@@ -1018,15 +1030,9 @@ export function CreationComposer(props: ComposerProps) {
                             <ThinkingControl levels={props.textThinkingLevels} value={props.textThinkingRequest} resolvedLevel={props.textThinkingLevel} onChange={props.setTextThinkingLevel} disabled={interactionBusy} />
                         </>
                     ) : null}
-                    {props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
-                        <Tooltip title="清空提示词和参考内容">
-                            <button type="button" className="creation-chat-control is-clear" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
-                                <Trash2 />
-                                <span>清空</span>
-                            </button>
-                        </Tooltip>
-                    ) : null}
+                    {!embedded && clearButton}
                 </div>
+                {embedded && clearButton}
                 <Button
                     type="text"
                     className={`creation-submit ${showCost ? "has-cost" : ""}`}
@@ -1083,9 +1089,9 @@ export function CreationComposer(props: ComposerProps) {
     const composer = embedded ? (
         surface
     ) : (
-        <HoverBorderGradient as="div" duration={2.2} containerClassName="creation-composer-shell" className="creation-composer-shell-inner">
-            {surface}
-        </HoverBorderGradient>
+        <div className="creation-composer-shell">
+            <div className="creation-composer-shell-inner">{surface}</div>
+        </div>
     );
 
     if (!promptOptimizerOpen) return composer;
@@ -1121,59 +1127,59 @@ type CreationModeKey = CreationMode | "agent";
 
 const homeModeOptions: { mode: CreationModeKey; icon: ReactNode; label: string }[] = workspaceTeamId ? creationModeItems.filter((item) => item.mode === "text") : [...creationModeItems, { mode: "agent", icon: <Orbit />, label: "Agent" }];
 
-const folderTabLeadingSpring = { type: "spring", stiffness: 540, damping: 42, mass: 0.6 } as const;
-const folderTabTrailingSpring = { type: "spring", stiffness: 280, damping: 32, mass: 0.8 } as const;
-
-export function CreationModeCard({ mode, agentActive, onModeChange, onAgentSelect, children }: { mode: CreationMode; agentActive: boolean; onModeChange: (mode: CreationMode) => void; onAgentSelect: () => void; children: ReactNode }) {
+export function CreationModeCard({
+    mode,
+    agentActive,
+    onModeChange,
+    onAgentSelect,
+    headerAction,
+    children,
+}: {
+    mode: CreationMode;
+    agentActive: boolean;
+    onModeChange: (mode: CreationMode) => void;
+    onAgentSelect: () => void;
+    headerAction?: ReactNode;
+    children: ReactNode;
+}) {
     const reducedMotion = useReducedMotion();
     const activeKey: CreationModeKey = agentActive ? "agent" : mode;
-    const activeIndex = homeModeOptions.findIndex((item) => item.mode === activeKey);
-    const [slide, setSlide] = useState({ index: activeIndex, direction: 0 });
-    if (slide.index !== activeIndex) setSlide({ index: activeIndex, direction: Math.sign(activeIndex - slide.index) });
-    const step = 100 / homeModeOptions.length;
-    const tabTransition: Transition = reducedMotion
-        ? { duration: 0 }
-        : {
-              left: slide.direction < 0 ? folderTabLeadingSpring : folderTabTrailingSpring,
-              right: slide.direction > 0 ? folderTabLeadingSpring : folderTabTrailingSpring,
-          };
     return (
-        <HoverBorderGradient as="div" duration={2.2} containerClassName="creation-mode-card" className="creation-mode-card-inner">
-            <div className="creation-mode-folder" role="group" aria-label="创作模式" data-active-mode={activeKey} style={{ "--creation-mode-count": homeModeOptions.length } as CSSProperties}>
-                <motion.span className="creation-mode-folder-tab" aria-hidden initial={false} animate={{ left: `${activeIndex * step}%`, right: `${(homeModeOptions.length - 1 - activeIndex) * step}%` }} transition={tabTransition}>
-                    <CreationModeFolderWing side="start" />
-                    <CreationModeFolderWing side="end" />
-                </motion.span>
-                {homeModeOptions.map(({ mode: next, icon, label }) => (
-                    <button
-                        key={next}
-                        type="button"
-                        className="creation-mode-folder-button"
-                        data-mode={next}
-                        aria-pressed={activeKey === next}
-                        aria-label={next === "agent" ? label : `${label}生成`}
-                        onClick={() => {
-                            if (next === activeKey) return;
-                            if (next === "agent") onAgentSelect();
-                            else onModeChange(next);
-                        }}
-                    >
-                        {icon}
-                        <span>{label}</span>
-                        {next === "agent" && <i className="creation-mode-spark" aria-hidden />}
-                    </button>
-                ))}
+        <div className="creation-mode-card">
+            <div className="creation-mode-card-inner">
+                <div className="creation-mode-top">
+                    <LayoutGroup id="creation-mode-pills">
+                        <div className="creation-mode-pills" role="group" aria-label="创作模式" data-active-mode={activeKey}>
+                            {homeModeOptions.map(({ mode: next, icon, label }) => {
+                                const active = activeKey === next;
+                                return (
+                                    <button
+                                        key={next}
+                                        type="button"
+                                        className="creation-mode-pill"
+                                        data-mode={next}
+                                        aria-pressed={active}
+                                        aria-label={next === "agent" ? label : `${label}生成`}
+                                        onClick={() => {
+                                            if (next === activeKey) return;
+                                            if (next === "agent") onAgentSelect();
+                                            else onModeChange(next);
+                                        }}
+                                    >
+                                        {active ? <motion.span layoutId="creation-mode-pill-indicator" className="creation-mode-pill-indicator" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null}
+                                        {icon}
+                                        <span>{label}</span>
+                                        {next === "agent" && <i className="creation-mode-spark" aria-hidden />}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </LayoutGroup>
+                    {headerAction ? <div className="creation-mode-top-action">{headerAction}</div> : null}
+                </div>
+                <div className="creation-mode-panel">{children}</div>
             </div>
-            <div className="creation-mode-panel">{children}</div>
-        </HoverBorderGradient>
-    );
-}
-
-function CreationModeFolderWing({ side }: { side: "start" | "end" }) {
-    return (
-        <svg className={`creation-mode-folder-wing is-${side}`} viewBox="0 0 30 48" preserveAspectRatio="none" aria-hidden focusable="false">
-            <path d="M30 0H28C14 0 14 48 0 48H30Z" />
-        </svg>
+        </div>
     );
 }
 

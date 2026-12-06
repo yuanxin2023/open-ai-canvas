@@ -47,6 +47,7 @@ export function UserOSSSettingsForm() {
     const isQiniuKodo = provider === "qiniu";
     const isVolcengineTOS = provider === "volcengine";
     const isS3 = provider === "s3";
+    const personalOSSAllowed = setting?.allowUserS3 !== false;
     const s3Preset = Form.useWatch("s3Preset", form) || "custom";
     const hasCurrentProviderSecret = Boolean(setting && setting.provider === provider && setting.hasAccessKeySecret);
     const accessKeyIdLabel = isTencentCOS ? "SecretId" : isQiniuKodo ? "AccessKey" : isVolcengineTOS ? "Access Key ID" : "AccessKey ID";
@@ -76,7 +77,7 @@ export function UserOSSSettingsForm() {
 
     const save = async () => {
         const values = await form.validateFields();
-        if (values.enabled && values.provider === "s3" && !setting?.allowUserS3) return message.error(t("account.layout.oss.s3NotAllowed"));
+        if (values.enabled && !personalOSSAllowed) return message.error(t("account.layout.oss.s3NotAllowed"));
         setSaving(true);
         try {
             const data = await updateUserOSSSetting({
@@ -109,6 +110,7 @@ export function UserOSSSettingsForm() {
     };
 
     const testConnection = async () => {
+        if (!personalOSSAllowed) return message.error(t("account.layout.oss.s3NotAllowed"));
         const values = await form.validateFields();
         const validationError = validateOSSConnectionDraft(values);
         if (validationError) {
@@ -130,7 +132,7 @@ export function UserOSSSettingsForm() {
     };
 
     return (
-        <Form form={form} layout="vertical" requiredMark={false} disabled={loading} onValuesChange={(changed) => changesRequireOSSRetest(changed) && setTestStale(true)}>
+        <Form form={form} layout="vertical" requiredMark={false} disabled={loading || !personalOSSAllowed} onValuesChange={(changed) => changesRequireOSSRetest(changed) && setTestStale(true)}>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
                 <div className="min-w-0">
                     <div className="flex items-center gap-2 text-sm font-semibold">
@@ -138,6 +140,7 @@ export function UserOSSSettingsForm() {
                         {t("account.layout.oss.title")}
                     </div>
                     <p className="mt-1 max-w-3xl text-xs leading-5 text-foreground/55">{t("account.layout.oss.description")}</p>
+                    {!personalOSSAllowed ? <p className="mt-1 text-xs text-amber-600">平台管理员已关闭个人对象存储，当前配置仅供查看。</p> : null}
                 </div>
                 <div className="flex shrink-0 gap-2">
                     <StatusBadge tone={setting?.enabled ? "success" : "neutral"} label={setting?.enabled ? t("account.layout.oss.enabled") : t("account.layout.oss.notEnabled")} />

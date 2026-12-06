@@ -26,6 +26,7 @@ import {
     KeyRound,
     Layers3,
     Headphones,
+    LayoutGrid,
     LibraryBig,
     LogIn,
     MailSearch,
@@ -73,7 +74,6 @@ import { getIsolatedAdminAntTheme } from "../theme/admin-ant-theme";
 import { AdminTooltip } from "../ui/controls";
 import { AdminGlobalSearch } from "./admin-global-search";
 import { AdminDensityProvider, useAdminDensity } from "./admin-density";
-import { preloadAdminPages } from "../admin-page-loader";
 import "@/styles/admin-ui.css";
 import "../theme/admin-tokens.css";
 import "../theme/admin-chrome.css";
@@ -206,6 +206,7 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/resources", label: "存储资源", shortLabel: "存储", description: "资源列表、容量与预览", icon: <Database className="size-4" /> },
             { path: "/admin/settings/runtime-policy", label: "资源与策略", shortLabel: "资源", description: "配额、并发、频控与超时", icon: <Settings2 className="size-4" /> },
             { path: "/admin/settings/storage", label: "存储服务", shortLabel: "存储", description: "对象存储与资源存储", icon: <HardDrive className="size-4" /> },
+            { path: "/admin/discover-canvases", label: "发现画布管理", shortLabel: "发现", keywords: "发现 广场 画布 模板 复刻", icon: <LayoutGrid className="size-4" /> },
             { path: "/admin/official-assets", label: "官方素材库", shortLabel: "素材", icon: <LibraryBig className="size-4" /> },
             { path: "/admin/official-asset-recommendations", label: "素材推荐审核", shortLabel: "审核", icon: <Inbox className="size-4" /> },
         ],
@@ -279,15 +280,13 @@ export function AdminShell() {
 function AdminShellLayout() {
     const { density } = useAdminDensity();
     const features = useUserStore((state) => state.features);
-    const searchEntries = visibleNavigationGroups(features).flatMap((group) => group.items.map((item) => ({ path: item.path, label: item.label, group: group.label, keywords: item.keywords })));
+    const adminAccess = useUserStore((state) => state.user?.adminAccess);
+    const searchEntries = visibleNavigationGroups(features).flatMap((group) => group.items.filter((item) => canAccessAdminItem(item, adminAccess)).map((item) => ({ path: item.path, label: item.label, group: group.label, keywords: item.keywords })));
     const appearance = useAppearanceStore((state) => state.appearance);
     const [collapsed, setCollapsed] = useState(readWorkspaceSidebarCollapsed);
     const dark = useThemeStore((state) => state.theme === "dark");
 
     // 进入后台后空闲预取其他页面代码，切换菜单时不再出现加载白屏。
-    useEffect(() => {
-        preloadAdminPages();
-    }, []);
 
     useEffect(() => {
         document.body.classList.add("admin-overlays");
