@@ -214,6 +214,12 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         },
     },
     wallet: {
+        tabTopup: "Top up",
+        personalCredits: "Personal credits",
+        spaceCredits: "Space credits",
+        teamTotal: "Team {{balance}}",
+        spaceOverview: "{{summary}}, view space balances",
+        viewAllocation: "View balance",
         tabRedeem: "Redeem",
         tabHistory: "Credit history",
         tabIncome: "Top-up history",

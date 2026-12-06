@@ -208,6 +208,12 @@ export const zhCN = {
         },
     },
     wallet: {
+        tabTopup: "充值",
+        personalCredits: "个人积分",
+        spaceCredits: "本空间积分",
+        teamTotal: "团队 {{balance}}",
+        spaceOverview: "{{summary}}，查看各空间额度",
+        viewAllocation: "查看额度",
         tabRedeem: "兑换",
         tabHistory: "积分消耗历史",
         tabIncome: "充值记录",

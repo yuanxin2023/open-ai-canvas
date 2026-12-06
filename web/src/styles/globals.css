@@ -27808,6 +27808,10 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     color: var(--user-ink-muted) !important;
 }
 .app-workspace-topbar-wallet {
+    --topbar-wallet-action-bg: var(--color-indigo-50);
+    --topbar-wallet-action-hover-bg: var(--color-indigo-100);
+    --topbar-wallet-action-fg: var(--color-indigo-700);
+    --topbar-wallet-action-border: var(--color-indigo-100);
     display: inline-flex;
     min-width: 0;
     align-items: center;
@@ -27817,23 +27821,29 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     border-radius: var(--r-full);
     background: var(--user-surface);
 }
+.dark .app-workspace-topbar-wallet {
+    --topbar-wallet-action-bg: var(--color-indigo-950);
+    --topbar-wallet-action-hover-bg: var(--color-indigo-900);
+    --topbar-wallet-action-fg: var(--color-indigo-200);
+    --topbar-wallet-action-border: var(--color-indigo-800);
+}
 .app-workspace-topbar-topup {
     display: inline-flex;
     align-items: center;
     min-height: var(--button-height-sm);
     padding-inline: var(--space-3);
-    border: 0;
+    border: var(--stroke-1) solid var(--topbar-wallet-action-border);
     border-radius: var(--r-full);
-    background: var(--button-primary-bg);
-    color: var(--button-primary-fg);
+    background: var(--topbar-wallet-action-bg);
+    color: var(--topbar-wallet-action-fg);
     font-size: var(--fs-caption);
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
 }
 .app-workspace-topbar-topup:hover {
-    background: var(--button-primary-hover-bg);
-    color: var(--button-primary-fg);
+    background: var(--topbar-wallet-action-hover-bg);
+    color: var(--topbar-wallet-action-fg);
 }
 .app-workspace-topbar-topup:focus-visible {
     outline: var(--stroke-2) solid var(--ring);
@@ -27906,6 +27916,9 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     .app-user-workspace .app-workspace-topbar-actions {
         margin-inline-start: auto;
         gap: var(--space-1);
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        max-width: calc(100vw - var(--space-12) - var(--space-4));
     }
     .app-user-workspace .app-workspace-topbar-extension {
         order: 1;

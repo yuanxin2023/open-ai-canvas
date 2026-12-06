@@ -215,6 +215,12 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         },
     },
     wallet: {
+        tabTopup: "Aufladen",
+        personalCredits: "Persönliche Punkte",
+        spaceCredits: "Bereichspunkte",
+        teamTotal: "Teams {{balance}}",
+        spaceOverview: "{{summary}}, Bereichsguthaben anzeigen",
+        viewAllocation: "Guthaben anzeigen",
         tabRedeem: "Einlösen",
         tabHistory: "Credit-Verlauf",
         redeemTitle: "Einlösecode",

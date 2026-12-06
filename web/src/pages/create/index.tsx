@@ -13,7 +13,6 @@ import { useLocation, useNavigate } from "react-router";
 import type { AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
 import { SiteComplianceFooter } from "@/components/layout/site-compliance-footer";
 import { publishWorkspaceSidebarCollapsed } from "@/components/layout/workspace-sidebar-state";
-import { PersonalSpaceCreditOverview } from "@/components/layout/team-space-directory";
 import { generationErrorCode, generationErrorMessage } from "@/lib/generation-error";
 import { isInsufficientCreditsError, INSUFFICIENT_CREDITS_REASON } from "@/lib/image-credit-guidance";
 import { creationMessageMayHaveExternalVideoResult } from "@/lib/creation-message-recovery";
@@ -2058,7 +2057,6 @@ function CreationPageContent() {
                                     <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
                                 ) : null}
                             </Suspense>
-                            {!workspaceTeamId && <PersonalSpaceCreditOverview />}
                             {!workspaceTeamId && inspirationSourcesVisible && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
                                 <div className="creation-source-notice">
                                     <details>

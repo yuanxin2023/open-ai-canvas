@@ -215,6 +215,12 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         },
     },
     wallet: {
+        tabTopup: "チャージ",
+        personalCredits: "個人ポイント",
+        spaceCredits: "スペースポイント",
+        teamTotal: "チーム {{balance}}",
+        spaceOverview: "{{summary}}、各スペースの残高を表示",
+        viewAllocation: "残高を表示",
         tabRedeem: "引き換え",
         tabHistory: "クレジット利用履歴",
         redeemTitle: "引き換えコード",

@@ -213,6 +213,12 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         },
     },
     wallet: {
+        tabTopup: "충전",
+        personalCredits: "개인 포인트",
+        spaceCredits: "공간 포인트",
+        teamTotal: "팀 {{balance}}",
+        spaceOverview: "{{summary}}, 공간별 잔액 보기",
+        viewAllocation: "잔액 보기",
         tabRedeem: "교환",
         tabHistory: "크레딧 사용 내역",
         redeemTitle: "교환 코드",

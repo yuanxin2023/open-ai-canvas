@@ -215,6 +215,12 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         },
     },
     wallet: {
+        tabTopup: "Recharger",
+        personalCredits: "Crédits personnels",
+        spaceCredits: "Crédits de l’espace",
+        teamTotal: "Équipes {{balance}}",
+        spaceOverview: "{{summary}}, voir les soldes des espaces",
+        viewAllocation: "Voir le solde",
         tabRedeem: "Échanger",
         tabHistory: "Historique des crédits",
         redeemTitle: "Code d'échange",
