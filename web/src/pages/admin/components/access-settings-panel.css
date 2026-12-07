@@ -1,0 +1,155 @@
+.admin-access-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--admin-space) * 2);
+    border-radius: var(--admin-radius-lg);
+    background: var(--admin-surface);
+    padding: calc(var(--admin-space) * 2);
+    color: var(--admin-text-secondary);
+}
+
+.admin-access-summary strong {
+    margin-inline-start: var(--admin-space);
+    color: var(--admin-text);
+    font-weight: 500;
+}
+
+.admin-access-summary .admin-access-command-actions {
+    margin-inline-start: auto;
+}
+
+.admin-access-tab-content {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--admin-space) * 2);
+}
+
+[data-admin-root] .admin-access-settings .admin-access-registration-policy {
+    min-height: calc(var(--admin-space) * 9);
+    padding-block: calc(var(--admin-space) * 2);
+}
+
+[data-admin-root] .admin-access-login-mode-section .admin-storage-mode-choice.is-selected {
+    border-color: var(--admin-text);
+    background: var(--admin-surface-2);
+    box-shadow: none;
+}
+
+[data-admin-root] .admin-access-login-mode-section .admin-storage-mode-selected {
+    background: var(--admin-surface-3);
+    color: var(--admin-text);
+}
+
+.admin-access-tab-note,
+.admin-access-drawer-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--admin-space);
+    color: var(--admin-text-secondary);
+}
+
+.admin-access-tab-dirty,
+.admin-access-draft-status,
+.admin-access-verification-warning {
+    color: var(--admin-status-warning);
+}
+
+.admin-access-draft-status {
+    padding-inline: calc(var(--admin-space) * 2);
+}
+
+.admin-access-channel-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--admin-space) * 2);
+    padding: calc(var(--admin-space) * 2);
+    border-radius: var(--admin-radius-lg);
+    background: var(--admin-surface);
+}
+
+.admin-access-channel-icon {
+    display: grid;
+    place-items: center;
+    padding: var(--admin-space);
+    border-radius: var(--admin-radius);
+    color: var(--admin-text-secondary);
+    background: var(--admin-surface-2);
+}
+
+.admin-access-channel-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+.admin-access-channel-copy h3,
+.admin-access-group-heading h2 {
+    margin: 0;
+    font: inherit;
+    font-weight: 600;
+    color: var(--admin-text);
+}
+
+.admin-access-channel-copy p,
+.admin-access-group-heading p {
+    margin: calc(var(--admin-space) / 2) 0 0;
+    color: var(--admin-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.admin-access-registration-methods,
+.admin-access-verification-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--admin-space) * 2);
+    padding: var(--admin-space) calc(var(--admin-space) * 2);
+}
+
+.admin-access-verification-warning {
+    padding-inline: calc(var(--admin-space) * 2);
+}
+
+.admin-access-drawer .admin-access-form-grid,
+.admin-access-drawer .admin-appearance-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-access-drawer .admin-settings-section-summary {
+    padding-bottom: var(--admin-space);
+}
+
+.admin-access-drawer .admin-access-form-section,
+.admin-access-drawer .admin-access-provider-toggle {
+    padding-inline: 0;
+}
+
+.admin-access-drawer .admin-access-advanced {
+    margin-inline: 0;
+}
+
+.admin-access-drawer .admin-access-footer-note {
+    white-space: normal;
+}
+
+.admin-access-agreement-preview p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin-block: var(--admin-space) calc(var(--admin-space) * 2);
+}
+
+@media (max-width: 680px) {
+    .admin-access-summary .admin-access-command-actions {
+        margin-inline-start: 0;
+    }
+
+    .admin-access-channel-row {
+        gap: var(--admin-space);
+    }
+
+    .admin-access-channel-copy {
+        flex-basis: 60%;
+    }
+}

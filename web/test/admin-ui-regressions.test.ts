@@ -405,8 +405,8 @@ test("task-first settings reveal dependent configuration only after the primary 
     expect(emailSource).toContain('title="2. 配置 SMTP 连接与发件身份"');
 
     expect(accessSource).toContain("{draftLinuxDOEnabled ? (");
-    expect(accessSource).toContain('title="1. 是否允许创建新账号"');
-    expect(accessSource).toContain('title="2. 是否开放 Linux.do 登录"');
+    expect(accessSource).toContain('title="注册策略"');
+    expect(accessSource).toContain('title="Linux.do 登录"');
 
     expect(featureSource).toContain('title="创作工作区"');
     expect(featureSource).toContain('title="用户入口与展示"');

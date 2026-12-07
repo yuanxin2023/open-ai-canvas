@@ -1,4 +1,5 @@
-import { App, Button, Skeleton } from "antd";
+import { App, Button, Checkbox, Skeleton } from "antd";
+import { Link } from "react-router";
 import { RefreshCw, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -14,7 +15,7 @@ const fields: { key: keyof VerificationPolicy; label: string }[] = [
     { key: "smsLogin", label: "短信验证码登录" },
 ];
 
-export function AuthVerificationSettings({ refreshKey, onDirtyChange, onBusyChange }: { refreshKey: number; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void }) {
+export function AuthVerificationSettings({ refreshKey, disabled, onDirtyChange, onBusyChange }: { refreshKey: number; disabled: boolean; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void }) {
     const { message } = App.useApp();
     const [stored, setStored] = useState<VerificationPolicy | null>(null);
     const [draft, setDraft] = useState<VerificationPolicy | null>(null);
@@ -50,7 +51,7 @@ export function AuthVerificationSettings({ refreshKey, onDirtyChange, onBusyChan
     }, [refreshKey, retry]);
 
     const change = (key: keyof VerificationPolicy, enabled: boolean) => {
-        if (!draft || saving) return;
+        if (!draft || saving || disabled) return;
         const next = { ...draft, [key]: enabled };
         if (enabled && key === "smsAndEmailRegistration") next.smsRegistration = next.emailRegistration = false;
         if (enabled && (key === "smsRegistration" || key === "emailRegistration")) next.smsAndEmailRegistration = false;
@@ -58,7 +59,7 @@ export function AuthVerificationSettings({ refreshKey, onDirtyChange, onBusyChan
     };
 
     const save = async () => {
-        if (!draft || saving) return;
+        if (!draft || saving || disabled) return;
         setSaving(true);
         setError("");
         try {
@@ -76,17 +77,21 @@ export function AuthVerificationSettings({ refreshKey, onDirtyChange, onBusyChan
     return (
         <SettingsSectionCard
             icon={<ShieldCheck className="size-4" />}
-            title="4. 登录与注册验证方式"
-            description="短信及双重验证默认关闭。开启前配置对应场景的短信渠道或邮件服务；双重验证不能与单通道注册同时开启。账号密码登录继续可用。"
+            className="admin-access-verification"
+            title="验证码验证"
+            description="账号密码登录继续可用；以下配置保存后生效。"
             footer={
-                <div className="flex flex-wrap justify-end gap-2">
-                    <Button icon={<RotateCcw className="size-4" />} disabled={!dirty || saving} onClick={() => setDraft(stored)}>
-                        撤销
-                    </Button>
-                    <Button type="primary" icon={<Save className="size-4" />} loading={saving} disabled={!draft || !dirty} onClick={() => void save()}>
-                        保存验证方式
-                    </Button>
-                </div>
+                <>
+                    <span className="admin-access-footer-note">{dirty ? "有修改待保存" : "无未保存修改"}</span>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button icon={<RotateCcw className="size-4" />} disabled={!dirty || saving || disabled} onClick={() => setDraft(stored)}>
+                            撤销
+                        </Button>
+                        <Button type="primary" icon={<Save className="size-4" />} loading={saving} disabled={!draft || !dirty || disabled} onClick={() => void save()}>
+                            保存验证方式
+                        </Button>
+                    </div>
+                </>
             }
         >
             {error ? (
@@ -100,11 +105,36 @@ export function AuthVerificationSettings({ refreshKey, onDirtyChange, onBusyChan
                 </div>
             ) : null}
             {draft ? (
-                <div className="divide-y divide-[var(--user-border)]">
-                    {fields.map(({ key, label }) => (
-                        <div key={key} className="flex items-center justify-between gap-4 py-4">
-                            <span className="text-sm">{label}</span>
-                            <Switch aria-label={label} checked={draft[key]} disabled={saving} onChange={(checked) => change(key, checked)} />
+                <div>
+                    <div className="admin-access-verification-links">
+                        <Link to="/admin/settings/email">配置邮件服务 →</Link>
+                        <Link to="/admin/plugins">配置短信插件 →</Link>
+                    </div>
+                    <div className="admin-access-registration-policy">
+                        <div className="admin-access-policy-copy">
+                            <strong>注册验证方式</strong>
+                            <p>邮箱与短信可同时提供；双重验证要求两项都通过，与单通道互斥。启用前请配置对应服务。</p>
+                        </div>
+                    </div>
+                    <div className="admin-access-registration-methods">
+                        {fields.slice(0, 3).map(({ key, label }) => (
+                            <Checkbox key={key} checked={draft[key]} disabled={saving || disabled} onChange={(event) => change(key, event.target.checked)}>
+                                {label}
+                            </Checkbox>
+                        ))}
+                    </div>
+                    {!draft.emailRegistration && !draft.smsRegistration && !draft.smsAndEmailRegistration ? (
+                        <p className="admin-access-verification-warning" role="status">
+                            未提供注册验证方式，新用户将无法完成注册。
+                        </p>
+                    ) : null}
+                    {fields.slice(3).map(({ key, label }) => (
+                        <div key={key} className="admin-access-registration-policy">
+                            <div className="admin-access-policy-copy">
+                                <strong>{label}</strong>
+                                <p>{key === "emailLogin" ? "启用前需配置并开启邮件服务。" : "启用前需配置登录场景的短信渠道。"}</p>
+                            </div>
+                            <Switch aria-label={label} checked={draft[key]} disabled={saving || disabled} onChange={(checked) => change(key, checked)} />
                         </div>
                     ))}
                 </div>
