@@ -5,7 +5,7 @@ import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
 import { teamIdFromPath, teamKeys } from "@/lib/team-query-keys";
 import { listTeams } from "@/services/api/teams";
 import { useUserStore } from "@/stores/use-user-store";
-import { openSpaceDirectory } from "./team-space-directory";
+import { TeamSpacePopover } from "./team-space-directory";
 
 export function TeamSpaceSwitcher({ collapsed, onNavigate }: { collapsed: boolean; onNavigate: () => void }) {
     const userId = useUserStore((state) => state.user?.id || "");
@@ -18,26 +18,18 @@ export function TeamSpaceSwitcher({ collapsed, onNavigate }: { collapsed: boolea
     const label = teamId ? (team && team.name) || "团队空间" : "个人空间";
     const Icon = teamId ? UsersRound : UserRound;
     return (
-        <button
-            type="button"
-            className="app-workspace-sidebar-brand-button min-w-0"
-            aria-label={`切换空间：${label}`}
-            aria-haspopup="dialog"
-            title={team && team.parentName ? `${team.parentName} / ${label}` : label}
-            onClick={() => {
-                onNavigate();
-                openSpaceDirectory();
-            }}
-        >
-            <span className="space-directory-icon">
-                <Icon strokeWidth={1.65} aria-hidden />
-            </span>
-            {!collapsed ? (
-                <>
-                    <span className="truncate font-medium">{label}</span>
-                    <ChevronsUpDown className="ml-auto size-3.5 shrink-0 opacity-45" strokeWidth={1.65} aria-hidden />
-                </>
-            ) : null}
-        </button>
+        <TeamSpacePopover onNavigate={onNavigate} placement="rightTop">
+            <button type="button" className="app-workspace-sidebar-brand-button min-w-0" aria-label={`切换空间：${label}`} aria-haspopup="dialog" title={team && team.parentName ? `${team.parentName} / ${label}` : label}>
+                <span className="space-directory-icon">
+                    <Icon strokeWidth={1.65} aria-hidden />
+                </span>
+                {!collapsed ? (
+                    <>
+                        <span className="truncate font-medium">{label}</span>
+                        <ChevronsUpDown className="ml-auto size-3.5 shrink-0 opacity-45" strokeWidth={1.65} aria-hidden />
+                    </>
+                ) : null}
+            </button>
+        </TeamSpacePopover>
     );
 }

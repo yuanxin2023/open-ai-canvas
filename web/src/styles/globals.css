@@ -55,6 +55,14 @@
     --palette-status-loading: #2563eb;
     --palette-status-warning: #d97706;
 
+    /* 用户确认的空间菜单局部色板，不改变工作台主操作颜色。 */
+    --palette-space-menu-accent-light: #7964b5;
+    --palette-space-menu-accent-dark: #c1a9f2;
+    --palette-space-menu-selected-light: #f3f0fa;
+    --palette-space-menu-selected-dark: #302b3c;
+    --palette-space-menu-field-light: #f7f7f9;
+    --palette-space-menu-field-dark: #29292f;
+
     /* 顶部常驻通知条主题色：按「通知类型」区分底色（类型定义见 lib/announcements/banner-notice）
        两档取值都由白字对比度反推——light 档 ≥ 4.5:1（WCAG AA 正文），dark 档约 8.5:1（压暗避免刺眼）*/
     --palette-banner-notice-500: #5c67e2; /* 公告 · 白字 4.67:1 */
@@ -27680,6 +27688,9 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     --user-ink-soft: color-mix(in srgb, var(--user-ink) 52%, transparent);
     --user-accent: var(--workspace-accent);
     --user-accent-soft: var(--control-selected-bg);
+    --user-space-menu-accent: var(--palette-space-menu-accent-light);
+    --user-space-menu-selected: var(--palette-space-menu-selected-light);
+    --user-space-menu-field: var(--palette-space-menu-field-light);
     --user-shadow-card: none;
     --user-shadow-hover: none;
     --user-radius-card: 16px;
@@ -27719,6 +27730,9 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     --user-border: rgba(255, 255, 255, 0.09);
     --user-border-strong: rgba(255, 255, 255, 0.16);
     --user-ink: #f3f3f5;
+    --user-space-menu-accent: var(--palette-space-menu-accent-dark);
+    --user-space-menu-selected: var(--palette-space-menu-selected-dark);
+    --user-space-menu-field: var(--palette-space-menu-field-dark);
     --user-ink-muted: color-mix(in srgb, var(--user-ink) 72%, transparent);
     --user-ink-soft: color-mix(in srgb, var(--user-ink) 56%, transparent);
     --user-shadow-card: none;

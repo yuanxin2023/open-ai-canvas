@@ -11,7 +11,6 @@ import { workspaceAgentPage } from "@/lib/agent-page-context";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { TeamInvitationCenter } from "@/components/layout/team-invitation-center";
-import { TeamSpaceDirectoryHost } from "@/components/layout/team-space-directory";
 import { AgentPageActivity } from "@/components/layout/agent-page-activity";
 import { getFeatureAvailability } from "@/services/api/auth";
 import "@/styles/workspace-product.css";
@@ -123,7 +122,6 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             {userId ? <AgentPageActivity /> : null}
             {!adminWorkspace && userId && teamsEnabled ? (
                 <>
-                    <TeamSpaceDirectoryHost key={`directory:${userId}`} userId={userId} />
                     <TeamInvitationCenter key={userId} />
                 </>
             ) : null}

@@ -35,7 +35,8 @@ const { createMemoryRouter, RouterProvider } = await import("react-router");
 const { apiClient } = await import("@/services/api/request");
 const { AssetsBatchBar } = await import("@/pages/assets/asset-library-panels");
 const { TeamInvitationCenter } = await import("@/components/layout/team-invitation-center");
-const { PersonalSpaceCreditOverview, TeamSpaceDirectoryHost, openSpaceDirectory } = await import("@/components/layout/team-space-directory");
+const { PersonalSpaceCreditOverview } = await import("@/components/layout/team-space-directory");
+const { TeamSpaceSwitcher } = await import("@/components/layout/team-space-switcher");
 const { WorkspaceTopBar } = await import("@/components/layout/workspace-top-bar");
 const { useUserStore, defaultFeatureAvailability } = await import("@/stores/use-user-store");
 const originalAdapter = apiClient.defaults.adapter;
@@ -64,12 +65,13 @@ test("personal overview distinguishes assigned and pooled funds, filters same-na
         return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: { personal: { availableMicrocredits: 0, reservedMicrocredits: 80_000_000 }, spaces } } };
     };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let navigationCount = 0;
     function Home() {
         const enabled = useUserStore((state) => state.features.teamsEnabled);
         return (
             <>
                 <PersonalSpaceCreditOverview />
-                {enabled && <TeamSpaceDirectoryHost userId={user.id} />}
+                {enabled && <TeamSpaceSwitcher collapsed={false} onNavigate={() => navigationCount++} />}
             </>
         );
     }
@@ -103,10 +105,13 @@ test("personal overview distinguishes assigned and pooled funds, filters same-na
         expect(rows[0]?.textContent).toContain("0 积分");
         expect(rows[2]?.textContent).toContain("星河 · 小组300 积分公共待分配 70");
         await act(async () => {
-            openSpaceDirectory();
+            host.querySelector<HTMLButtonElement>('button[aria-label="切换空间：个人空间"]')!.click();
         });
         await settle();
         const dialog = document.querySelector('[role="dialog"]')!;
+        expect(dialog.closest(".ant-popover")).not.toBeNull();
+        expect(document.querySelector(".ant-modal")).toBeNull();
+        expect(navigationCount).toBe(0);
         expect(dialog.querySelector('[aria-current="location"]')?.textContent).toContain("个人空间");
         const search = dialog.querySelector<HTMLInputElement>('input[aria-label="搜索空间"]')!;
         await act(async () => {
@@ -118,6 +123,7 @@ test("personal overview distinguishes assigned and pooled funds, filters same-na
         expect(filtered[1]?.textContent).toContain("剪辑组");
         await act(async () => filtered[1]!.click());
         expect(router.state.location.pathname).toBe("/teams/ag");
+        expect(navigationCount).toBe(1);
         expect(new Set(requests)).toEqual(new Set(["/teams/credit-overview"]));
     } finally {
         await act(async () => root.unmount());

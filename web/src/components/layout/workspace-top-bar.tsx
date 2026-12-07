@@ -19,7 +19,7 @@ import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { workspacePageTitleKey } from "@/lib/workspace-page-title";
 import { teamCredits, teamIdFromPath } from "@/lib/team-query-keys";
 import { TeamInvitationTrigger } from "./team-invitation-center";
-import { openSpaceDirectory } from "./team-space-directory";
+import { TeamSpacePopover } from "./team-space-directory";
 
 export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar, sidebarTriggerRef }: { sidebarOpen: boolean; onToggleSidebar: () => void; sidebarTriggerRef?: Ref<HTMLButtonElement> }) {
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
@@ -79,12 +79,14 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar, sidebarTriggerRe
                 {creditsEnabled && user && (
                     <div className="app-workspace-topbar-wallet">
                         {teamsEnabled && user ? (
-                            <button type="button" className="app-workspace-topbar-credit-pill space-credit-pill" aria-haspopup="dialog" aria-label={spaceLabel} title={spaceLabel} onClick={openSpaceDirectory}>
-                                <BalanceMark aria-hidden />
-                                <span>{spaceTitle}</span>
-                                <strong>{spaceBalance}</strong>
-                                {teamTotal && <small>{teamTotal}</small>}
-                            </button>
+                            <TeamSpacePopover placement="bottomRight">
+                                <button type="button" className="app-workspace-topbar-credit-pill space-credit-pill" aria-haspopup="dialog" aria-label={spaceLabel} title={spaceLabel}>
+                                    <BalanceMark aria-hidden />
+                                    <span>{spaceTitle}</span>
+                                    <strong>{spaceBalance}</strong>
+                                    {teamTotal && <small>{teamTotal}</small>}
+                                </button>
+                            </TeamSpacePopover>
                         ) : (
                             <button type="button" className="app-workspace-topbar-credit-pill" aria-label={t("shell.openWallet", { balance: spaceBalance })} onClick={() => openWorkspaceWallet()}>
                                 <BalanceMark aria-hidden />

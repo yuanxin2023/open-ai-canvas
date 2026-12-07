@@ -36,6 +36,8 @@ ui/base/buttons/
 
 ## 3. Token 义务（含 BoardUI 深度扩展；数值以 composio-brand-package 为权威源）
 
+空间切换菜单使用用户确认方案的局部配色：`--palette-space-menu-*`（明暗原始色）→ `--user-space-menu-*`（标记、选中与搜索角色）→ `--space-menu-*`（菜单组件）。不复用主操作色表达空间选中；其余尺寸、圆角与阴影消费现有 token。
+
 - **数值权威源**：新 token 的色值/字号/间距/圆角一律取自规范包（`tokens.json` 优先，`DESIGN.md`/`theme.css` 对照），先翻译进 globals.css 三层 token 再被组件消费；禁止组件/页面直写规范包裸值。字体采用 Inter + 开源等宽（不采用规范包 abcDiatype）。
 
 - 只消费三层 token（Primitive→Semantic→Component 的 `var(--*)` 或其 Tailwind 映射）；**禁止裸 `text-[Npx]`、裸圆角、硬编码色**。

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { cloneElement, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, type InputRef } from "antd";
-import { ArrowUpRight, Building2, Check, Layers2, Plus, Search, UserRound, UsersRound, Wallet } from "lucide-react";
+import { Alert, Button, Input, Popover, type InputRef } from "antd";
+import { ArrowUpRight, Building2, Check, Layers2, Plus, Search, UserRound, UsersRound, Wallet, X } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { AppModal } from "@/components/ui/product/app-modal";
+import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
 import { teamCredits, teamIdFromPath, teamKeys } from "@/lib/team-query-keys";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
@@ -11,16 +11,13 @@ import { listTeams, type SpaceCreditOverview, type TeamSpaceCredit } from "@/ser
 import { useUserStore } from "@/stores/use-user-store";
 import "./team-spaces.css";
 
-const DIRECTORY_EVENT = "teams:open-space-directory";
-export const openSpaceDirectory = () => window.dispatchEvent(new Event(DIRECTORY_EVENT));
-
 type SpaceRow = { id: string; name: string; parentId?: string; parentName?: string; role?: TeamSpaceCredit["role"]; availableMicrocredits?: number; poolAvailableMicrocredits?: number };
 
 function creditRows(overview: SpaceCreditOverview): SpaceRow[] {
     return overview.spaces.map((space) => ({ ...space, id: space.teamId }));
 }
 
-function SpaceRows({ spaces, personalBalance, filter = "", activeId, onChoose }: { spaces: SpaceRow[]; personalBalance?: number; filter?: string; activeId?: string; onChoose: (id: string) => void }) {
+function SpaceRows({ spaces, personalBalance, filter = "", activeId, compactLabels = false, onChoose }: { spaces: SpaceRow[]; personalBalance?: number; filter?: string; activeId?: string; compactLabels?: boolean; onChoose: (id: string) => void }) {
     const needle = filter.trim().toLocaleLowerCase();
     const children = new Map<string, SpaceRow[]>();
     for (const space of spaces) {
@@ -51,7 +48,7 @@ function SpaceRows({ spaces, personalBalance, filter = "", activeId, onChoose }:
                             <span className="space-directory-name">
                                 <strong>{space.name}</strong>
                                 <small>
-                                    {space.parentId ? `${space.parentName} · 小组` : space.id ? "公司 / 独立团队" : "个人钱包"}
+                                    {space.parentId ? `${space.parentName} · 小组` : space.id ? (compactLabels ? "公司空间" : "公司 / 独立团队") : compactLabels ? "个人账户" : "个人钱包"}
                                     {space.role === "owner" ? " · 所有者" : ""}
                                 </small>
                             </span>
@@ -72,58 +69,93 @@ function SpaceRows({ spaces, personalBalance, filter = "", activeId, onChoose }:
     );
 }
 
-export function TeamSpaceDirectoryHost({ userId }: { userId: string }) {
+export function TeamSpacePopover({ children, onNavigate, placement = "bottomLeft" }: { children: ReactElement<ButtonHTMLAttributes<HTMLButtonElement>>; onNavigate?: () => void; placement?: "bottomLeft" | "bottomRight" | "rightTop" }) {
+    const [open, setOpen] = useState(false);
+    const [inDrawer, setInDrawer] = useState(false);
+    const { pathname } = useLocation();
+    const userId = useUserStore((state) => state.user?.id || "");
+    const id = useId();
+    const popoverRef = usePopoverAnchorAlign(open);
+    useEffect(() => setOpen(false), [pathname, userId]);
+    const close = () => {
+        setOpen(false);
+        popoverRef.current?.nativeElement?.focus();
+    };
+    return (
+        <Popover
+            ref={popoverRef}
+            open={open}
+            onOpenChange={(visible) => {
+                if (visible) setInDrawer(Boolean(popoverRef.current?.nativeElement?.closest(".ant-drawer-body")));
+                setOpen(visible);
+            }}
+            trigger="click"
+            placement={inDrawer && placement === "rightTop" ? "bottomLeft" : placement}
+            align={!inDrawer && placement === "rightTop" ? { offset: [0, 0], targetOffset: [0, "-100%"] } : undefined}
+            rootClassName="workspace-space-popover"
+            destroyOnHidden
+            getPopupContainer={(trigger) => trigger.closest<HTMLElement>(".ant-drawer-body") || document.body}
+            content={<TeamSpaceDirectory key={userId} id={id} userId={userId} onClose={close} onNavigate={onNavigate} />}
+        >
+            {cloneElement(children, { "aria-haspopup": "dialog", "aria-expanded": open, "aria-controls": open ? id : undefined })}
+        </Popover>
+    );
+}
+
+function TeamSpaceDirectory({ id, userId, onClose, onNavigate }: { id: string; userId: string; onClose: () => void; onNavigate?: () => void }) {
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const overview = useSpaceCreditOverview();
-    const [open, setOpen] = useState(false);
     const [search, setSearch] = useState("");
     const searchRef = useRef<InputRef>(null);
+    useEffect(() => {
+        searchRef.current?.focus();
+    }, []);
     const { pathname } = useLocation();
     const navigate = useNavigate();
     const client = useQueryClient();
-    const list = useQuery({ queryKey: teamKeys.list(userId), queryFn: ({ signal }) => listTeams(signal), enabled: open && !creditsEnabled, staleTime: 15_000 });
+    const list = useQuery({ queryKey: teamKeys.list(userId), queryFn: ({ signal }) => listTeams(signal), enabled: Boolean(userId) && !creditsEnabled, staleTime: 15_000 });
     useEffect(() => {
-        const show = () => {
-            setSearch("");
-            setOpen(true);
-        };
         const refresh = () => void client.invalidateQueries({ queryKey: teamKeys.credits(userId) });
-        window.addEventListener(DIRECTORY_EVENT, show);
         window.addEventListener("wallet:updated", refresh);
         return () => {
-            window.removeEventListener(DIRECTORY_EVENT, show);
             window.removeEventListener("wallet:updated", refresh);
         };
     }, [client, userId]);
     useEffect(() => {
-        if (open && creditsEnabled) void client.invalidateQueries({ queryKey: teamKeys.credits(userId) });
-    }, [client, creditsEnabled, open, userId]);
+        if (creditsEnabled) void client.invalidateQueries({ queryKey: teamKeys.credits(userId) });
+    }, [client, creditsEnabled, userId]);
     const goto = (path: string) => {
-        setOpen(false);
+        onClose();
+        onNavigate?.();
         navigate(path);
     };
     const query = creditsEnabled ? overview : list;
     const spaces = creditsEnabled ? overview.data && creditRows(overview.data) : list.data;
     return (
-        <AppModal
-            centered
-            title="切换空间"
-            open={open}
-            onCancel={() => setOpen(false)}
-            width={560}
-            afterOpenChange={(visible) => {
-                if (visible) searchRef.current?.focus();
+        <section
+            id={id}
+            role="dialog"
+            aria-label="切换空间"
+            onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onClose();
+                }
             }}
-            footer={null}
         >
             <div className="space-directory">
-                <Input ref={searchRef} allowClear prefix={<Search className="size-4 text-muted-foreground" aria-hidden />} aria-label="搜索空间" placeholder="搜索个人空间、公司或小组" value={search} onChange={(event) => setSearch(event.target.value)} />
-                {creditsEnabled ? <p className="space-directory-caption">右侧为你在该空间的可用额度。公共积分须先分配给成员。</p> : null}
+                <header className="space-directory-header">
+                    <h2>切换空间</h2>
+                    <Button type="text" size="small" aria-label="关闭空间切换" icon={<X className="size-4" />} onClick={onClose} />
+                </header>
+                <Input className="space-directory-search" ref={searchRef} allowClear prefix={<Search aria-hidden />} aria-label="搜索空间" placeholder="搜索空间" value={search} onChange={(event) => setSearch(event.target.value)} />
                 <div className="space-directory-scroll">
                     {query.isError ? (
                         <Alert type="error" title="空间列表读取失败" description={query.error.message} action={<Button onClick={() => void query.refetch()}>重试</Button>} />
                     ) : spaces ? (
                         <SpaceRows
+                            compactLabels
                             spaces={spaces}
                             personalBalance={creditsEnabled ? overview.data?.personal.availableMicrocredits : undefined}
                             filter={search}
@@ -145,7 +177,8 @@ export function TeamSpaceDirectoryHost({ userId }: { userId: string }) {
                             type="text"
                             icon={<Wallet className="size-4" />}
                             onClick={() => {
-                                setOpen(false);
+                                onClose();
+                                onNavigate?.();
                                 openWorkspaceWallet();
                             }}
                         >
@@ -154,7 +187,7 @@ export function TeamSpaceDirectoryHost({ userId }: { userId: string }) {
                     ) : null}
                 </footer>
             </div>
-        </AppModal>
+        </section>
     );
 }
 

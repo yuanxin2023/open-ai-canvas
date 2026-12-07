@@ -11,7 +11,7 @@ describe("workspace credit entry", () => {
 
         expect(popover).toContain("<WorkspaceCreditGiftMark />");
         expect(topBar).not.toContain("useThemePack");
-        expect(topBar).toContain("openSpaceDirectory");
+        expect(topBar).toContain("TeamSpacePopover");
         expect(canvas).toContain("<WorkspaceCreditPopover key={user.id} userId={user.id} />");
         expect(canvas).not.toContain("Coins");
         expect(popover).toContain('"app-workspace-credit-button"');

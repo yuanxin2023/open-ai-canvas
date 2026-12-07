@@ -1,8 +1,151 @@
 .space-directory {
     display: grid;
-    gap: var(--space-3);
+    gap: calc(var(--space-3) - var(--space-half));
+    width: min(18rem, calc(100vw - var(--space-6) * 2));
+    max-width: 100%;
 }
-.space-directory-caption,
+.workspace-space-popover {
+    max-width: 100%;
+    --space-menu-accent: var(--user-space-menu-accent);
+    --space-menu-selected: var(--user-space-menu-selected);
+    --space-menu-field: var(--user-space-menu-field);
+}
+.space-directory-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-inline: calc(var(--space-half) * 1.5);
+}
+.space-directory-header h2 {
+    margin: 0;
+    font-size: var(--fs-ui);
+    font-weight: 500;
+    color: var(--user-ink);
+}
+
+@layer utilities {
+    .workspace-space-popover .ant-popover-container {
+        background: var(--user-surface-raised) !important;
+        border: 1px solid var(--user-panel-divider) !important;
+        border-radius: var(--user-radius-card) !important;
+        box-shadow: var(--shadow-lg) !important;
+        padding: var(--space-3) !important;
+    }
+
+    .workspace-space-popover .space-directory-header .ant-btn {
+        width: var(--space-6);
+        height: var(--space-6);
+        color: var(--user-ink-soft);
+    }
+
+    .workspace-space-popover .space-directory .space-directory-search {
+        min-height: var(--space-8) !important;
+        padding: calc(var(--space-1) + var(--space-half) / 2) calc(var(--space-3) - var(--space-half)) !important;
+        border: 1px solid var(--user-panel-divider) !important;
+        border-radius: var(--user-radius-button) !important;
+        background: var(--space-menu-field) !important;
+        box-shadow: none !important;
+    }
+
+    .workspace-space-popover .space-directory .space-directory-search:focus-within {
+        border-color: color-mix(in srgb, var(--space-menu-accent) 42%, transparent) !important;
+    }
+
+    .workspace-space-popover .space-directory-search .ant-input {
+        font-size: var(--fs-caption) !important;
+        background: transparent !important;
+    }
+
+    .workspace-space-popover .space-directory-search .ant-input-prefix {
+        color: var(--user-ink-soft);
+        margin-inline-end: calc(var(--space-1) + var(--space-half));
+    }
+
+    .workspace-space-popover .space-directory-search .ant-input-prefix svg {
+        width: var(--fs-body);
+        height: var(--fs-body);
+    }
+
+    .workspace-space-popover .space-directory-footer .ant-btn {
+        height: calc(var(--space-7) + var(--space-half));
+        padding-inline: var(--space-2);
+        font-size: var(--fs-caption);
+        font-weight: 400;
+        color: var(--user-ink-muted);
+        border-radius: var(--user-radius-button);
+    }
+
+    .workspace-space-popover .space-directory-footer .ant-btn svg {
+        width: var(--fs-body);
+        height: var(--fs-body);
+        stroke-width: 1.6;
+    }
+}
+
+.workspace-space-popover .space-directory-rows {
+    gap: calc(var(--space-half) * 1.5);
+}
+
+.workspace-space-popover .space-directory-row {
+    min-height: calc(var(--space-12) + var(--space-2));
+    padding: var(--space-2) calc(var(--space-3) - var(--space-half));
+    gap: calc(var(--space-3) - var(--space-half));
+    border-radius: var(--user-radius-button);
+    color: var(--user-ink);
+}
+
+.workspace-space-popover .space-directory-row:hover {
+    background: var(--user-surface-muted);
+}
+
+.workspace-space-popover .space-directory-row[aria-current] {
+    background: var(--space-menu-selected);
+}
+
+.workspace-space-popover .space-directory-icon {
+    width: var(--space-7);
+    height: var(--space-7);
+    border-radius: var(--user-radius-button);
+    background: var(--space-menu-field);
+    color: var(--user-ink-muted);
+}
+
+.workspace-space-popover .space-directory-icon svg {
+    stroke-width: 1.6;
+}
+
+.workspace-space-popover .space-directory-row[aria-current] .space-directory-icon {
+    background: color-mix(in srgb, var(--space-menu-accent) 12%, transparent);
+    color: var(--space-menu-accent);
+}
+
+.workspace-space-popover .space-directory-name,
+.workspace-space-popover .space-directory-amount {
+    gap: calc(var(--space-half) * 1.5);
+}
+
+.workspace-space-popover .space-directory-name strong,
+.workspace-space-popover .space-directory-amount strong {
+    font-weight: 500;
+}
+
+.workspace-space-popover .space-directory-row small {
+    color: var(--user-ink-soft);
+    font-size: var(--fs-label);
+    line-height: 1.5;
+}
+
+.workspace-space-popover .space-directory-row > svg {
+    width: var(--fs-ui);
+    height: var(--fs-ui);
+    color: var(--space-menu-accent);
+}
+
+.workspace-space-popover .space-directory-footer {
+    padding-top: var(--space-2);
+    border-color: var(--user-panel-divider);
+}
 .space-credit-home header p {
     color: var(--workspace-text-muted);
     font-size: var(--fs-caption);
