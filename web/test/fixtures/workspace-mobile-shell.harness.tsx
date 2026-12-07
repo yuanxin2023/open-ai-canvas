@@ -36,7 +36,7 @@ mock.module("@/components/layout/system-announcement-center", () => ({
         </button>
     ),
 }));
-mock.module("@/components/layout/workspace-credit-popover", () => ({ WorkspaceCreditPopover: () => <button className="app-workspace-credit-button">123456</button> }));
+mock.module("@/components/layout/workspace-credit-popover", () => ({ WorkspaceCreditPopover: ({ children }: { children?: import("react").ReactNode }) => children ?? <button className="app-workspace-credit-button">123456</button> }));
 mock.module("@/components/layout/workspace-account-menu", () => ({
     WorkspaceAccountMenu: () => (
         <button aria-label="账户" className="app-workspace-topbar-icon-button">

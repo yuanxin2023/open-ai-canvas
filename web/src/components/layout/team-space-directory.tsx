@@ -115,13 +115,6 @@ function TeamSpaceDirectory({ id, userId, onClose, onNavigate }: { id: string; u
     const client = useQueryClient();
     const list = useQuery({ queryKey: teamKeys.list(userId), queryFn: ({ signal }) => listTeams(signal), enabled: Boolean(userId) && !creditsEnabled, staleTime: 15_000 });
     useEffect(() => {
-        const refresh = () => void client.invalidateQueries({ queryKey: teamKeys.credits(userId) });
-        window.addEventListener("wallet:updated", refresh);
-        return () => {
-            window.removeEventListener("wallet:updated", refresh);
-        };
-    }, [client, userId]);
-    useEffect(() => {
         if (creditsEnabled) void client.invalidateQueries({ queryKey: teamKeys.credits(userId) });
     }, [client, creditsEnabled, userId]);
     const goto = (path: string) => {

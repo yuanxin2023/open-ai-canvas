@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { TopbarFeedbackButton } from "@/components/feedback/topbar-feedback-button";
 import { SystemAnnouncementCenter } from "@/components/layout/system-announcement-center";
 import { WorkspaceAccountMenu } from "@/components/layout/workspace-account-menu";
+import { WorkspaceCreditPopover } from "@/components/layout/workspace-credit-popover";
 import { WorkspaceTopBarExtensionSlot } from "@/components/layout/workspace-top-bar-extension";
 import { WorkspaceTopBarCheckin } from "@/components/layout/workspace-top-bar-checkin";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
@@ -78,7 +79,7 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar, sidebarTriggerRe
             <div className="app-workspace-topbar-actions">
                 {creditsEnabled && user && (
                     <div className="app-workspace-topbar-wallet">
-                        {teamsEnabled && user ? (
+                        {teamsEnabled && teamId ? (
                             <TeamSpacePopover placement="bottomRight">
                                 <button type="button" className="app-workspace-topbar-credit-pill space-credit-pill" aria-haspopup="dialog" aria-label={spaceLabel} title={spaceLabel}>
                                     <BalanceMark aria-hidden />
@@ -88,11 +89,14 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar, sidebarTriggerRe
                                 </button>
                             </TeamSpacePopover>
                         ) : (
-                            <button type="button" className="app-workspace-topbar-credit-pill" aria-label={t("shell.openWallet", { balance: spaceBalance })} onClick={() => openWorkspaceWallet()}>
-                                <BalanceMark aria-hidden />
-                                <span>{t("shell.credits")}</span>
-                                <strong>{spaceBalance}</strong>
-                            </button>
+                            <WorkspaceCreditPopover key={user.id} userId={user.id} trigger="click">
+                                <button type="button" className={`app-workspace-topbar-credit-pill${teamsEnabled ? " space-credit-pill" : ""}`} aria-label={`查看积分与兑换码，当前余额 ${spaceBalance}`} aria-haspopup="dialog">
+                                    <BalanceMark aria-hidden />
+                                    <span>{teamsEnabled ? spaceTitle : t("shell.credits")}</span>
+                                    <strong>{spaceBalance}</strong>
+                                    {teamTotal && <small>{teamTotal}</small>}
+                                </button>
+                            </WorkspaceCreditPopover>
                         )}
                         {teamsEnabled && teamId ? (
                             <Link className="app-workspace-topbar-topup" to={`/teams/${encodeURIComponent(teamId)}/wallet`}>
