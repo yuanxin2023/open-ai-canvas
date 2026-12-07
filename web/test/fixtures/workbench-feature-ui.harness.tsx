@@ -81,12 +81,12 @@ async function render(ui: React.ReactNode) {
     });
 }
 
-test("closed entries preserve local home, canvas, prompts and skill visibility rules", () => {
+test("closed entries preserve home and canvas while hiding prompts and unavailable skills", () => {
     const { groups } = buildNav({ ...defaultFeatureAvailability, skillLibraryEnabled: false });
     const items = groups.flatMap((group) => group.items);
     expect(items.find((item) => item.id === "home")?.to).toBe("/?home=1");
     expect(items.find((item) => item.id === "canvas")?.to).toBe("/canvas");
-    expect(items.find((item) => item.id === "prompts")?.to).toBe("/prompts");
+    expect(items.some((item) => item.id === "prompts")).toBe(false);
     expect(items.some((item) => item.id === "skills")).toBe(false);
     expect(items.some((item) => item.id.startsWith("toolbox-"))).toBe(false);
 });
