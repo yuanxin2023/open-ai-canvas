@@ -1,7 +1,7 @@
 /* 创作首页「发现广场」：沿用灵感大厅视觉节奏与胶囊工具栏，提供 5 列竖版画布卡与预览弹窗。 */
 .discover-hall {
     min-width: 0;
-    width: min(1180px, 100%);
+    width: min(var(--creation-hall-max-width, 1180px), 100%);
     margin: var(--space-8) auto 0;
     scroll-margin-block-start: var(--space-24);
     color: var(--user-ink);

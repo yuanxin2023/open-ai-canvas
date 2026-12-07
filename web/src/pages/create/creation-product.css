@@ -589,6 +589,8 @@ html:not(.dark) .creation-mode-pill-indicator {
 
 /* Studio Bento Grid (Spotlight + Skills 2x2 + Capabilities Matrix) */
 .creation-studio-bento {
+    min-width: 0;
+    width: 100%;
     display: grid;
     grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.06fr) minmax(0, 2.02fr);
     gap: 12px;

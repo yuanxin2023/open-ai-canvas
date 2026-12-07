@@ -1,7 +1,7 @@
 /* 创作首页中的灵感大厅：单行胶囊头部 + 五列贴边媒体卡，保留完整筛选与管理。 */
 .inspiration-hall {
     min-width: 0;
-    width: min(1180px, 100%);
+    width: min(var(--creation-hall-max-width, 1180px), 100%);
     margin: var(--space-8) auto 0;
     scroll-margin-block-start: var(--space-24);
     color: var(--user-ink);
@@ -41,6 +41,8 @@
 }
 
 .inspiration-hall-actions {
+    min-width: 0;
+    max-width: 100%;
     display: flex;
     flex-wrap: wrap;
     flex-shrink: 0;

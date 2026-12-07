@@ -2033,7 +2033,7 @@ function CreationPageContent() {
                             )}
                             {workspaceTeamId ? <CreationRecentCanvases onRequireLogin={() => void openAuth()} /> : null}
                             {!workspaceTeamId && effectiveHomeHallMode === "both" ? (
-                                <div className="mx-auto mt-8 flex w-[min(1180px,100%)] items-center justify-between gap-3">
+                                <div className="mx-auto mt-8 flex w-full min-w-0 items-center justify-between gap-3">
                                     <SegmentedControl
                                         ariaLabel="切换发现广场与灵感大厅"
                                         value={bothActiveHall}
