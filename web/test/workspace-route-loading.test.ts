@@ -80,7 +80,7 @@ describe("workspace route loading", () => {
         expect(topBar).toContain("workspacePageTitleKey(pathname)");
         expect(topBar).toContain("{pageTitle}");
         expect(source("../src/lib/workspace-page-title.ts")).toContain('prompts: "local.nav.prompts"');
-        expect(topBar).toContain('<Link to="/"');
+        expect(topBar).toContain('<Link to="/?home=1"');
         expect(topBar).toContain("<ChevronRight aria-hidden />");
     });
 
