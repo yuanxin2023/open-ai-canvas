@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, App, Button, Descriptions, Input, Skeleton, Tabs, Typography } from "antd";
 import { AdminEmpty, AdminStatusBadge } from "@/pages/admin/components/admin-ui";
-import { Activity, Check, Copy, Clipboard, HardDriveUpload, Link2, RefreshCw, Save, Video } from "lucide-react";
+import { Check, ChevronRight, Copy, Link2, Maximize2, Minimize2, RefreshCw, Save } from "lucide-react";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import { ApiLogGenerationContent } from "./api-log-generation-content";
 import { formatCredits } from "@/constant/credits";
@@ -9,8 +9,9 @@ import { hasAdminPermission } from "@/lib/admin-permissions";
 import { getAdminApiLog, getAdminApiLogByBillingOrder, queryAdminApiLogTask, recoverAdminApiLogTaskMedia, recoverAdminApiLogVideoByURL, type ApiCallLog } from "@/services/api/auth";
 import { useUserStore } from "@/stores/use-user-store";
 import { AdminUserDetailModal } from "./admin-user-detail-drawer";
-import { mediaDeliverySummary } from "@/lib/generation-task-display";
+import { mediaDeliverySummary, statusLabel } from "@/lib/generation-task-display";
 import { capabilityText, requestKindText, logStatus, logBillingLabel, videoRecoveryAvailable } from "../logs/log-view";
+import "../logs/logs-page.css";
 
 export function ApiLogDetailModal({ logId = null, billingOrderId = null, onClose, onLogUpdated }: { logId?: string | null; billingOrderId?: string | null; onClose: () => void; onLogUpdated?: (log: ApiCallLog) => void }) {
     const { message, modal } = App.useApp();
@@ -19,13 +20,17 @@ export function ApiLogDetailModal({ logId = null, billingOrderId = null, onClose
     const [log, setLog] = useState<ApiCallLog | null>(null);
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const requestVersion = useRef(0);
     const [querying, setQuerying] = useState(false);
     const [providerRequestId, setProviderRequestId] = useState("");
     const [videoURL, setVideoURL] = useState("");
     const [resultText, setResultText] = useState("");
 
     const refresh = async (id: string) => {
+        const version = requestVersion.current;
         const refreshed = await getAdminApiLog(id);
+        if (version !== requestVersion.current) return refreshed.log;
         setLog(refreshed.log);
         setProviderRequestId(refreshed.log.providerRequestId || "");
         onLogUpdated?.(refreshed.log);
@@ -33,6 +38,8 @@ export function ApiLogDetailModal({ logId = null, billingOrderId = null, onClose
     };
 
     useEffect(() => {
+        requestVersion.current += 1;
+        setRefreshing(false);
         setSelectedUserId(null);
         if (!logId && !billingOrderId) {
             setLog(null);
@@ -54,6 +61,7 @@ export function ApiLogDetailModal({ logId = null, billingOrderId = null, onClose
             .finally(() => active && setLoading(false));
         return () => {
             active = false;
+            requestVersion.current += 1;
         };
     }, [billingOrderId, logId, message]);
 
@@ -129,27 +137,60 @@ export function ApiLogDetailModal({ logId = null, billingOrderId = null, onClose
     };
 
     const outcome = log && logStatus(log);
-    const title = outcome ? `请求日志详情 · ${outcome.label}` : "请求日志详情";
+    const close = () => {
+        setSelectedUserId(null);
+        onClose();
+    };
+    const refreshDetail = async () => {
+        if (!log || refreshing || querying) return;
+        const version = requestVersion.current;
+        setRefreshing(true);
+        try {
+            await refresh(log.id);
+        } catch (error) {
+            if (version === requestVersion.current) message.error(error instanceof Error ? error.message : "刷新请求详情失败");
+        } finally {
+            if (version === requestVersion.current) setRefreshing(false);
+        }
+    };
 
     return (
         <>
             <AdminModal
-                title={title}
+                title={
+                    <div className="api-log-detail-title">
+                        <span>请求详情</span>
+                        {outcome && <AdminStatusBadge label={`请求${outcome.label}`} tone={outcome.tone} title={log?.providerStatus} />}
+                        <Button className="api-log-detail-refresh" type="text" size="small" icon={<RefreshCw className="size-3.5" />} loading={refreshing} disabled={!log || loading || querying} onClick={() => void refreshDetail()}>
+                            刷新详情
+                        </Button>
+                    </div>
+                }
                 open={Boolean(logId || billingOrderId)}
+                onCancel={close}
                 centered
-                width="min(1200px, calc(100vw - 32px))"
-                onCancel={() => {
-                    setSelectedUserId(null);
-                    onClose();
-                }}
-                footer={null}
-                rootClassName="admin-api-log-detail-modal"
-                styles={{ body: { maxHeight: "min(76vh, 760px)", overflowX: "hidden", overflowY: "auto" } }}
+                flush
+                width="min(1160px, calc(100vw - 32px))"
+                rootClassName="api-log-detail-modal"
+                footer={
+                    <div className="api-log-detail-footer">
+                        <div className="api-log-detail-footer-request">
+                            {log && (
+                                <>
+                                    <span>请求 ID</span>
+                                    <CopyValue value={log.id} />
+                                </>
+                            )}
+                        </div>
+                        <Button onClick={close}>关闭</Button>
+                    </div>
+                }
             >
                 {loading ? (
-                    <Skeleton active paragraph={{ rows: 12 }} />
+                    <Skeleton active paragraph={{ rows: 10 }} />
                 ) : log ? (
                     <LogDetail
+                        key={log.id}
                         log={log}
                         providerRequestId={providerRequestId}
                         videoURL={videoURL}
@@ -188,118 +229,132 @@ type LogDetailProps = {
 function LogDetail({ log, providerRequestId, videoURL, resultText, querying, onProviderRequestIdChange, onVideoURLChange, onQuery, onRecoverURL, onViewUser, onRecoverMedia }: LogDetailProps) {
     const mediaRecoverable = log.taskStatus === "failed" && Boolean(log.mediaStage) && log.mediaStage !== "completed";
     const refunded = log.billingStatus === "refunded";
-    const providerStatus = log.providerStatus?.toLowerCase();
-    const processing = ["queued", "pending", "processing", "running", "in_progress"].includes(providerStatus || "");
-    const failed = log.status === "failed" || ["failed", "cancelled", "canceled", "expired"].includes(providerStatus || "");
+    const time = log.startedAt || log.createdAt;
     const userLabel = log.userDisplayName || log.userAccount || "未知用户";
     const userContent = (
         <div>
-            <div className="font-medium text-foreground/90 group-hover:underline group-hover:underline-offset-2">{userLabel}</div>
-            {log.userAccount && log.userAccount !== userLabel ? <div className="mt-0.5 text-xs text-foreground/50">@{log.userAccount}</div> : null}
-            {log.userRemark ? <div className="mt-0.5 whitespace-pre-wrap break-words text-xs text-foreground/55">备注：{log.userRemark}</div> : null}
+            <span>{userLabel}</span>
+            {log.userAccount && log.userAccount !== userLabel ? <small>@{log.userAccount}</small> : null}
+            {log.userRemark ? <div className="api-log-detail-user-remark">备注：{log.userRemark}</div> : null}
         </div>
     );
-    const items = [
-        ["时间", new Date(log.startedAt || log.createdAt).toLocaleString("zh-CN", { hour12: false })],
-        ["状态", <AdminStatusBadge label={failed ? "失败" : processing ? "处理中" : "成功"} tone={failed ? "error" : processing ? "warning" : "success"} />],
-        [
-            "用户",
-            onViewUser && log.userId?.trim() ? (
-                <button
-                    type="button"
-                    className="group block cursor-pointer rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-accent)]"
-                    aria-label={`查看用户 ${userLabel} 详情`}
-                    onClick={() => onViewUser(log.userId)}
-                >
-                    {userContent}
-                </button>
-            ) : (
-                userContent
-            ),
-        ],
-        [
-            "渠道 / 模型",
-            <div>
-                <div className="text-foreground/85">{log.channelName || "未记录渠道"}</div>
-                <div className="mt-0.5 font-mono text-xs text-foreground/55" title={log.model}>
-                    {log.model || "未识别模型"}
-                </div>
-            </div>,
-        ],
-        ["能力", capabilityText(log.capability)],
-        ["请求阶段", requestKindText(log.requestKind)],
-        ["计费属性", log.billable ? "计费调用" : "不计费"],
-        ["总耗时", <span className="tabular-nums">{formatDuration(log.durationMs)}</span>],
-        ["视频轮询", log.capability === "video" ? <span className="tabular-nums">{log.pollCount || 0} 次</span> : <span className="text-foreground/35">--</span>],
-        [
-            "Token 用量",
-            log.usageAvailable ? (
-                <div className="space-y-1 font-mono text-sm tabular-nums">
-                    <div>
-                        <span className="text-foreground/55">输入</span> <span className="ml-2 text-foreground/85">{log.inputTokens.toLocaleString()}</span>
-                    </div>
-                    <div>
-                        <span className="text-foreground/55">输出</span> <span className="ml-2 text-foreground/85">{log.outputTokens.toLocaleString()}</span>
-                    </div>
-                    {log.cachedTokens > 0 ? (
-                        <div>
-                            <span className="text-foreground/55">缓存</span> <span className="ml-2 text-foreground/85">{log.cachedTokens.toLocaleString()}</span>
-                        </div>
-                    ) : null}
-                </div>
-            ) : (
-                <span className="text-foreground/35">未返回</span>
-            ),
-        ],
-        ["销售价格（积分）", billingText(log)],
-        ["成本价格（积分）", log.creditCostMicrocredits !== undefined ? `${formatCredits(log.creditCostMicrocredits)} 积分` : log.creditCostConfigured ? "待核算" : "未配置"],
-        [
-            "上游成本",
-            log.costAvailable ? (
-                <span className="font-mono tabular-nums">
-                    {log.currency || "USD"} {(log.estimatedCostMicros / 1_000_000).toFixed(6)}
-                </span>
-            ) : (
-                <span className="text-foreground/35">未配置成本</span>
-            ),
-        ],
-        [
-            "错误信息",
-            [log.errorCode, log.error].filter(Boolean).length > 0 ? (
-                <div>
-                    {log.errorCode ? <div className="mb-1 font-mono text-sm font-medium text-red-500">{log.errorCode}</div> : null}
-                    {log.error ? <div className="text-sm text-foreground/75">{log.error}</div> : null}
-                </div>
-            ) : (
-                <span className="text-foreground/35">--</span>
-            ),
-        ],
-        [
-            "方法与路径",
-            <code className="text-sm text-foreground/80">
-                {log.method} {log.path}
-            </code>,
-        ],
-        ["请求 Content-Type", log.requestContentType ? <code className="text-sm text-foreground/70">{log.requestContentType}</code> : <span className="text-foreground/35">--</span>],
-        ["HTTP 状态", log.statusCode ? <span className="tabular-nums">HTTP {log.statusCode}</span> : <span className="text-foreground/35">--</span>],
-        ["任务 ID", log.taskId ? <CopyValue value={log.taskId} /> : <span className="text-foreground/35">--</span>],
-        ["供应商任务 ID", log.providerRequestId ? <CopyValue value={log.providerRequestId} /> : <span className="text-foreground/35">--</span>],
-        ["上游地址", log.upstreamUrl ? <code className="break-all text-sm text-foreground/70">{log.upstreamUrl}</code> : <span className="text-foreground/35">--</span>],
-    ].map(([label, children], index) => ({ key: String(index), label, children }));
 
     return (
         <div className="api-log-detail-body">
-            <div className="api-log-detail-summary">
-                <div className="api-log-detail-summary-grid">
-                    <InfoItem label="请求 ID" value={<CopyValue value={log.id} />} />
-                    <InfoItem label="任务状态" value={mediaDeliverySummary(log.taskStatus, log.mediaStage)} />
-                </div>
-                <Descriptions column={{ xs: 1, sm: 2 }} items={items} />
+            <section className="api-log-detail-summary" aria-label="调用信息">
+                <h2>调用信息</h2>
+                <Descriptions
+                    className="api-log-facts-table"
+                    bordered
+                    size="small"
+                    column={{ xs: 1, sm: 2 }}
+                    items={[
+                        {
+                            key: "user",
+                            label: "用户",
+                            children:
+                                onViewUser && log.userId?.trim() ? (
+                                    <button type="button" className="api-log-detail-user-link" aria-label={`查看用户 ${userLabel} 详情`} onClick={() => onViewUser(log.userId)}>
+                                        {userContent}
+                                    </button>
+                                ) : (
+                                    userContent
+                                ),
+                        },
+                        { key: "time", label: "请求时间", children: <time dateTime={time}>{formatTime(time)}</time> },
+                        { key: "model", label: "模型", children: <code>{log.model || "未识别模型"}</code> },
+                        { key: "channel", label: "渠道", children: log.channelName || "未记录渠道" },
+                        { key: "kind", label: "能力 / 阶段", children: `${capabilityText(log.capability)} / ${requestKindText(log.requestKind)}` },
+                        {
+                            key: "outcome",
+                            label: "耗时 / 响应",
+                            children: (
+                                <>
+                                    {formatDuration(log.durationMs)}
+                                    <small>{log.statusCode ? `HTTP ${log.statusCode}` : "未返回响应码"}</small>
+                                </>
+                            ),
+                        },
+                        {
+                            key: "plugin",
+                            label: "协议插件",
+                            children: (
+                                <>
+                                    {log.protocolPluginName || log.protocolPluginId || "未记录"}
+                                    <small>{log.protocolPluginVersion}</small>
+                                </>
+                            ),
+                        },
+                        { key: "task", label: "任务状态", children: log.taskStatus ? mediaDeliverySummary(log.taskStatus, log.mediaStage) || statusLabel[log.taskStatus] : "未关联任务" },
+                        { key: "path", label: "请求路径", span: 2, children: <code>{[log.method, log.path].filter(Boolean).join(" ") || "未记录请求路径"}</code> },
+                    ]}
+                />
                 {log.error || log.errorCode ? (
-                    <div className="api-log-detail-error">
-                        <div className="text-xs font-semibold text-red-500">{log.errorCode || `HTTP ${log.statusCode || "失败"}`}</div>
-                        <div className="mt-1 text-sm text-foreground/70">{log.error || "上游未返回错误详情"}</div>
-                    </div>
+                    <Alert
+                        type="error"
+                        showIcon
+                        title="错误原因"
+                        description={
+                            <span className="api-log-detail-error">
+                                {log.error || "上游未返回错误详情"}
+                                {log.errorCode && <code>{log.errorCode}</code>}
+                            </span>
+                        }
+                    />
+                ) : null}
+            </section>
+            <section className="api-log-detail-usage" aria-label="用量与费用">
+                <h2>用量与费用</h2>
+                <Descriptions
+                    className="api-log-facts-table"
+                    bordered
+                    size="small"
+                    column={{ xs: 1, sm: 2, lg: 3 }}
+                    items={[
+                        { key: "input", label: "输入 Token", children: log.usageAvailable ? log.inputTokens.toLocaleString() : "未返回" },
+                        { key: "output", label: "输出 Token", children: log.usageAvailable ? log.outputTokens.toLocaleString() : "未返回" },
+                        { key: "cache", label: "缓存命中", children: log.usageAvailable ? log.cachedTokens.toLocaleString() : "未返回" },
+                        { key: "billing", label: "计费状态", children: logBillingLabel(log) },
+                        { key: "settled", label: "实际扣费", children: !log.billable ? "不计费" : !log.billingAvailable ? "未扣积分" : log.billingSettledMicrocredits !== undefined ? `${formatCredits(log.billingSettledMicrocredits)} 积分` : "未结算" },
+                        { key: "reserved", label: "预授权", children: !log.billable ? "不适用" : log.billingAvailable ? `${formatCredits(log.billingReservedMicrocredits)} 积分` : "未记录" },
+                        { key: "credit-cost", label: "积分成本", children: log.creditCostMicrocredits !== undefined ? `${formatCredits(log.creditCostMicrocredits)} 积分` : log.creditCostConfigured ? "待核算" : "未配置" },
+                        { key: "upstream-cost", label: "上游成本", children: log.costAvailable ? `${log.currency || "USD"} ${(log.estimatedCostMicros / 1_000_000).toFixed(6)}` : "未配置成本" },
+                        { key: "billable", label: "计费属性", children: log.billable ? "计费调用" : "不计费" },
+                        ...(log.capability === "video" ? [{ key: "polls", label: "视频轮询", children: `${log.pollCount || 0} 次` }] : []),
+                    ]}
+                />
+            </section>
+            <div className="api-log-detail-content">
+                {mediaRecoverable ? (
+                    <section className="api-log-detail-section api-log-recovery-section">
+                        <div className="api-log-detail-section-heading">
+                            <h2>作品保存恢复</h2>
+                            <span className="api-log-detail-caption">作品已生成，可重新保存</span>
+                        </div>
+                        <div className="api-log-recovery-body">
+                            <div className="api-log-recovery-row">
+                                <div className="api-log-recovery-label">
+                                    <span>重新保存作品</span>
+                                    <small>{refunded ? "原订单已退回，请选择恢复后是否补扣" : "保存成功后按原订单结算"}</small>
+                                </div>
+                                {refunded ? (
+                                    <>
+                                        <Button icon={<Save className="size-3.5" />} loading={querying} onClick={() => onRecoverMedia("waive")}>
+                                            恢复，不扣费
+                                        </Button>
+                                        <Button type="primary" icon={<Save className="size-3.5" />} loading={querying} onClick={() => onRecoverMedia("charge")}>
+                                            恢复并补扣
+                                        </Button>
+                                    </>
+                                ) : (
+                                    <Button type="primary" icon={<Save className="size-3.5" />} loading={querying} onClick={() => onRecoverMedia()}>
+                                        重新保存
+                                    </Button>
+                                )}
+                            </div>
+                            {resultText ? <Alert className="api-log-recovery-result" type={resultText.includes("失败") || resultText.includes("错误") || resultText.includes("请") ? "error" : "success"} showIcon message={resultText} /> : null}
+                        </div>
+                    </section>
                 ) : null}
 
                 {videoRecoveryAvailable(log) ? (
@@ -346,6 +401,20 @@ function LogDetail({ log, providerRequestId, videoURL, resultText, querying, onP
 
                 <PayloadSection request={log.requestBody} response={log.responseBody} />
             </div>
+            <details className="api-log-detail-trace">
+                <summary>
+                    <ChevronRight className="size-4" aria-hidden="true" /> 更多标识与上游地址
+                </summary>
+                <dl>
+                    <InfoItem label="请求 ID" value={<CopyValue value={log.id} />} />
+                    {log.protocolPluginId && <InfoItem label="插件 ID" value={<CopyValue value={log.protocolPluginId} />} />}
+                    {log.protocolProviderId && <InfoItem label="协议 ID" value={<CopyValue value={log.protocolProviderId} />} />}
+                    {log.taskId && <InfoItem label="任务 ID" value={<CopyValue value={log.taskId} />} />}
+                    {log.providerRequestId && <InfoItem label="供应商任务 ID" value={<CopyValue value={log.providerRequestId} />} />}
+                    {log.upstreamUrl && <InfoItem label="上游渠道 URL" value={<CopyValue value={log.upstreamUrl} />} />}
+                    {log.requestContentType && <InfoItem label="Content-Type" value={<code>{log.requestContentType}</code>} />}
+                </dl>
+            </details>
         </div>
     );
 }
@@ -372,6 +441,7 @@ function CopyValue({ value }: { value: string }) {
 
 function PayloadSection({ request, response }: { request?: string; response?: string }) {
     const [tab, setTab] = useState(request || !response ? "request" : "response");
+    const [expanded, setExpanded] = useState(false);
     const value = tab === "request" ? request : response;
     if (!request && !response) {
         return (
@@ -382,7 +452,7 @@ function PayloadSection({ request, response }: { request?: string; response?: st
         );
     }
     return (
-        <section className="api-log-detail-section api-log-payload-section" aria-label="原始报文">
+        <section className={`api-log-detail-section api-log-payload-section${expanded ? " is-expanded" : ""}`} aria-label="原始报文">
             <Tabs
                 size="small"
                 activeKey={tab}
@@ -390,23 +460,28 @@ function PayloadSection({ request, response }: { request?: string; response?: st
                 tabBarExtraContent={{
                     left: <h2>原始报文</h2>,
                     right: value ? (
-                        <Typography.Text
-                            className="api-log-copy-action"
-                            copyable={{
-                                text: value,
-                                tooltips: ["复制报文", "已复制"],
-                                icon: [
-                                    <>
-                                        <Copy aria-hidden="true" />
-                                        复制
-                                    </>,
-                                    <>
-                                        <Check aria-hidden="true" />
-                                        已复制
-                                    </>,
-                                ],
-                            }}
-                        />
+                        <div className="api-log-payload-actions">
+                            <Button type="text" size="small" icon={expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                                {expanded ? "收起报文" : "展开查看"}
+                            </Button>
+                            <Typography.Text
+                                className="api-log-copy-action"
+                                copyable={{
+                                    text: value,
+                                    tooltips: ["复制报文", "已复制"],
+                                    icon: [
+                                        <>
+                                            <Copy aria-hidden="true" />
+                                            复制
+                                        </>,
+                                        <>
+                                            <Check aria-hidden="true" />
+                                            已复制
+                                        </>,
+                                    ],
+                                }}
+                            />
+                        </div>
                     ) : null,
                 }}
                 items={[
@@ -426,13 +501,6 @@ function PayloadSection({ request, response }: { request?: string; response?: st
             />
         </section>
     );
-}
-
-function billingText(log: ApiCallLog) {
-    const status = logBillingLabel(log);
-    if (!log.billable || !log.billingAvailable) return status;
-    const settled = log.billingSettledMicrocredits !== undefined ? `实收 ${formatCredits(log.billingSettledMicrocredits)} 积分` : "未结算";
-    return `${status} · 预授权 ${formatCredits(log.billingReservedMicrocredits)} 积分 · ${settled}`;
 }
 
 function formatTime(value?: string) {

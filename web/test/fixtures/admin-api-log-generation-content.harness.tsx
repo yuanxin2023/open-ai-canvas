@@ -138,6 +138,7 @@ test("request details show the user, provider outcome, billing and copyable trac
         providerRequestId: "provider-98",
         userDisplayName: "运营测试员",
         userAccount: "creator",
+        userRemark: "保留的用户备注",
         model: "image-model",
         channelName: "图片渠道",
         capability: "image",
@@ -151,6 +152,13 @@ test("request details show the user, provider outcome, billing and copyable trac
         billingAvailable: true,
         billingStatus: "refunded",
         billingReservedMicrocredits: 3_000_000,
+        usageAvailable: true,
+        inputTokens: 311,
+        outputTokens: 186,
+        cachedTokens: 0,
+        creditCostMicrocredits: 0,
+        requestBody: '{"prompt":"测试请求"}',
+        responseBody: '{"result":"测试响应"}',
     } satisfies Partial<ApiCallLog>;
     const read = spyOn(http, "get").mockResolvedValue({ log });
     await act(async () => root.render(<ApiLogDetailModal logId={log.id} onClose={() => {}} />));
@@ -158,6 +166,20 @@ test("request details show the user, provider outcome, billing and copyable trac
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.textContent).toContain("失败");
     expect(dialog.textContent).toContain("HTTP 200");
+    const body = dialog.querySelector(".api-log-detail-body")!;
+    const overview = body.querySelector(".api-log-detail-summary")!;
+    const usage = body.querySelector(".api-log-detail-usage")!;
+    expect(overview.querySelector(".ant-descriptions-bordered")).not.toBeNull();
+    expect(usage.querySelector(".ant-descriptions-bordered")).not.toBeNull();
+    expect(usage.closest("details")).toBeNull();
+    expect(body.querySelector(".api-log-detail-content .api-log-payload")?.textContent).toBe(log.requestBody);
+    await act(async () => dialog.querySelector<HTMLElement>('[role="tab"][id$="-tab-response"]')!.click());
+    expect(body.querySelector('[role="tabpanel"][aria-hidden="false"] .api-log-payload')?.textContent).toBe(log.responseBody);
+    const expand = Array.from(dialog.querySelectorAll("button")).find((node) => node.textContent?.includes("展开查看"))!;
+    await act(async () => expand.click());
+    expect(dialog.querySelector(".api-log-payload-section.is-expanded")).not.toBeNull();
+    await act(async () => expand.click());
+    expect(dialog.querySelector(".api-log-payload-section.is-expanded")).toBeNull();
     const field = (label: string) => {
         const term = Array.from(dialog.querySelectorAll("dt, .ant-descriptions-item-label")).find((node) => node.textContent?.trim() === label)!;
         if (term.tagName === "DT") return term.nextElementSibling!;
@@ -165,11 +187,16 @@ test("request details show the user, provider outcome, billing and copyable trac
         return cell.querySelector(".ant-descriptions-item-content") || cell.nextElementSibling!;
     };
     expect(field("用户").textContent).toContain("运营测试员@creator");
-    expect(field("请求阶段").textContent).toBe("模型生成");
-    expect(field("销售价格（积分）").textContent).toContain("已退回");
-    expect(field("销售价格（积分）").textContent).toContain("预授权 3 积分");
-    expect(field("销售价格（积分）").textContent).toContain("未结算");
-    if (dialog.querySelector("summary")) await act(async () => dialog.querySelector("summary")!.click());
+    expect(field("用户").textContent).toContain("保留的用户备注");
+    expect(field("能力 / 阶段").textContent).toBe("图片 / 模型生成");
+    expect(field("计费状态").textContent).toBe("已退回");
+    expect(field("预授权").textContent).toBe("3 积分");
+    expect(field("实际扣费").textContent).toBe("未结算");
+    expect(field("输入 Token").textContent).toBe("311");
+    expect(field("缓存命中").textContent).toBe("0");
+    expect(field("积分成本").textContent).toBe("0 积分");
+    const trace = Array.from(dialog.querySelectorAll("summary")).find((node) => node.textContent?.includes("标识与上游地址"))!;
+    await act(async () => trace.click());
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     for (const [label, id] of [
         ["请求 ID", log.id],
@@ -181,4 +208,26 @@ test("request details show the user, provider outcome, billing and copyable trac
         await act(async () => value.querySelector<HTMLElement>('[aria-label="复制"]')!.click());
         expect(copy).toHaveBeenLastCalledWith(id);
     }
+});
+
+test("billing order opens its exact request in the shared modal, refreshes and closes", async () => {
+    const { ApiLogDetailModal } = await import("../../src/pages/admin/components/api-log-detail-drawer");
+    const { http } = await import("../../src/services/api/request");
+    const read = spyOn(http, "get").mockResolvedValue({
+        log: { id: "order-request", model: "text-model", createdAt: "2026-01-10T10:00:00Z", durationMs: 1000, status: "succeeded", statusCode: 200, requestBody: '{"source":"billing-order"}' },
+    });
+    const close = mock(() => {});
+    const updated = mock(() => {});
+    await act(async () => root.render(<ApiLogDetailModal billingOrderId="order-42" onClose={close} onLogUpdated={updated} />));
+    expect(read).toHaveBeenCalledWith("/admin/billing-orders/order-42/api-log");
+    const modal = document.querySelector(".api-log-detail-modal")!;
+    expect(modal.querySelector(".api-log-detail-summary")?.textContent).toContain("text-model");
+    expect(modal.querySelector(".api-log-detail-content pre")?.textContent).toBe('{"source":"billing-order"}');
+    expect(modal.querySelector(".api-log-detail-usage")?.textContent).toContain("未返回");
+    expect(modal.querySelector(".api-log-detail-usage")?.textContent).toContain("未配置");
+    await act(async () => modal.querySelector<HTMLButtonElement>(".api-log-detail-refresh")!.click());
+    expect(read).toHaveBeenLastCalledWith("/admin/api-logs/order-request");
+    expect(updated).toHaveBeenCalledTimes(1);
+    await act(async () => modal.querySelector<HTMLButtonElement>(".ant-modal-close")!.click());
+    expect(close).toHaveBeenCalledTimes(1);
 });

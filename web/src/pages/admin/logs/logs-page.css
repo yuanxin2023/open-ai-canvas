@@ -151,6 +151,74 @@
     color: var(--admin-text);
     font-size: var(--fs-heading);
     font-weight: 600;
+    padding-inline-end: var(--space-8);
+    width: 100%;
+}
+
+.api-log-detail-modal .ant-modal-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.api-log-detail-refresh {
+    margin-inline-start: auto;
+}
+
+.api-log-detail-modal .ant-modal-container {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--space-8));
+}
+
+.api-log-detail-modal .ant-modal-header {
+    flex: none;
+    margin: 0;
+    padding: var(--space-3) var(--space-5);
+    border-bottom: var(--stroke-1) solid var(--admin-divider);
+}
+
+.api-log-detail-modal .ant-modal-body {
+    min-height: 0;
+    overflow: auto;
+}
+
+.api-log-detail-modal .ant-modal-footer {
+    flex: none;
+    margin: 0;
+    padding: var(--space-2) var(--space-5);
+    border-top: var(--stroke-1) solid var(--admin-divider);
+    background: var(--admin-canvas);
+}
+
+.api-log-detail-footer,
+.api-log-detail-footer-request {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.api-log-detail-footer {
+    justify-content: space-between;
+}
+
+.api-log-detail-footer-request {
+    color: var(--admin-text-muted);
+    font-size: var(--fs-caption);
+}
+
+.api-log-detail-footer-request > span:first-child {
+    flex: none;
+}
+
+.api-log-detail-footer .api-log-copy-value {
+    max-width: min(40vw, 25em);
+}
+
+.api-log-detail-footer .api-log-copy-value > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .api-log-detail-title .admin-status-badge {
@@ -179,24 +247,54 @@
 .api-log-detail-body {
     display: grid;
     min-width: 0;
-    grid-template-columns: clamp(19rem, 29%, 28rem) minmax(0, 1fr);
-    gap: var(--space-6);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
 }
 
-.api-log-detail-summary {
+.api-log-detail-summary,
+.api-log-detail-usage {
     display: grid;
     min-width: 0;
     align-content: start;
-    gap: var(--space-4);
-    padding-inline-end: var(--space-6);
-    border-inline-end: var(--stroke-1) solid var(--admin-divider);
+    gap: var(--space-2);
+}
+
+.api-log-detail-modal .api-log-facts-table.ant-descriptions-bordered .ant-descriptions-row > .ant-descriptions-item-label,
+.api-log-detail-modal .api-log-facts-table.ant-descriptions-bordered .ant-descriptions-row > .ant-descriptions-item-content {
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--fs-ui);
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+}
+
+.api-log-facts-table .ant-descriptions-item-label {
+    width: 8em;
+    color: var(--admin-text-muted);
+    background: var(--admin-canvas);
+}
+
+.api-log-facts-table .ant-descriptions-item-content {
+    color: var(--admin-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.api-log-facts-table code {
+    font-family: var(--admin-font-mono);
+    font-size: var(--fs-caption);
+}
+
+.api-log-facts-table small {
+    margin-inline-start: var(--space-2);
+    color: var(--admin-text-muted);
+    font-size: var(--fs-caption);
 }
 
 .api-log-detail-content {
     display: grid;
     min-width: 0;
     align-content: start;
-    gap: var(--space-5);
+    gap: var(--space-4);
 }
 
 .api-log-copy-action svg {
@@ -224,8 +322,7 @@
     min-width: 0;
 }
 
-.api-log-detail-content > section + section,
-.api-log-secondary-facts {
+.api-log-detail-content > section + section {
     padding-block-start: var(--space-4);
     border-block-start: var(--stroke-1) solid var(--admin-divider);
 }
@@ -240,7 +337,8 @@
 }
 
 .api-log-detail-section h2,
-.api-log-detail-summary h2 {
+.api-log-detail-summary h2,
+.api-log-detail-usage h2 {
     margin: 0;
     color: var(--admin-text);
     font-size: var(--fs-heading);
@@ -255,15 +353,10 @@
     font-weight: 400;
 }
 
-.api-log-detail-facts,
 .api-log-detail-trace dl {
     display: grid;
     margin: 0;
     gap: var(--space-3);
-}
-
-.api-log-more-toggle {
-    display: none;
 }
 
 .api-log-detail-info-item {
@@ -292,12 +385,42 @@
     margin-inline-start: var(--space-2);
 }
 
-.api-log-detail-trace {
-    margin-top: var(--space-3);
+.api-log-detail-user-link {
+    display: block;
+    padding: 0;
+    border: 0;
+    border-radius: var(--admin-radius-sm);
+    background: none;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
 }
 
-.api-log-detail-trace summary,
-.api-log-more-toggle {
+.api-log-detail-user-link:hover {
+    text-decoration: underline;
+    text-underline-offset: var(--space-1);
+}
+
+.api-log-detail-user-link:focus-visible {
+    outline: var(--focus-ring-width) solid var(--admin-focus);
+    outline-offset: var(--space-half);
+}
+
+.api-log-detail-user-remark {
+    display: inline;
+    margin-inline-start: var(--space-2);
+    color: var(--admin-text-muted);
+    font-size: var(--fs-caption);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.api-log-detail-trace {
+    padding-block-start: var(--space-2);
+    border-block-start: var(--stroke-1) solid var(--admin-divider);
+}
+
+.api-log-detail-trace summary {
     align-items: center;
     gap: var(--space-1);
     width: fit-content;
@@ -317,8 +440,7 @@
     display: none;
 }
 
-.api-log-detail-trace[open] summary svg,
-.api-log-more-toggle[aria-expanded="true"] svg {
+.api-log-detail-trace[open] summary svg {
     transform: rotate(90deg);
 }
 
@@ -328,13 +450,13 @@
 }
 
 .api-log-detail-trace summary:focus-visible,
-.api-log-more-toggle:focus-visible,
 .api-log-payload:focus-visible {
     outline: var(--focus-ring-width) solid var(--admin-focus);
     outline-offset: var(--space-half);
 }
 
 .api-log-detail-trace dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
     margin-block-start: var(--space-2);
     padding: var(--space-3) var(--space-4);
@@ -409,6 +531,12 @@
     align-self: center;
 }
 
+.api-log-payload-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
 .api-log-copy-action .ant-typography-copy {
     display: inline-flex;
     align-items: center;
@@ -436,12 +564,16 @@
 }
 
 .api-log-payload {
-    max-height: min(42vh, 430px);
+    max-height: min(28vh, 260px);
     overflow: auto;
     font-family: var(--admin-font-mono);
     line-height: var(--lh-body);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+.api-log-payload-section.is-expanded .api-log-payload {
+    max-height: min(56vh, 560px);
 }
 
 .api-log-generation-body {
@@ -584,34 +716,27 @@
     object-fit: contain;
 }
 
-@media (max-width: 959px) {
-    .api-log-detail-body {
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--space-4);
-    }
-
-    .api-log-detail-summary {
-        gap: var(--space-3);
-        padding: 0 0 var(--space-3);
-        border: 0;
-        border-bottom: var(--stroke-1) solid var(--admin-divider);
-    }
-
-    .api-log-more-toggle {
-        display: inline-flex;
-        border: 0;
-        background: none;
-    }
-
-    .api-log-secondary-facts[data-expanded="false"] {
-        display: none;
-    }
-}
-
 @media (max-width: 600px) {
-    .api-log-detail-facts {
+    .api-log-detail-trace dl {
         grid-template-columns: minmax(0, 1fr);
         gap: var(--space-2);
+    }
+
+    .api-log-detail-body {
+        padding-inline: var(--space-3);
+    }
+
+    .api-log-detail-modal .ant-modal-header,
+    .api-log-detail-modal .ant-modal-footer {
+        padding-inline: var(--space-3);
+    }
+
+    .api-log-payload-actions {
+        gap: 0;
+    }
+
+    .api-log-payload-section .ant-tabs-nav {
+        flex-wrap: wrap;
     }
 
     .api-log-recovery-row {
