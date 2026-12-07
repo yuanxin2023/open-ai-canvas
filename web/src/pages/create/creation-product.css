@@ -1,4 +1,8 @@
 /* Creation-specific geometry. Shared controls still use the workspace tokens. */
+.app-user-workspace:has(.creation-home) .app-workspace-topbar {
+    border-bottom: 0 !important;
+}
+
 .creation-home-scroll {
     display: block;
     width: 100%;

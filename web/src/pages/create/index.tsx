@@ -1897,16 +1897,18 @@ function CreationPageContent() {
     return (
         <>
             <div className="creation-home relative flex h-full min-h-0 flex-col overflow-hidden">
-                <div role="status" aria-live="polite" className="mx-auto px-4 py-1 text-xs text-foreground/55">
-                    <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
-                    {historySync.message ? <span> · {historySync.message}</span> : null}
-                    {historySync.phase === "error" ? (
-                        <button type="button" className="ml-2 underline" onClick={() => void historySessionRef.current?.sync()}>
-                            {t("create.historySync.retry")}
-                        </button>
-                    ) : null}
-                    <CreationHistoryConflicts key={activeConversationScope} session={historySessionRef.current} status={historySync} busy={busy} />
-                </div>
+                {historySync.phase !== "synced" || historySync.backupCount ? (
+                    <div role="status" aria-live="polite" className="mx-auto px-4 py-1 text-xs text-foreground/55">
+                        <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
+                        {historySync.message ? <span> · {historySync.message}</span> : null}
+                        {historySync.phase === "error" ? (
+                            <button type="button" className="ml-2 underline" onClick={() => void historySessionRef.current?.sync()}>
+                                {t("create.historySync.retry")}
+                            </button>
+                        ) : null}
+                        <CreationHistoryConflicts key={activeConversationScope} session={historySessionRef.current} status={historySync} busy={busy} />
+                    </div>
+                ) : null}
                 {conversationStorageError ? (
                     <p role="status" className="relative z-10 mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
                         本地历史读取失败，当前会话仍保留。 {conversationStorageError}{" "}
