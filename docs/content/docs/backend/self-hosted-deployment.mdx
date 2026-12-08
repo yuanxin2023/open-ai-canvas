@@ -19,7 +19,7 @@ Backend 和独立 Agent 调用公网模型服务时，必须连接具有出网�
 
 唯一正式更新源为 `yuanxin2023/open-ai-canvas`。修改代码可触发 GitHub Actions 检查/构建；推送新版本标签后，匹配镜像发布成功再生成正式 Release，后台才能提供手动确认更新。普通提交、预发布、草稿及缺少完整发布文件的版本不进入可更新清单。每个版本须更新 VERSION、对应更新日志及版本标签，不重复改写已发布标签。自有标签必须指向包含本地定制的合并提交，不能直接复用指向纯官方代码的上游标签。
 
-v1.9.1 使用主 Schema 148 与独立素材目录账本 5。升级前成组备份数据库和后端数据目录（含资源、插件及 `.settings-key`），先在副本运行新版 `migrate-schema up` 与 `migrate-schema verify`，核对余额、冻结额度、支付、返利、资源和画布数据。Web、Backend（含迁移程序）与 Agent 按同一 Release 更新；回滚须恢复同一时间点的匹配备份。发布 Release 不代表服务器已部署或生产数据库已升级，具体结构与映射见[整合说明](./upstream-v190-integration)。
+v1.9.1 使用主 Schema 149 与独立素材目录账本 5；149 补齐旧库模型目录标识，已升级到 148 的实例仍须执行该迁移。升级前成组备份数据库和后端数据目录（含资源、插件及 `.settings-key`），先在副本运行新版 `migrate-schema up` 与 `migrate-schema verify`，核对余额、冻结额度、支付、返利、资源和画布数据。Web、Backend（含迁移程序）与 Agent 按同一 Release 更新；回滚须恢复同一时间点的匹配备份。发布 Release 不代表服务器已部署或生产数据库已升级，具体结构与映射见[整合说明](./upstream-v190-integration)。
 
 发布文件包括两个 Linux 架构的 Host Updater、SHA256SUMS 和 docker-compose.deploy.yml；镜像为自有 GHCR 的 `open-ai-canvas-web`、`open-ai-canvas-backend`、`open-ai-canvas-yingce-agent`，迁移复用 Backend。升级前校验镜像仓库 digest、版本、源码来源及三者一致的有效提交；缺失或不匹配时停止，不停旧服务或执行迁移。更换来源后清除旧来源的新版本缓存，保留既有备份。
 

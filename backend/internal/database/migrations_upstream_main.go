@@ -29,5 +29,11 @@ func upstreamMainMigrations() []migration {
 		{version: 148, name: "discover_canvases", checksum: "sha256:discover-canvases-v148-20261205", apply: func(tx *gorm.DB) error {
 			return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
 		}},
+		{version: 149, name: "channel_catalog_model_identity", checksum: "sha256:channel-catalog-model-identity-v149", apply: func(tx *gorm.DB) error {
+			if !tx.Migrator().HasTable(&model.ChannelModel{}) || tx.Migrator().HasColumn(&model.ChannelModel{}, "CatalogModelKey") {
+				return nil
+			}
+			return tx.Migrator().AddColumn(&model.ChannelModel{}, "CatalogModelKey")
+		}},
 	}
 }

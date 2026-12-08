@@ -31,8 +31,8 @@ func TestCurrentSchemaVersionMatchesMigrationPlan(t *testing.T) {
 			}
 		}
 		latest := plan[len(plan)-1]
-		if CurrentSchemaVersion != latest.version || latest.name != "discover_canvases" {
-			t.Fatalf("%s latest migration = %d/%q, want %d/discover_canvases", name, latest.version, latest.name, CurrentSchemaVersion)
+		if CurrentSchemaVersion != latest.version || latest.name != "channel_catalog_model_identity" {
+			t.Fatalf("%s latest migration = %d/%q, want %d/channel_catalog_model_identity", name, latest.version, latest.name, CurrentSchemaVersion)
 		}
 	}
 }
@@ -301,7 +301,7 @@ func TestMigrateSchemaSupportsLocalAndUpstreamPost23Lineages(t *testing.T) {
 			if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
 				t.Fatalf("status = %+v, err = %v", status, err)
 			}
-			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, CurrentSchemaVersion: "discover_canvases"} {
+			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, CurrentSchemaVersion: "channel_catalog_model_identity"} {
 				var record schemaMigration
 				if err := db.First(&record, "version = ?", version).Error; err != nil {
 					t.Fatal(err)

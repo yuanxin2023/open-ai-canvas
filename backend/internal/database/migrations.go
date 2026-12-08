@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 148
+const CurrentSchemaVersion int64 = 149
 
 //go:embed seed/inspirations.json
 var inspirationSeedJSON []byte
