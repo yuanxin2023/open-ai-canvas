@@ -35,7 +35,9 @@ describe("creation library button", () => {
         expect(dockSource).not.toContain('aria-label="打开素材库选择参考内容"');
         expect(dockSource).not.toContain('aria-label="从本机上传附件"');
         expect(source).toContain("onClick={props.onOpenLibrary}");
-        expect(source).toContain("creation-reference-add-button");
+        expect(source).toContain("creation-reference-upload-button");
+        expect(source.match(/onClick=\{props.onOpenLibrary\}/g)).toHaveLength(1);
+        expect(dockSource).not.toContain("props.onOpenLibrary");
         expect(compactSource(source)).toContain('showSelectedPrice={false} showOptionPrices variant="creation"');
         expect(source).toContain("creation-submit-cost");
     });
@@ -106,7 +108,8 @@ describe("creation library button", () => {
         expect(source).toContain("canDragReferences");
         expect(source).toContain("creation-reference-track-wrapper");
         expect(source).toContain("creation-reference-stack-card");
-        expect(source).toContain("creation-reference-add-button");
+        expect(source).toContain("creation-reference-upload-button");
+        expect(source).not.toContain("creation-reference-add-button");
         expect(source).toContain("addReferenceLabel");
         expect(source).toContain("aria-busy={interactionBusy}");
         expect(source).toContain("disabled={interactionBusy || !canAddMoreReferences}");
