@@ -161,9 +161,15 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: GO111MODULE=off go test -count=1 ./docker/inspiration-release
       - name: Install FFmpeg for media billing tests
+        timeout-minutes: 5
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          # Regional HTTP mirrors can stall outside their cloud network.
+          sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) \
+            -exec sed -i -E 's@http://[^/[:space:]]*archive\.ubuntu\.com/ubuntu/?@https://archive.ubuntu.com/ubuntu/@g; s@http://security\.ubuntu\.com/ubuntu/?@https://security.ubuntu.com/ubuntu/@g' {} +
+          apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          sudo apt-get "${apt_options[@]}" update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_options[@]}" install -y --no-install-recommends ffmpeg
           ffmpeg -version
           ffprobe -version
       - name: Run Go tests
