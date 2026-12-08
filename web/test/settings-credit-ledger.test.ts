@@ -55,6 +55,6 @@ describe("settings credit ledger", () => {
         expect(pane).not.toContain('title: "变更后余额"');
         expect(pane).toContain("requestSequence.current");
         expect(pane).toContain("pageSizeOptions={[20, 50, 100]}");
-        expect(pane).toContain("scroll={{ x: 1000 }}");
+        expect(pane).toContain("scroll={{ x: 640 }}");
     });
 });

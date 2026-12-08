@@ -680,11 +680,19 @@ export function CreationComposer(props: ComposerProps) {
     const showWorkingSpinner = interactionBusy || (props.generationActive && !canSubmit);
     const showWorkingGlow = props.generationActive && !canSubmit;
     const placeholder = props.mode === "text" ? "描述你的故事、角色或想继续讨论的创意" : props.mode === "image" ? "描述画面、人物、场景、构图与风格" : "描述镜头内容、运动、光线与节奏";
-    const emptyPlaceholder = "输入你的镜头、画面或故事。也可以添加或拖入参考图开始创作";
+    const emptyPlaceholder = props.mode === "image" ? "上传参考图、输入文字，用@ 引用素材，描述你想生成的画面。" : "输入你的镜头、画面或故事。也可以添加或拖入参考图开始创作";
     const imageReferencesSupported = props.imageProfile.references.maxImages > 0;
     const referencesSupported = props.mode === "image" ? imageReferencesSupported : props.mode !== "video" || props.maxReferences > 0;
     const canAddMoreReferences = referencesSupported && props.attachments.length < props.maxReferences;
-    const addReferenceLabel = interactionBusy ? (props.referenceReplacementBusy ? "正在替换参考图" : "生成中暂不能添加参考内容") : canAddMoreReferences ? "添加更多参考内容" : `已达到当前模型的参考内容上限（${props.maxReferences} 个）`;
+    const addReferenceLabel = interactionBusy
+        ? props.referenceReplacementBusy
+            ? "正在替换参考图"
+            : "生成中暂不能添加参考内容"
+        : canAddMoreReferences
+          ? props.mode === "image"
+              ? "上传参考图"
+              : "上传参考内容"
+          : `已达到当前模型的参考内容上限（${props.maxReferences} 个）`;
     const handlePromptContentSizeChange = useCallback((naturalHeight: number) => {
         const nextHeight = clampCreationPromptHeight(naturalHeight);
         setPromptHeight((currentHeight) => (currentHeight === nextHeight ? currentHeight : nextHeight));
@@ -810,7 +818,7 @@ export function CreationComposer(props: ComposerProps) {
         ) : null;
     const surface = (
         <SpotlightSurface
-            className={`creation-chat-composer is-${props.variant}${referenceDragOver ? " is-reference-drag-over" : ""}`}
+            className={`creation-chat-composer is-${props.variant}${referencesSupported ? " has-reference-entry" : ""}${props.attachments.length ? " has-reference-attachments" : ""}${referenceDragOver ? " is-reference-drag-over" : ""}`}
             contentClassName="contents"
             spotlightColor={embedded ? "transparent" : "color-mix(in srgb, var(--user-ink) 12%, transparent)"}
             spotlightRadius={280}
@@ -844,6 +852,15 @@ export function CreationComposer(props: ComposerProps) {
                 </div>
             ) : null}
             <div className="creation-chat-writing-surface">
+                {referencesSupported ? (
+                    <span className="creation-reference-upload-slot">
+                        <Tooltip title={addReferenceLabel}>
+                            <button type="button" className="creation-reference-upload-button" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
+                                <Plus aria-hidden="true" />
+                            </button>
+                        </Tooltip>
+                    </span>
+                ) : null}
                 <div className="creation-chat-editor">
                     <div className="creation-chat-editor-input" style={props.variant === "empty" ? { height: promptHeight } : undefined}>
                         <CanvasResourceMentionTextarea
@@ -871,7 +888,7 @@ export function CreationComposer(props: ComposerProps) {
                             }}
                         />
                     </div>
-                    {props.attachments.length || referencesSupported ? (
+                    {props.attachments.length ? (
                         <div className={`creation-reference-panel${trackState.isExpanded ? " is-expanded" : ""}`} aria-busy={interactionBusy}>
                             {trackState.isExpanded ? (
                                 <div className="creation-reference-panel-header">
@@ -955,16 +972,6 @@ export function CreationComposer(props: ComposerProps) {
                                             </Reorder.Item>
                                         ))}
                                         {!visibleAttachments.length && props.attachments.length ? <li className="creation-reference-filter-empty">该类型暂无参考内容</li> : null}
-                                        {referencesSupported ? (
-                                            <li className="creation-reference-add-slot">
-                                                <Tooltip title={addReferenceLabel}>
-                                                    <button type="button" className="creation-reference-add-button" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
-                                                        <Plus aria-hidden="true" />
-                                                        <span>参考内容</span>
-                                                    </button>
-                                                </Tooltip>
-                                            </li>
-                                        ) : null}
                                     </Reorder.Group>
                                     {trackState.canScrollRight ? (
                                         <button type="button" className="creation-reference-track-button is-right" onClick={() => scrollAttachmentTrack(1)} aria-label="向右浏览参考内容" title="向右浏览参考内容">
@@ -987,14 +994,6 @@ export function CreationComposer(props: ComposerProps) {
             <footer className="creation-chat-dock">
                 <div className="creation-chat-controls">
                     {props.variant === "thread" && !workspaceTeamId ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
-                    {referencesSupported && !props.attachments.length ? (
-                        <Tooltip title={addReferenceLabel}>
-                            <button type="button" className="creation-chat-control" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
-                                <Plus aria-hidden="true" />
-                                <span>参考内容</span>
-                            </button>
-                        </Tooltip>
-                    ) : null}
                     <VoiceRecordingButton className="creation-voice-trigger" disabled={interactionBusy} onTranscribed={(text) => props.setPrompt(props.prompt.trim() ? `${props.prompt} ${text}` : text)} />
                     {canOptimizePrompt ? (
                         <Tooltip title="用 AI 优化提示词">

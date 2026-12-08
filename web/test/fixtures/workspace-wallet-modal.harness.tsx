@@ -107,7 +107,8 @@ test("统一历史按筛选与分页读取，晚到响应不能覆盖当前筛�
     try {
         expect(view.requests[0]).toMatchObject({ type: "all", page: 1 });
         await act(async () => view.requests[0]!.reply([billing], 21));
-        expect(document.body.textContent).toContain("实际消耗 0.003904 积分");
+        expect(document.querySelector(".workspace-wallet-ledger-amount")?.textContent).toBe("-0.003904积分");
+        expect(document.querySelector(".workspace-wallet-ledger-status")?.textContent).toBe("已结算");
         await clickButton("下一页");
         expect(view.requests[1]).toMatchObject({ type: "all", page: 2 });
         await filter("充值与调整");

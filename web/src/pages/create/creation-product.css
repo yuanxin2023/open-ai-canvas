@@ -505,6 +505,82 @@ html:not(.dark) .creation-mode-pill-indicator {
     min-height: 84px;
     padding: 4px 4px 8px;
 }
+
+.creation-home .creation-chat-composer.has-reference-entry:is(.is-empty, .is-thread) .creation-chat-writing-surface {
+    grid-template-columns: var(--space-16) minmax(0, 1fr) !important;
+    gap: var(--space-3) !important;
+    align-items: start;
+}
+
+.creation-reference-upload-slot {
+    display: grid;
+    width: var(--space-16);
+    height: var(--space-20);
+    place-items: center;
+}
+
+.creation-reference-upload-button {
+    display: grid;
+    width: calc(var(--space-12) + var(--space-2));
+    height: calc(var(--space-16) + var(--space-2));
+    place-items: center;
+    padding: 0;
+    border: var(--stroke-1) dashed var(--creation-border);
+    border-radius: var(--radius-md);
+    background: var(--creation-surface-muted);
+    color: var(--creation-text);
+    transform: rotate(-6deg);
+    cursor: pointer;
+    transition:
+        background-color var(--motion-dur-fast-calc) ease,
+        border-color var(--motion-dur-fast-calc) ease,
+        transform var(--motion-state) var(--motion-ease-out);
+}
+
+.creation-reference-upload-button:is(:hover, :focus-visible):not(:disabled) {
+    border-color: var(--creation-muted);
+    background: var(--creation-surface-hover);
+    animation: creation-reference-upload-float calc(var(--motion-state) * 10) ease-in-out infinite;
+}
+
+@keyframes creation-reference-upload-float {
+    0%,
+    100% {
+        transform: translateY(0) rotate(-6deg);
+    }
+    50% {
+        transform: translateY(calc(-1 * var(--space-2))) rotate(-3deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .creation-reference-upload-button:is(:hover, :focus-visible):not(:disabled) {
+        animation: none;
+    }
+
+    .creation-reference-upload-button {
+        transition: none;
+    }
+}
+
+.creation-reference-upload-button:focus-visible {
+    outline: var(--stroke-2) solid var(--control-focus-ring);
+    outline-offset: var(--space-half);
+}
+
+.creation-reference-upload-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.creation-reference-upload-button svg {
+    width: var(--space-5);
+    height: var(--space-5);
+}
+
+.creation-chat-composer.has-reference-entry .creation-chat-editor {
+    min-width: 0;
+}
 .creation-home .creation-mode-card .creation-chat-composer.is-empty .creation-chat-dock {
     padding: 4px 0 0 !important;
     min-height: 36px !important;

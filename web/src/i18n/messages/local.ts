@@ -2,6 +2,12 @@ import { SUPPORTED_LOCALES, type AppLocale } from "../locales";
 
 // Text belonging to the retained workspace layout, shared by all six languages.
 export const LOCAL_UI_ROWS = {
+    ledgerCreditsUnit: ["积分", "credits", "crédits", "Credits", "クレジット", "크레딧"],
+    ledgerCredited: ["已入账", "Credited", "Crédité", "Gutgeschrieben", "入金済み", "적립 완료"],
+    ledgerDeducted: ["已扣除", "Deducted", "Débité", "Abgebucht", "引落済み", "차감 완료"],
+    ledgerRecorded: ["已记账", "Recorded", "Enregistré", "Erfasst", "記帳済み", "기록 완료"],
+    ledgerSettled: ["已结算", "Settled", "Réglé", "Abgerechnet", "精算済み", "정산 완료"],
+    ledgerReturned: ["已退回", "Returned", "Restitué", "Zurückgegeben", "返却済み", "반환 완료"],
     buyCredits: ["购买积分", "Buy credits", "Acheter des crédits", "Guthaben kaufen", "クレジットを購入", "크레딧 구매"],
     usePrompt: ["调用提示词", "Use prompt", "Utiliser le prompt", "Prompt verwenden", "プロンプトを使用", "프롬프트 사용"],
     searchPrompts: ["输入 /关键词 搜索", "Search with /keyword", "Rechercher avec /mot-clé", "Mit /Stichwort suchen", "/キーワードで検索", "/키워드로 검색"],

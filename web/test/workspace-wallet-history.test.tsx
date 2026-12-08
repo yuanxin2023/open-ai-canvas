@@ -2,8 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { WalletHistoryRow } from "@/components/layout/workspace-wallet-history-row";
-import type { WalletBillingEntry } from "@/services/api/wallet";
+import { WalletHistoryAmount, WalletHistoryRow, WalletHistoryStatus } from "@/components/layout/workspace-wallet-history-row";
+import type { WalletBillingEntry, WalletHistoryEntry } from "@/services/api/wallet";
+
+function renderEntry(entry: WalletHistoryEntry) {
+    return renderToStaticMarkup(
+        <>
+            <WalletHistoryRow entry={entry} />
+            <WalletHistoryAmount entry={entry} />
+            <WalletHistoryStatus entry={entry} />
+        </>,
+    );
+}
 
 const settled: WalletBillingEntry = {
     id: "order-1",
@@ -20,8 +30,10 @@ const settled: WalletBillingEntry = {
 
 describe("wallet order history", () => {
     test("shows the actual charge and released reservation in one real row", () => {
-        const html = renderToStaticMarkup(<WalletHistoryRow entry={settled} />);
-        expect(html).toContain("模型调用 · 实际消耗 0.003904 积分");
+        const html = renderEntry(settled);
+        expect(html).toContain("模型调用");
+        expect(html).toContain("<b>-0.003904</b>");
+        expect(html).toContain("已结算");
         expect(html).toContain("原预留 0.011666，未使用的 0.007762 已释放。");
         expect(html).toContain(settled.model!);
         expect(html).not.toContain("消费退款");
@@ -31,47 +43,51 @@ describe("wallet order history", () => {
 
     test("keeps microcredit precision and zero-cost settlements", () => {
         const tiny = renderToStaticMarkup(<WalletHistoryRow entry={{ ...settled, reservedMicrocredits: 55, chargedMicrocredits: 5, refundedMicrocredits: 50 }} />);
-        expect(tiny).toContain("实际消耗 0.000005 积分");
+        expect(renderEntry({ ...settled, reservedMicrocredits: 55, chargedMicrocredits: 5, refundedMicrocredits: 50 })).toContain("<b>-0.000005</b>");
         expect(tiny).toContain("原预留 0.000055，未使用的 0.00005 已释放。");
         const free = renderToStaticMarkup(<WalletHistoryRow entry={{ ...settled, reservedMicrocredits: 0, chargedMicrocredits: 0, refundedMicrocredits: 0 }} />);
-        expect(free).toContain("实际消耗 0 积分");
+        const freeAmount = renderToStaticMarkup(<WalletHistoryAmount entry={{ ...settled, reservedMicrocredits: 0, chargedMicrocredits: 0, refundedMicrocredits: 0 }} />);
+        expect(freeAmount).toContain("<b>0</b>");
+        expect(freeAmount).not.toContain("-0");
         expect(free).not.toContain("待结算");
     });
 
     test("shows supplemental charges without treating the reservation as final cost", () => {
         const html = renderToStaticMarkup(<WalletHistoryRow entry={{ ...settled, reservedMicrocredits: 10, chargedMicrocredits: 25, refundedMicrocredits: 0 }} />);
-        expect(html).toContain("实际消耗 0.000025 积分");
+        expect(renderEntry({ ...settled, reservedMicrocredits: 10, chargedMicrocredits: 25, refundedMicrocredits: 0 })).toContain("<b>-0.000025</b>");
         expect(html).toContain("原预留 0.00001，另补扣 0.000015 积分。");
     });
 
     test("distinguishes full returns, pending settlement and review", () => {
-        const refunded = renderToStaticMarkup(<WalletHistoryRow entry={{ ...settled, billingStatus: "refunded", chargedMicrocredits: 0, refundedMicrocredits: 11_666, note: "任务取消" }} />);
-        expect(refunded).toContain("已退回 · 未扣费");
+        const refunded = renderEntry({ ...settled, billingStatus: "refunded", chargedMicrocredits: 0, refundedMicrocredits: 11_666, note: "任务取消" });
+        expect(refunded).toContain("已退回");
+        expect(refunded).toContain("<b>0</b>");
         expect(refunded).toContain("未使用的 0.011666 已释放");
         expect(refunded).not.toContain("实际消耗");
         for (const billingStatus of ["reserved", "running", "uncertain"] as const) {
-            const html = renderToStaticMarkup(<WalletHistoryRow entry={{ ...settled, billingStatus, chargedMicrocredits: 0, refundedMicrocredits: 0 }} />);
+            const html = renderEntry({ ...settled, billingStatus, chargedMicrocredits: 0, refundedMicrocredits: 0 });
             expect(html).toContain(billingStatus === "uncertain" ? "费用待核对" : "待结算");
             expect(html).toContain("冻结 0.011666 积分");
             expect(html).not.toContain("实际消耗 0 积分");
             expect(html).not.toContain("已释放");
+            expect(html).not.toContain("<b>0</b>");
         }
     });
 
     test("preserves standalone income and scene-specific titles", () => {
-        const income = renderToStaticMarkup(<WalletHistoryRow entry={{ id: "topup", type: "payment_topup", amountMicrocredits: 1_000_000, createdAt: settled.createdAt }} />);
+        const income = renderEntry({ id: "topup", type: "payment_topup", amountMicrocredits: 1_000_000, createdAt: settled.createdAt });
         expect(income).toContain("在线充值");
         expect(income).toContain("+1");
         expect(income).not.toContain("原预留");
         const ark = renderToStaticMarkup(<WalletHistoryRow entry={{ ...settled, scene: "ark_asset_group", note: "角色素材组" }} />);
-        expect(ark).toContain("方舟素材组 · 实际消耗");
+        expect(ark).toContain("方舟素材组");
         expect(ark).toContain("角色素材组");
         expect(ark).not.toContain("模型调用");
     });
 
     test("identifies the payment channel, redemption and signed admin adjustments", () => {
         const base = { id: "income", createdAt: settled.createdAt, amountMicrocredits: 1_000_000 };
-        const topup = renderToStaticMarkup(<WalletHistoryRow entry={{ ...base, type: "payment_topup", paymentProviderId: "wechat-native", paymentProviderName: "微信支付" }} />);
+        const topup = renderEntry({ ...base, type: "payment_topup", paymentProviderId: "wechat-native", paymentProviderName: "微信支付" });
         expect(topup).toContain("在线充值");
         expect(topup).toContain("充值渠道：微信支付");
         expect(topup).toContain("+1");
@@ -84,11 +100,23 @@ describe("wallet order history", () => {
         expect(transfer).not.toContain(">fund<");
         for (const type of ["admin_grant", "admin_adjustment"] as const) {
             const amountMicrocredits = type === "admin_grant" ? 1_000_000 : -1_000_000;
-            const adjustment = renderToStaticMarkup(<WalletHistoryRow entry={{ ...base, type, amountMicrocredits, note: "人工调整原因" }} />);
+            const adjustment = renderEntry({ ...base, type, amountMicrocredits, note: "人工调整原因" });
             expect(adjustment).toContain("<strong>后台调整</strong>");
             expect(adjustment).toContain("人工调整原因");
             expect(adjustment).toContain(type === "admin_grant" ? "+1" : "-1");
         }
+    });
+
+    test("detail cells do not duplicate timestamps, amounts or identical notes", () => {
+        const detail = renderToStaticMarkup(<WalletHistoryRow entry={{ id: "checkin", type: "checkin_bonus", amountMicrocredits: 2_000_000, createdAt: settled.createdAt, note: "签到奖励" }} />);
+        expect(detail.match(/签到奖励/g)).toHaveLength(1);
+        expect(detail).not.toContain("<time");
+        expect(detail).not.toContain("<b>");
+        const zero = renderEntry({ id: "zero", type: "admin_adjustment", amountMicrocredits: 0, createdAt: settled.createdAt });
+        expect(zero).toContain("已记账");
+        const debit = renderEntry({ id: "debit", type: "team_transfer", amountMicrocredits: -1_000_000, createdAt: settled.createdAt });
+        expect(debit).toContain("已扣除");
+        expect(debit).toContain("<b>-1</b>");
     });
 });
 

@@ -80,6 +80,7 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
     const root = createRoot(host);
     const drops: unknown[] = [],
         replacements: unknown[] = [];
+    let libraryOpens = 0;
     const noop = () => {};
     const capability = defaultModelCapabilityConfig();
     const props: ComponentProps<typeof CreationComposer> = {
@@ -101,7 +102,9 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         onReorderAttachments: noop,
         onReplaceAttachment: noop,
         onReplaceReferenceFiles: (...args) => replacements.push(args),
-        onOpenLibrary: noop,
+        onOpenLibrary: () => {
+            libraryOpens += 1;
+        },
         onModeChange: noop,
         model: "",
         modelRequirements: {},
@@ -144,6 +147,13 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
     const transfer = { types: ["Files"], files: [file], items: [{ kind: "file", type: "image/png", getAsFile: () => file }], getData: () => "", dropEffect: "none" };
     try {
         await act(async () => root.render(<CreationComposer {...props} />));
+        const upload = host.querySelector<HTMLButtonElement>('button[aria-label="上传参考图"]');
+        expect(upload).not.toBeNull();
+        expect(host.querySelectorAll(".creation-reference-upload-button")).toHaveLength(1);
+        expect(host.querySelectorAll(".creation-reference-add-button")).toHaveLength(0);
+        expect(host.querySelector(".creation-chat-controls")?.textContent).not.toContain("参考内容");
+        await act(async () => upload!.click());
+        expect(libraryOpens).toBe(1);
         const editor = host.querySelector("textarea, [contenteditable]")!;
         expect(await fire(editor, "dragover", transfer)).toBe(true);
         expect(host.textContent).toContain("松开添加参考图");
@@ -154,6 +164,9 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         const attachment = { id: "image", name: "old.png", type: "image/png", dataUrl: "/old.png", previewUrl: "/old.png" };
         const references = buildCreationMentionReferences([], [attachment]);
         await act(async () => root.render(<CreationComposer {...props} attachments={[attachment]} references={references} prompt={canvasResourceMentionToken(references[0])} />));
+        expect(host.querySelectorAll(".creation-reference-upload-button")).toHaveLength(1);
+        expect(host.querySelectorAll(".creation-reference-add-button")).toHaveLength(0);
+        expect(host.querySelector(".creation-chat-composer")?.classList.contains("has-reference-attachments")).toBe(true);
         const chip = host.querySelector("[data-mention-reference-id]")!;
         expect(chip).not.toBeNull();
         expect(chip.querySelector(".canvas-resource-inline-label")?.textContent).toBe("old.png");
@@ -178,8 +191,33 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         expect(menu?.querySelector("h4")?.textContent).toContain("当前参考内容");
         expect(menu?.querySelector(".canvas-resource-mention-item strong")?.textContent).toBe("old.png");
         await act(async () => root.render(<CreationComposer {...props} referenceDropBusy />));
+        expect(host.querySelector<HTMLButtonElement>(".creation-reference-upload-button")?.disabled).toBe(true);
         await fire(host.querySelector(".creation-chat-composer")!, "drop", transfer);
         expect(drops).toHaveLength(2);
+        await act(async () => root.render(<CreationComposer {...props} maxReferences={1} attachments={[attachment]} />));
+        expect(host.querySelector<HTMLButtonElement>(".creation-reference-upload-button")?.disabled).toBe(true);
+        expect(host.querySelector(".creation-reference-upload-button")?.getAttribute("aria-label")).toContain("参考内容上限");
+        await act(async () => root.render(<CreationComposer {...props} imageProfile={{ ...props.imageProfile, references: { ...props.imageProfile.references, maxImages: 0 } }} />));
+        expect(host.querySelector(".creation-reference-upload-button")).toBeNull();
+        for (const mode of ["video", "text"] as const) {
+            for (const variant of ["empty", "thread"] as const) {
+                await act(async () => root.render(<CreationComposer {...props} mode={mode} variant={variant} />));
+                const upload = host.querySelector<HTMLButtonElement>('button[aria-label="上传参考内容"]');
+                expect(upload).not.toBeNull();
+                expect(host.querySelectorAll(".creation-reference-upload-button")).toHaveLength(1);
+                expect(host.querySelectorAll(".creation-reference-add-button")).toHaveLength(0);
+                expect(host.querySelector(".creation-chat-controls")?.textContent).not.toContain("参考内容");
+                await act(async () => upload!.click());
+                await act(async () => root.render(<CreationComposer {...props} mode={mode} variant={variant} attachments={[attachment]} maxReferences={1} />));
+                expect(host.querySelectorAll(".creation-reference-upload-button")).toHaveLength(1);
+                expect(host.querySelector<HTMLButtonElement>(".creation-reference-upload-button")?.disabled).toBe(true);
+                await act(async () => root.render(<CreationComposer {...props} mode={mode} variant={variant} busy />));
+                expect(host.querySelector<HTMLButtonElement>(".creation-reference-upload-button")?.disabled).toBe(true);
+            }
+        }
+        expect(libraryOpens).toBe(5);
+        await act(async () => root.render(<CreationComposer {...props} mode="video" maxReferences={0} />));
+        expect(host.querySelector(".creation-reference-upload-button")).toBeNull();
     } finally {
         await act(async () => root.unmount());
         host.remove();

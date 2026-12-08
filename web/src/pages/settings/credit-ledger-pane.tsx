@@ -1,11 +1,12 @@
-import { Alert, Button, Select, Table } from "antd";
+import { Alert, Button, Grid, Select, Spin, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PaginationBar, TableSurface } from "@/components/layout/workspace-page";
-import { WalletHistoryRow } from "@/components/layout/workspace-wallet-history-row";
+import { WalletHistoryAmount, WalletHistoryRow, WalletHistoryStatus } from "@/components/layout/workspace-wallet-history-row";
+import { EmptyState } from "@/components/ui/product/empty-state";
 import { getWallet, type WalletHistoryEntry } from "@/services/api/wallet";
 
 type LedgerFilter = "all" | "income" | "consume" | "refund";
@@ -18,6 +19,7 @@ const ledgerFilterOptions: Array<{ label: string; value: LedgerFilter }> = [
 ];
 
 export function CreditLedgerPane() {
+    const screens = Grid.useBreakpoint();
     const [entries, setEntries] = useState<WalletHistoryEntry[]>([]);
     const [filter, setFilter] = useState<LedgerFilter>("all");
     const [page, setPage] = useState(1);
@@ -56,14 +58,16 @@ export function CreditLedgerPane() {
 
     const columns = useMemo<ColumnsType<WalletHistoryEntry>>(
         () => [
-            { title: "发生时间", dataIndex: "createdAt", width: 180, render: (value: string) => dayjs(value).format("YYYY/MM/DD HH:mm:ss") },
-            { title: "变动明细", render: (_, entry) => <WalletHistoryRow entry={entry} /> },
+            { title: "发生时间", dataIndex: "createdAt", width: 140, render: (value: string) => <LedgerTime value={value} /> },
+            { title: "变动明细", key: "detail", render: (_, entry) => <WalletHistoryRow entry={entry} /> },
+            { title: "积分变动", key: "amount", width: 140, align: "right", render: (_, entry) => <WalletHistoryAmount entry={entry} /> },
+            { title: "状态", key: "status", width: 110, align: "right", render: (_, entry) => <WalletHistoryStatus entry={entry} /> },
         ],
         [],
     );
 
     return (
-        <div className="min-w-0">
+        <div className="settings-credit-ledger min-w-0">
             <div className="settings-pane-header">
                 <div className="min-w-0">
                     <h2>积分流水</h2>
@@ -71,19 +75,26 @@ export function CreditLedgerPane() {
                 </div>
             </div>
 
-            <div className="app-workspace-surface flex min-h-14 flex-wrap items-center justify-between gap-3 rounded-lg p-3">
-                <Select<LedgerFilter>
-                    aria-label="流水类型"
-                    value={filter}
-                    options={ledgerFilterOptions}
-                    className="w-36"
-                    onChange={(value) => {
-                        setFilter(value);
-                        setPage(1);
-                        void loadLedger(1, pageSize, value);
-                    }}
-                />
-                <Button aria-label="刷新积分流水" title="刷新积分流水" icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void loadLedger()} />
+            <div className="settings-ledger-toolbar">
+                <div className="settings-ledger-filters">
+                    <Select<LedgerFilter>
+                        aria-label="流水类型"
+                        value={filter}
+                        options={ledgerFilterOptions}
+                        className="w-36"
+                        onChange={(value) => {
+                            setFilter(value);
+                            setPage(1);
+                            void loadLedger(1, pageSize, value);
+                        }}
+                    />
+                    <span className="settings-ledger-count" role="status">
+                        {loading ? "正在加载…" : error ? "记录数暂不可用" : `共 ${total} 条记录`}
+                    </span>
+                </div>
+                <Button aria-label="刷新积分流水" icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void loadLedger()}>
+                    刷新
+                </Button>
             </div>
 
             {error ? (
@@ -101,20 +112,52 @@ export function CreditLedgerPane() {
                 />
             ) : null}
 
-            <TableSurface className="mt-4 rounded-lg border-border/70 bg-transparent">
-                <Table
-                    className="app-data-table"
-                    rowKey="id"
-                    columns={columns}
-                    dataSource={entries}
-                    loading={loading}
-                    pagination={false}
-                    tableLayout="fixed"
-                    scroll={{ x: 1000 }}
-                    locale={{ emptyText: filter === "all" ? "暂无积分流水" : "当前筛选下没有积分流水" }}
-                />
-            </TableSurface>
+            {screens.md === false ? (
+                <Spin spinning={loading}>
+                    <div className="settings-ledger-mobile" aria-label="积分流水" aria-busy={loading}>
+                        {entries.length ? (
+                            entries.map((entry) => (
+                                <article key={entry.id} className="settings-ledger-mobile-row">
+                                    <WalletHistoryRow entry={entry} />
+                                    <div className="settings-ledger-mobile-amount">
+                                        <WalletHistoryAmount entry={entry} />
+                                    </div>
+                                    <LedgerTime value={entry.createdAt} />
+                                    <div className="settings-ledger-mobile-status">
+                                        <WalletHistoryStatus entry={entry} />
+                                    </div>
+                                </article>
+                            ))
+                        ) : (
+                            <EmptyState title={filter === "all" ? "暂无积分流水" : "当前筛选下没有积分流水"} />
+                        )}
+                    </div>
+                </Spin>
+            ) : (
+                <TableSurface className="settings-ledger-table rounded-lg border-border/70 bg-transparent">
+                    <Table
+                        className="app-data-table"
+                        rowKey="id"
+                        columns={columns}
+                        dataSource={entries}
+                        loading={loading}
+                        pagination={false}
+                        tableLayout="fixed"
+                        scroll={{ x: 640 }}
+                        locale={{ emptyText: <EmptyState title={filter === "all" ? "暂无积分流水" : "当前筛选下没有积分流水"} /> }}
+                    />
+                </TableSurface>
+            )}
             <PaginationBar alwaysShow current={page} pageSize={pageSize} total={total} pageSizeOptions={[20, 50, 100]} onChange={(nextPage, nextPageSize) => void loadLedger(nextPageSize !== pageSize ? 1 : nextPage, nextPageSize)} />
         </div>
+    );
+}
+
+function LedgerTime({ value }: { value: string }) {
+    return (
+        <time className="settings-ledger-time" dateTime={value}>
+            <span>{dayjs(value).format("YYYY/MM/DD")}</span>
+            <span>{dayjs(value).format("HH:mm:ss")}</span>
+        </time>
     );
 }
