@@ -60,6 +60,9 @@ func conversionSource(t *testing.T, lineage string) string {
 		&model.UserInspirationLibrary{UserID: "owner", Revision: 9, StateJSON: `{"favorites":["fixture"]}`},
 		&model.UserDataCleanupState{UserID: "owner", Revision: 4},
 		&model.UserDataCleanupEntry{UserID: "owner", Kind: "asset", EntityID: "deleted-asset", Revision: 4, Action: "delete", CreatedAt: stamp},
+		&model.OfficialAsset{ID: "official-asset", Title: "Keep official asset", ResourceID: "official-resource", Status: model.OfficialAssetStatusPublished},
+		&model.OfficialAssetRecommendation{ID: "official-recommendation", AssetID: "asset", SubmitterID: "owner", OfficialAssetID: "official-asset", Status: model.OfficialAssetRecommendationApproved},
+		&model.OfficialAssetImport{ID: "official-import", OfficialAssetID: "official-asset", OwnerID: "owner", Scope: model.OfficialAssetImportScopeLibrary, AssetID: "asset"},
 	} {
 		if err := db.Create(entity).Error; err != nil {
 			t.Fatalf("seed %T: %v", entity, err)
@@ -189,6 +192,11 @@ func TestConversionPreservesBothHistoriesAndAllPersistedValues(t *testing.T) {
 			var fkCount int64
 			if err := target.Model(&model.FeedbackResourceReference{}).Count(&fkCount).Error; err != nil || fkCount != 1 {
 				t.Fatal("feedback reference lost", err)
+			}
+			for _, entity := range []any{&model.OfficialAsset{}, &model.OfficialAssetRecommendation{}, &model.OfficialAssetImport{}} {
+				if err := target.Model(entity).Count(&count).Error; err != nil || count != 1 {
+					t.Fatalf("official asset history lost for %T: count=%d err=%v", entity, count, err)
+				}
 			}
 			// Rechecking must succeed with a server-enforced read-only transaction.
 			parsed, _ := url.Parse(dsn)
