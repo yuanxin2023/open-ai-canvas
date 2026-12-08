@@ -1,6 +1,6 @@
 import { Button } from "antd";
 import { Copy, ExternalLink, Heart, Pencil, Trash2, ArrowUpRight } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -52,7 +52,7 @@ export function InspirationDetailModal({
         <AppModal
             open={Boolean(item)}
             onCancel={onClose}
-            width={880}
+            width="min(1120px, calc(100vw - 32px))"
             title={null}
             footer={null}
             flush
@@ -62,19 +62,19 @@ export function InspirationDetailModal({
             }}
         >
             {item ? (
-                <div className="flex max-h-[76vh] flex-col">
+                <div className="inspiration-detail-layout">
                     <div className="inspiration-detail-cover">
                         <InspirationCover key={item.image} image={item.image} resourceId={item.coverResourceId} />
                     </div>
 
-                    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="min-w-0">
-                                <h2 className="text-[var(--fs-heading,16px)] font-semibold leading-6 text-foreground">{item.title}</h2>
-                                {item.description ? <p className="mt-1 text-xs leading-5 text-foreground/58">{item.description}</p> : null}
-                            </div>
-                            {onToggleFavorite || onEdit || onDelete ? (
-                                <div className="flex shrink-0 items-center gap-2">
+                    <div className="inspiration-detail-panel">
+                        <div className="inspiration-detail-content">
+                            <div className="inspiration-detail-heading">
+                                <div className="min-w-0">
+                                    <h2 className="text-[var(--fs-heading,16px)] font-semibold leading-6 text-foreground">{item.title}</h2>
+                                    {item.description ? <p className="mt-1 text-xs leading-5 text-foreground/58">{item.description}</p> : null}
+                                </div>
+                                <div className="inspiration-detail-actions flex shrink-0 items-center gap-2">
                                     {onToggleFavorite ? (
                                         <Tooltip title={favorite ? "取消收藏" : "收藏"}>
                                             <button type="button" data-icon-only className="inspiration-icon-button" aria-label={favorite ? "取消收藏灵感" : "收藏灵感"} aria-pressed={favorite} onClick={() => onToggleFavorite(item)}>
@@ -84,77 +84,73 @@ export function InspirationDetailModal({
                                             </button>
                                         </Tooltip>
                                     ) : null}
-                                    {onEdit ? (
-                                        <Tooltip title="编辑">
-                                            <button type="button" data-icon-only className="inspiration-icon-button" aria-label="编辑灵感" onClick={() => onEdit(item)}>
-                                                <span aria-hidden="true">
-                                                    <Pencil className="size-4" />
-                                                </span>
-                                            </button>
-                                        </Tooltip>
-                                    ) : null}
-                                    {onDelete ? (
-                                        <Tooltip title={custom ? "删除" : "从库中隐藏"}>
-                                            <button type="button" data-icon-only className="inspiration-icon-button" aria-label={custom ? "删除灵感" : "隐藏灵感"} onClick={() => onDelete(item)}>
-                                                <span aria-hidden="true">
-                                                    <Trash2 className="size-4" />
-                                                </span>
-                                            </button>
-                                        </Tooltip>
-                                    ) : null}
-                                </div>
-                            ) : null}
-                        </div>
-
-                        <div className="flex flex-col gap-2">
-                            {showSources ? (
-                                <MetaRow label="来源">
-                                    {source?.name ?? (item.sourceId && item.sourceId !== "original" ? (source?.label ?? "未标注来源") : "原创")}
-                                    {item.credit ? ` · ${item.credit}` : ""}
-                                </MetaRow>
-                            ) : null}
-                            <MetaRow label="分类">{categoryLabel(item)}</MetaRow>
-                            <MetaRow label="类型">
-                                {modeLabels[item.mode]}
-                                {item.ratio ? ` · ${item.ratio}` : ""}
-                            </MetaRow>
-                            {item.tags?.length ? (
-                                <MetaRow label="标签">
-                                    <span className="flex flex-wrap gap-2">
-                                        {item.tags.map((tag) => (
-                                            <span key={tag} className="inspiration-chip">
-                                                {tag}
+                                    <Tooltip title="编辑">
+                                        <button type="button" data-icon-only className="inspiration-icon-button" aria-label="编辑灵感" onClick={() => onEdit?.(item)}>
+                                            <span aria-hidden="true">
+                                                <Pencil className="size-4" />
                                             </span>
-                                        ))}
-                                    </span>
+                                        </button>
+                                    </Tooltip>
+                                    <Tooltip title={custom ? "删除" : "从库中隐藏"}>
+                                        <button type="button" data-icon-only className="inspiration-icon-button" aria-label={custom ? "删除灵感" : "隐藏灵感"} onClick={() => onDelete?.(item)}>
+                                            <span aria-hidden="true">
+                                                <Trash2 className="size-4" />
+                                            </span>
+                                        </button>
+                                    </Tooltip>
+                                </div>
+                            </div>
+
+                            <div className="flex flex-col gap-2">
+                                {showSources ? (
+                                    <MetaRow label="来源">
+                                        {source?.name ?? (item.sourceId && item.sourceId !== "original" ? (source?.label ?? "未标注来源") : "原创")}
+                                        {item.credit ? ` · ${item.credit}` : ""}
+                                    </MetaRow>
+                                ) : null}
+                                <MetaRow label="分类">{categoryLabel(item)}</MetaRow>
+                                <MetaRow label="类型">
+                                    {modeLabels[item.mode]}
+                                    {item.ratio ? ` · ${item.ratio}` : ""}
                                 </MetaRow>
-                            ) : null}
-                            {showSources && item.sourceUrl ? (
-                                <MetaRow label="原页">
-                                    <a className="inline-flex items-center gap-1 text-primary hover:underline" href={item.sourceUrl} target="_blank" rel="noreferrer">
-                                        查看上游内容 <ExternalLink className="size-3" />
-                                    </a>
-                                </MetaRow>
-                            ) : null}
+                                {item.tags?.length ? (
+                                    <MetaRow label="标签">
+                                        <span className="flex flex-wrap gap-2">
+                                            {item.tags.map((tag) => (
+                                                <span key={tag} className="inspiration-chip">
+                                                    {tag}
+                                                </span>
+                                            ))}
+                                        </span>
+                                    </MetaRow>
+                                ) : null}
+                                {showSources && item.sourceUrl ? (
+                                    <MetaRow label="原页">
+                                        <a className="inline-flex items-center gap-1 text-primary hover:underline" href={item.sourceUrl} target="_blank" rel="noreferrer">
+                                            查看上游内容 <ExternalLink className="size-3" />
+                                        </a>
+                                    </MetaRow>
+                                ) : null}
+                            </div>
+
+                            <PromptSection label={item.promptZhNeedsReview ? "提示词 · 原文（已更新）" : item.promptZh ? "提示词 · 中文" : "提示词"} text={item.promptZh || item.prompt} onCopy={onCopy} />
+                            {item.promptZh && item.prompt !== item.promptZh ? <PromptSection label={item.promptZhNeedsReview ? "中文版本（待核对）" : "提示词 · 原文"} text={item.promptZhNeedsReview ? item.promptZh : item.prompt} onCopy={onCopy} /> : null}
                         </div>
 
-                        <PromptSection label={item.promptZhNeedsReview ? "提示词 · 原文（已更新）" : item.promptZh ? "提示词 · 中文" : "提示词"} text={fillablePrompt(item)} onCopy={onCopy} />
-                        {item.promptZh && item.prompt !== item.promptZh ? <PromptSection label={item.promptZhNeedsReview ? "中文版本（待核对）" : "提示词 · 原文"} text={item.promptZhNeedsReview ? item.promptZh : item.prompt} onCopy={onCopy} /> : null}
-                    </div>
-
-                    <div className="flex shrink-0 items-center justify-end gap-2 border-t border-foreground/8 px-5 py-3">
-                        <Button onClick={onClose}>关闭</Button>
-                        <Button
-                            type="primary"
-                            icon={<ArrowUpRight className="size-4" />}
-                            onClick={() => {
-                                setUsingPrompt(true);
-                                onClose();
-                                onUse(item);
-                            }}
-                        >
-                            用这个创意创作
-                        </Button>
+                        <div className="inspiration-detail-footer">
+                            <Button onClick={onClose}>关闭</Button>
+                            <Button
+                                type="primary"
+                                icon={<ArrowUpRight className="size-4" />}
+                                onClick={() => {
+                                    setUsingPrompt(true);
+                                    onClose();
+                                    onUse(item);
+                                }}
+                            >
+                                用这个创意创作
+                            </Button>
+                        </div>
                     </div>
                 </div>
             ) : null}
@@ -162,12 +158,37 @@ export function InspirationDetailModal({
     );
 }
 
-export function InspirationCover({ image, resourceId }: { image: string; resourceId?: string }) {
+export function InspirationCover({ image, resourceId, defer = false }: { image: string; resourceId?: string; defer?: boolean }) {
     const source = resourceId ? resourceFileUrl(resourceId) : image;
-    const [failed, setFailed] = useState("");
     const kind = resourceId ? "local" : inspirationCoverKind(source);
-    if (kind === "invalid" || failed === source) return <MediaPlaceholder failed={Boolean(source)} />;
-    return <img src={source} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(source)} />;
+    const imgRef = useRef<HTMLImageElement>(null);
+    const [nearViewport, setNearViewport] = useState(false);
+    const [failed, setFailed] = useState("");
+    const shouldLoad = !defer || nearViewport || typeof IntersectionObserver === "undefined";
+
+    useEffect(() => {
+        const target = imgRef.current;
+        if (shouldLoad || !target) return;
+        // Assign src near the card so the browser's larger native prefetch window
+        // doesn't request distant covers before the user reaches them.
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    setNearViewport(true);
+                    observer.disconnect();
+                }
+            },
+            { rootMargin: "120px 0px" },
+        );
+        observer.observe(target);
+        return () => observer.disconnect();
+    }, [shouldLoad]);
+
+    return kind === "invalid" || failed === source ? (
+        <MediaPlaceholder failed={Boolean(source)} />
+    ) : (
+        <img ref={imgRef} src={shouldLoad ? source : undefined} alt="" loading={defer ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(source)} />
+    );
 }
 
 function PromptSection({ label, text, onCopy }: { label: string; text: string; onCopy: (text: string, label: string) => void }) {

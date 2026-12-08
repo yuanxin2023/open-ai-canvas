@@ -51,7 +51,15 @@ const resourceFields: PolicyField[] = resourcePolicyFields;
 
 const storageFields: PolicyField[] = [
     { group: "storage", name: "transferTimeoutSeconds", label: "对象存储传输超时", extra: "对象存储上传、下载、删除与连接测试的最长等待时间。", unit: "秒", min: 10, max: 3_600 },
-    { group: "storage", name: "accessURLTTLSeconds", label: "访问地址有效期", extra: "浏览器访问对象资源时使用的签名地址有效期。", unit: "秒", min: 60, max: 86_400 },
+    {
+        group: "storage",
+        name: "accessURLTTLSeconds",
+        label: "访问地址有效期",
+        extra: "浏览器访问对象资源及公开签名地址的有效期（上限 30 天；设 2419200 秒可使 URL 在 7 天窗口内保持稳定）。",
+        unit: "秒",
+        min: 60,
+        max: 2_592_000,
+    },
     { group: "storage", name: "providerAccessURLTTLSeconds", label: "厂商访问地址有效期", extra: "模型或其他外部厂商读取对象资源时使用的地址有效期。", unit: "秒", min: 300, max: 86_400 },
     { group: "storage", name: "nonSeekableBufferMB", label: "非可寻址上传缓冲", extra: "S3 兼容存储接收不可重复读取请求体时的最大内存缓冲。", unit: "MB", max: 999 },
     { group: "storage", name: "errorBodyKB", label: "错误响应保留", extra: "对象存储错误响应中最多保留的诊断内容。", unit: "KB", max: 1_024 },
@@ -72,6 +80,8 @@ const timeoutFields: PolicyField[] = [
 ];
 
 const agentFields: PolicyField[] = [
+    { group: "resource", name: "agentHistoryMB", label: "每账号 Agent 历史容量", extra: "包括会话、消息、事件和撤销快照。调低不会删除历史；购买文件空间不改变此上限。", unit: "MiB", max: 999_999 },
+    { group: "resource", name: "agentHistoryGlobalMB", label: "平台 Agent 热历史池", extra: "所有账号热 Agent 历史合计上限。旧终态会优先压缩归档，仍不足时拒绝新的历史写入。", unit: "MiB", max: 16_777_216 },
     {
         group: "task",
         name: "agentStepMaxOutputTokens",
@@ -93,9 +103,18 @@ const agentFields: PolicyField[] = [
     {
         group: "task",
         name: "agentMaxSessions",
-        label: "同时对话上限",
-        extra: "同时进行中的画布 Agent 轮次，新安装默认 30。审批等待不占名额，降低上限不会中断已开始的对话。",
+        label: "全局执行上限",
+        extra: "同时执行的 Agent 轮次，新安装默认 8。审批等待不占全局执行名额，降低上限不会中断已开始的对话；实际执行还受 Agent 服务容量约束。",
         unit: "个",
+        max: 64,
+    },
+    {
+        group: "task",
+        name: "agentMaxRunsPerUser",
+        label: "账号进行中对话",
+        extra: "每个账号跨项目的 Agent 轮次上限，默认 5。排队、等待确认和等待清理的轮次均占名额。",
+        unit: "个",
+        min: 1,
         max: 64,
     },
 ];
@@ -149,9 +168,9 @@ const policySections: PolicySectionDefinition[] = [
     {
         id: "policy-agent",
         icon: <Orbit className="size-4" aria-hidden="true" />,
-        title: "画布 Agent 单步",
-        shortTitle: "Agent 单步",
-        description: "画布 Agent 每一步模型调用的输出上限与等待时限；两者一起决定单步最坏耗时。",
+        title: "画布 Agent",
+        shortTitle: "Agent",
+        description: "每账号历史容量、进行中的对话数量，以及单步模型调用的输出上限和时限。",
         fields: agentFields,
         status: <AdminStatusBadge label="保存后热更新" tone="info" />,
     },

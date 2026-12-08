@@ -22,9 +22,7 @@ export function searchCanvasNodes(nodes: CanvasNodeData[], query: string, limit 
 
 export function canvasNodeSearchContext(node: CanvasNodeData) {
     const location = [node.metadata?.chapterTitle, typeof node.metadata?.shotIndex === "number" ? `镜头 ${node.metadata.shotIndex + 1}` : ""].filter(Boolean).join(" · ");
-    const textContent = node.type === CanvasNodeType.Text || node.type === CanvasNodeType.Markdown || node.type === CanvasNodeType.Script || node.type === CanvasNodeType.Skill
-        ? node.metadata?.content
-        : undefined;
+    const textContent = node.type === CanvasNodeType.Text || node.type === CanvasNodeType.Script || node.type === CanvasNodeType.Skill ? node.metadata?.content : undefined;
     return location || nodeGenerationPrompt(node) || node.metadata?.workflowDescription || textContent || getNodeListLabel(node.type);
 }
 
@@ -38,6 +36,20 @@ export function canvasNodeMaterialSummary(node: CanvasNodeData, config?: AiConfi
     const producedModel = node.metadata?.producedModel;
     if (producedModel) details.splice(1, 0, config ? producedModelLabel(config, producedModel) : producedModel);
     return details.slice(0, 3).join(" · ");
+}
+
+export type CanvasNodeSearchKind = "image" | "video" | "audio" | "text" | "drawing" | "layout" | "workflow" | "other";
+
+/** Stable type metadata used by search results and other node lists. */
+export function canvasNodeSearchType(node: CanvasNodeData): { kind: CanvasNodeSearchKind; label: string } {
+    if (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Panorama || node.type === CanvasNodeType.ColorGrade) return { kind: "image", label: "图片" };
+    if (node.type === CanvasNodeType.Video) return { kind: "video", label: "视频" };
+    if (node.type === CanvasNodeType.Audio) return { kind: "audio", label: "音频" };
+    if (node.type === CanvasNodeType.Text || node.type === CanvasNodeType.Script || node.type === CanvasNodeType.Skill) return { kind: "text", label: "文本" };
+    if (node.type === CanvasNodeType.Drawing) return { kind: "drawing", label: "绘图" };
+    if (node.type === CanvasNodeType.Frame || node.type === CanvasNodeType.BatchTable) return { kind: "layout", label: "画布" };
+    if (node.type === CanvasNodeType.Config || node.type === CanvasNodeType.MediaConversion) return { kind: "workflow", label: "工作流" };
+    return { kind: "other", label: getNodeListLabel(node.type) };
 }
 
 export function canvasNodeSearchTimes(node: CanvasNodeData) {
@@ -64,7 +76,24 @@ function canvasNodeSearchTerms(node: CanvasNodeData, config?: AiConfig) {
         node.metadata?.workflowDescription,
         typeof node.metadata?.shotIndex === "number" ? `镜头 ${node.metadata.shotIndex + 1}` : "",
         ...(node.metadata?.assetTags || []),
+        // 分镜单元格文本：搜索占位符承诺可搜「镜头」，镜头提示词与台词必须可命中。
+        ...storyboardCellSearchTerms(node),
     ].filter((value): value is string => typeof value === "string" && Boolean(value));
+}
+
+function storyboardCellSearchTerms(node: CanvasNodeData) {
+    // 分镜表（批量表节点）：每镜提示词在 batchTable.rows[].prompt；标准分镜结构与
+    // 单元格文本分别在 storyboardRows 与 cells。
+    const table = node.metadata?.batchTable;
+    const batchTerms = table ? [...table.rows.map((row) => row.prompt), ...(table.contentKind === "storyboard" ? (table.storyboardRows || []).flatMap(storyboardRowSearchTerms) : []), ...table.rows.flatMap((row) => Object.values(row.cells ?? {}))] : [];
+    // 分镜脚本节点的标准分镜结构：镜头视频提示词（videoMotionPrompt）、台词等单元格文本。
+    const scriptRows = node.metadata?.storyboard?.rows || [];
+    const scriptTerms = scriptRows.flatMap(storyboardRowSearchTerms);
+    return [...batchTerms, ...scriptTerms];
+}
+
+function storyboardRowSearchTerms(row: { plotDescription?: string; dialogue?: string; narrativeIntent?: string; performanceBlocking?: string; videoMotionPrompt?: string; imageGenerationPrompt?: string }) {
+    return [row.videoMotionPrompt, row.plotDescription, row.dialogue, row.imageGenerationPrompt, row.narrativeIntent, row.performanceBlocking];
 }
 
 function timestampValue(value?: string) {

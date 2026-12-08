@@ -155,7 +155,7 @@ func TestResumableVideoDeadlineUsesResolvedSystemChannelProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.ModelChannel{}, &model.ChannelModel{}); err != nil {
+	if err := db.AutoMigrate(&model.SystemSetting{}, &model.ModelChannel{}, &model.ChannelModel{}); err != nil {
 		t.Fatal(err)
 	}
 	channel := model.ModelChannel{
@@ -193,6 +193,15 @@ func TestRuntimePolicyDefaultsAndSelfUseModeValidate(t *testing.T) {
 	}
 	if selfUse.Task.WorkerConcurrency != 999 || selfUse.Resource.ResourceUploadMB != 999 {
 		t.Fatalf("self-use maxima = worker %d, upload %d", selfUse.Task.WorkerConcurrency, selfUse.Resource.ResourceUploadMB)
+	}
+}
+
+func TestRuntimePolicyRejectsExplicitPoolBelowAccountLimit(t *testing.T) {
+	policy := defaultRuntimePolicy()
+	policy.Resource.AgentHistoryMB = 50000
+	policy.Resource.AgentHistoryGlobalMB = 8192
+	if err := validateRuntimePolicy(policy); err == nil {
+		t.Fatal("explicit pool below account limit was accepted")
 	}
 }
 

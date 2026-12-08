@@ -1,13 +1,12 @@
 package repository
 
 import (
-	"database/sql"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
 	"infinite-canvas/backend/internal/model"
-
-	"gorm.io/gorm"
 )
 
 type ControlPreviewFilter struct {
@@ -80,8 +79,9 @@ type ControlPreviewSnapshot struct {
 	Buckets       []ControlPreviewBucket
 }
 
-// Deduplication happens before the period/model filter: a retry after midnight
-// belongs to the original generation, and a successful fallback owns the model.
+// Earlier generation keys exclude cross-midnight retries before windowing only
+// period requests. Model filtering follows winner selection so a successful
+// fallback owns the model, regardless of the channel used by earlier attempts.
 const controlPreviewCTE = `WITH ordinary AS (
  SELECT id, username FROM users WHERE role = 'user'
 ), spending AS (
@@ -102,39 +102,43 @@ const controlPreviewCTE = `WITH ordinary AS (
  AND (@user = '' OR l.user_id = @user)
 ), roots AS (
  SELECT l.id, l.user_id, l.model, l.capability, l.status, __log_at__ AS event_at,
- l.provider_status, l.provider_request_id, t.status AS task_state, b.status AS billing_state,
+ l.provider_status, l.provider_request_id, l.task_id, l.billing_order_id,
  CASE WHEN COALESCE(l.billing_order_id, '') <> '' THEN 'billing:' || l.billing_order_id
  WHEN COALESCE(l.task_id, '') <> '' THEN 'task:' || l.task_id
  WHEN COALESCE(l.request_id, '') <> '' THEN 'request:' || l.request_id ELSE 'log:' || l.id END AS generation_key
  FROM api_call_logs l JOIN ordinary u ON u.id = l.user_id
- LEFT JOIN tasks t ON t.id = l.task_id AND t.user_id = l.user_id
- LEFT JOIN billing_orders b ON b.id = l.billing_order_id AND b.user_id = l.user_id
  WHERE __log_at__ < __to__ AND l.method <> 'INTERNAL'
  AND l.capability IN ('text', 'image', 'video', 'audio')
  AND (l.request_kind IN ('create', 'repair') OR (COALESCE(l.request_kind, '') = '' AND l.billable = TRUE))
  AND COALESCE(l.error_code, '') <> 'request_not_sent'
  AND (@user = '' OR l.user_id = @user)
+), prior_generations AS (
+ SELECT user_id, generation_key FROM roots WHERE event_at < __from__ GROUP BY user_id, generation_key
 ), numbered AS (
- SELECT roots.*, MIN(event_at) OVER (PARTITION BY user_id, generation_key) AS first_at,
- ROW_NUMBER() OVER (PARTITION BY user_id, generation_key ORDER BY
+ SELECT roots.*,
+ ROW_NUMBER() OVER (PARTITION BY roots.user_id, roots.generation_key ORDER BY
  CASE WHEN status = 'succeeded' THEN 0 ELSE 1 END, event_at DESC, id DESC) AS choice
- FROM roots
+ FROM roots LEFT JOIN prior_generations p ON p.user_id = roots.user_id AND p.generation_key = roots.generation_key
+ WHERE event_at >= __from__ AND p.user_id IS NULL
 ), generations AS (
- SELECT user_id, COALESCE(NULLIF(model, ''), '未识别') AS model, capability,
+ SELECT n.user_id, COALESCE(NULLIF(n.model, ''), '未识别') AS model, n.capability,
  CASE WHEN generation_key LIKE 'log:%' THEN 1 ELSE 0 END AS unlinked,
- CASE WHEN task_state = 'succeeded' THEN 'succeeded'
- WHEN task_state IN ('failed', 'cancelled') THEN 'failed'
- WHEN task_state IS NOT NULL THEN 'pending'
- WHEN billing_state = 'settled' THEN 'succeeded'
- WHEN billing_state = 'refunded' THEN 'failed'
- WHEN billing_state IN ('reserved', 'running', 'uncertain') THEN 'pending'
- WHEN provider_status IN ('failed', 'error', 'cancelled', 'canceled') THEN 'failed'
- WHEN provider_status IN ('succeeded', 'success', 'completed') THEN 'succeeded'
- WHEN provider_status IN ('queued', 'pending', 'running', 'processing', 'accepted', 'in_progress') THEN 'pending'
- WHEN status = 'failed' THEN 'failed'
- WHEN capability IN ('video', 'audio') AND COALESCE(provider_request_id, '') <> '' THEN 'pending'
+ CASE WHEN t.status = 'succeeded' THEN 'succeeded'
+ WHEN t.status IN ('failed', 'cancelled') THEN 'failed'
+ WHEN t.status IS NOT NULL THEN 'pending'
+ WHEN b.status = 'settled' THEN 'succeeded'
+ WHEN b.status = 'refunded' THEN 'failed'
+ WHEN b.status IN ('reserved', 'running', 'uncertain') THEN 'pending'
+ WHEN n.provider_status IN ('failed', 'error', 'cancelled', 'canceled') THEN 'failed'
+ WHEN n.provider_status IN ('succeeded', 'success', 'completed') THEN 'succeeded'
+ WHEN n.provider_status IN ('queued', 'pending', 'running', 'processing', 'accepted', 'in_progress') THEN 'pending'
+ WHEN n.status = 'failed' THEN 'failed'
+ WHEN n.capability IN ('video', 'audio') AND COALESCE(n.provider_request_id, '') <> '' THEN 'pending'
  ELSE 'succeeded' END AS outcome
- FROM numbered WHERE choice = 1 AND first_at >= __from__
+ FROM numbered n
+ LEFT JOIN tasks t ON t.id = n.task_id AND t.user_id = n.user_id
+ LEFT JOIN billing_orders b ON b.id = n.billing_order_id AND b.user_id = n.user_id
+ WHERE choice = 1
 ), model_values AS (
  SELECT user_id, model, capability, consumed_microcredits, 0 AS generations,
  0 AS succeeded, 0 AS failed, 0 AS pending FROM spending
@@ -169,9 +173,10 @@ func previewArgs(f ControlPreviewFilter) map[string]any {
 
 func (r *Repository) ControlPreviewSnapshot(f ControlPreviewFilter, hourly bool) (*ControlPreviewSnapshot, error) {
 	result := &ControlPreviewSnapshot{Ranking: []ControlPreviewUser{}, Models: []ControlPreviewModel{}, InflowSources: []ControlPreviewInflow{}, Buckets: []ControlPreviewBucket{}}
-	err := r.db.Transaction(func(tx *gorm.DB) error {
-		reader := &Repository{db: tx}
-		if err := tx.Raw(reader.controlPreviewSQL(`SELECT
+	// One statement shares the historical window calculation across all sections
+	// and gives the entire dashboard one database snapshot without a long transaction.
+	bucket := previewBucketExpression(r.Dialect(), hourly)
+	query := r.controlPreviewSQL(`, totals AS (SELECT
  (SELECT COALESCE(SUM(a.available_microcredits), 0) FROM credit_accounts a JOIN ordinary u ON u.id = a.user_id) AS available_microcredits,
  (SELECT COALESCE(SUM(a.reserved_microcredits), 0) FROM credit_accounts a JOIN ordinary u ON u.id = a.user_id) AS reserved_microcredits,
  (SELECT COALESCE(SUM(consumed_microcredits), 0) FROM spending) AS consumed_microcredits,
@@ -190,29 +195,81 @@ func (r *Repository) ControlPreviewSnapshot(f ControlPreviewFilter, hourly bool)
  COALESCE(SUM(CASE WHEN outcome = 'succeeded' THEN 1 ELSE 0 END), 0) AS succeeded,
  COALESCE(SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
  COALESCE(SUM(CASE WHEN outcome = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
- COALESCE(SUM(unlinked), 0) AS unlinked_generations FROM generations`), previewArgs(f)).Scan(&result.Totals).Error; err != nil {
-			return err
-		}
-		var err error
-		result.Models, err = reader.ControlPreviewModels(f)
-		if err != nil {
-			return err
-		}
-		f.Page, f.PageSize = 1, 20
-		result.Ranking, _, err = reader.ControlPreviewUsers(f, false)
-		if err != nil {
-			return err
-		}
-		if err := tx.Raw(reader.controlPreviewSQL(`SELECT source, SUM(amount_microcredits) AS amount_microcredits FROM inflows GROUP BY source`), previewArgs(f)).Scan(&result.InflowSources).Error; err != nil {
-			return err
-		}
-		bucket := previewBucketExpression(r.Dialect(), hourly)
-		return tx.Raw(reader.controlPreviewSQL(`SELECT `+bucket+` AS bucket, SUM(inflow_microcredits) AS inflow_microcredits, SUM(consumed_microcredits) AS consumed_microcredits FROM (
+ COALESCE(SUM(unlinked), 0) AS unlinked_generations FROM generations
+), model_totals AS (
+ SELECT model, capability, SUM(generations) AS generations,
+ SUM(succeeded) AS succeeded, SUM(failed) AS failed, SUM(pending) AS pending,
+ SUM(consumed_microcredits) AS consumed_microcredits FROM filtered_values GROUP BY model, capability
+), ranked AS (
+ SELECT ROW_NUMBER() OVER (ORDER BY SUM(v.consumed_microcredits) DESC, v.user_id) AS rank,
+ v.user_id, u.username, SUM(v.consumed_microcredits) AS consumed_microcredits, SUM(v.generations) AS generations
+ FROM filtered_values v JOIN ordinary u ON u.id = v.user_id
+ GROUP BY v.user_id, u.username HAVING SUM(v.consumed_microcredits) > 0
+), sources AS (
+ SELECT source, SUM(amount_microcredits) AS amount_microcredits FROM inflows GROUP BY source
+), buckets AS (
+ SELECT ` + bucket + ` AS bucket, SUM(inflow_microcredits) AS inflow_microcredits, SUM(consumed_microcredits) AS consumed_microcredits FROM (
  SELECT created_at, amount_microcredits AS inflow_microcredits, 0 AS consumed_microcredits FROM inflows
  UNION ALL SELECT created_at, 0, consumed_microcredits FROM spending
- ) events GROUP BY `+bucket+` ORDER BY bucket`), previewArgs(f)).Scan(&result.Buckets).Error
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	return result, err
+ ) events GROUP BY ` + bucket + `
+)
+SELECT 'totals' AS kind, 0 AS position, __json__(
+ 'availableMicrocredits', available_microcredits, 'reservedMicrocredits', reserved_microcredits,
+ 'consumedMicrocredits', consumed_microcredits, 'lifetimeConsumedMicrocredits', lifetime_consumed_microcredits,
+ 'inflowMicrocredits', inflow_microcredits, 'paidAmountFen', paid_amount_fen, 'paidOrders', paid_orders,
+ 'payingUsers', paying_users, 'consumingUsers', consuming_users, 'generations', generations,
+ 'succeeded', succeeded, 'failed', failed, 'pending', pending, 'unlinkedGenerations', unlinked_generations
+) AS payload FROM totals
+UNION ALL SELECT 'model', ROW_NUMBER() OVER (ORDER BY generations DESC, model, capability), __json__(
+ 'model', model, 'capability', COALESCE(capability, ''), 'generations', generations,
+ 'succeeded', succeeded, 'failed', failed, 'pending', pending, 'consumedMicrocredits', consumed_microcredits
+) FROM model_totals
+UNION ALL SELECT 'user', rank, __json__(
+ 'rank', rank, 'userId', user_id, 'username', username, 'consumedMicrocredits', consumed_microcredits,
+ 'generations', generations, 'share', CASE WHEN (SELECT COALESCE(SUM(consumed_microcredits), 0) FROM filtered_values) > 0
+ THEN consumed_microcredits * 1.0 / (SELECT SUM(consumed_microcredits) FROM filtered_values) ELSE 0 END
+) FROM ranked WHERE rank <= 20
+UNION ALL SELECT 'inflow', 0, __json__('source', source, 'amountMicrocredits', amount_microcredits) FROM sources
+UNION ALL SELECT 'bucket', ROW_NUMBER() OVER (ORDER BY bucket), __json__(
+ 'bucket', bucket, 'inflowMicrocredits', inflow_microcredits, 'consumedMicrocredits', consumed_microcredits
+) FROM buckets ORDER BY kind, position`)
+	jsonObject := "json_object"
+	if r.Dialect() == "postgres" {
+		jsonObject = "json_build_object"
+	}
+	query = strings.ReplaceAll(query, "__json__", jsonObject)
+	var rows []struct {
+		Kind    string
+		Payload string
+	}
+	if err := r.db.Raw(query, previewArgs(f)).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		var target any
+		switch row.Kind {
+		case "totals":
+			target = &result.Totals
+		case "model":
+			result.Models = append(result.Models, ControlPreviewModel{})
+			target = &result.Models[len(result.Models)-1]
+		case "user":
+			result.Ranking = append(result.Ranking, ControlPreviewUser{})
+			target = &result.Ranking[len(result.Ranking)-1]
+		case "inflow":
+			result.InflowSources = append(result.InflowSources, ControlPreviewInflow{})
+			target = &result.InflowSources[len(result.InflowSources)-1]
+		case "bucket":
+			result.Buckets = append(result.Buckets, ControlPreviewBucket{})
+			target = &result.Buckets[len(result.Buckets)-1]
+		default:
+			return nil, fmt.Errorf("unknown control preview section %q", row.Kind)
+		}
+		if err := json.Unmarshal([]byte(row.Payload), target); err != nil {
+			return nil, fmt.Errorf("decode control preview %s: %w", row.Kind, err)
+		}
+	}
+	return result, nil
 }
 
 func previewBucketExpression(dialect string, hourly bool) string {

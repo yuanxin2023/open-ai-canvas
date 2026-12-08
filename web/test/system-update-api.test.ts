@@ -1,10 +1,20 @@
 import { afterEach, expect, test } from "bun:test";
 import { apiClient, ApiError } from "@/services/api/request";
 import { checkSystemUpdate, getSystemUpdateStatus, rollbackSystemUpdate, startSystemUpdate } from "@/services/api/system-update";
+import { useUserStore } from "@/stores/use-user-store";
+import { getActiveUserScope, setActiveUserScope } from "@/lib/user-scope";
 
 const original = apiClient.request;
+const originalState = useUserStore.getState();
+const originalScope = getActiveUserScope();
+function enter(id: string) {
+    setActiveUserScope(id);
+    useUserStore.setState({ hydrated: true, user: { id, username: id, displayName: id, role: "admin", status: "active", adminAccess: { level: "full", permissions: [] } } });
+}
 afterEach(() => {
     apiClient.request = original;
+    setActiveUserScope(originalScope);
+    useUserStore.setState(originalState);
 });
 test("status reads do not initiate checks or upgrades", async () => {
     const calls: any[] = [];
@@ -17,6 +27,7 @@ test("status reads do not initiate checks or upgrades", async () => {
     expect(calls[0].method.toLowerCase()).toBe("get");
 });
 test("check, explicit upgrade and rollback bind to the captured admin", async () => {
+    enter("admin-a");
     const calls: any[] = [];
     apiClient.request = (async (config) => {
         calls.push(config);
@@ -25,7 +36,7 @@ test("check, explicit upgrade and rollback bind to the captured admin", async ()
     await checkSystemUpdate("admin-a");
     await startSystemUpdate("v1.6.9.2", "admin-a");
     await rollbackSystemUpdate(" reason ", "admin-a");
-    expect(calls.map((item) => item.headers["X-Canvas-Expected-User-ID"])).toEqual(["admin-a", "admin-a", "admin-a"]);
+    expect(calls.map((item) => item.headers["X-Canvas-Expected-User"])).toEqual(["admin-a", "admin-a", "admin-a"]);
     expect(calls[1].data).toEqual({ targetVersion: "v1.6.9.2" });
     expect(calls[2].data).toEqual({ reason: "reason" });
 });
@@ -41,6 +52,7 @@ test("empty identity, non-release version and empty rollback reason never call t
     expect(calls).toBe(0);
 });
 test("update denial propagates through the http envelope", async () => {
+    enter("admin");
     apiClient.request = (async () => ({ status: 200, data: { code: 403, reason: "admin_permission", msg: "denied", data: null } })) as typeof apiClient.request;
     try {
         await startSystemUpdate("v1.2.3", "admin");

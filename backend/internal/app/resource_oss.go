@@ -27,7 +27,7 @@ func (s *Service) activeResourceOSSSetting(userID string) (ossSettingValue, stri
 	if err != nil {
 		return ossSettingValue{}, "", false, err
 	}
-	userAllowed := value.Provider != s3Provider || systemValue.AllowUserS3
+	userAllowed := systemValue.AllowUserS3
 	if userSetting != nil && value.Enabled && userAllowed {
 		value, err = validateActiveOSSSetting(value, "用户 OSS 尚未启用", "你的 OSS 配置不完整")
 		return value, firstNonEmpty(value.StorageLocationID, userSetting.ID), true, err
@@ -43,12 +43,19 @@ func (s *Service) ossSettingForResource(userID string, resource *model.Resource)
 	var setting ossSettingValue
 	var err error
 	if resource.StorageSettingID != "" {
-		_, setting, err = s.storageLocationValue(resource.StorageSettingID)
+		var location *model.StorageLocation
+		location, setting, err = s.storageLocationValue(resource.StorageSettingID)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			_, setting, err = s.readUserOSSSettingByID(userID, resource.StorageSettingID)
 		}
 		if err == nil {
-			_, current, currentErr := s.readUserOSSSetting(userID)
+			var current ossSettingValue
+			var currentErr error
+			if location != nil && location.Scope == "platform" {
+				_, current, currentErr = s.readOSSSetting()
+			} else {
+				_, current, currentErr = s.readUserOSSSetting(userID)
+			}
 			if currentErr != nil {
 				return ossSettingValue{}, currentErr
 			}

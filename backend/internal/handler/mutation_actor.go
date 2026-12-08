@@ -18,7 +18,7 @@ func currentMutationActor(c *gin.Context, svc *service.Service) (*model.User, er
 	if user == nil || user.ID == "" {
 		return nil, kernel.NewAppError(http.StatusUnauthorized, "请先登录")
 	}
-	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.GetHeader("X-Canvas-Expected-User-ID") != user.ID {
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.GetHeader("X-Canvas-Expected-User") != user.ID {
 		return nil, kernel.NewAppError(http.StatusConflict, "登录账号已变化，请重新打开操作页面")
 	}
 	return user, nil

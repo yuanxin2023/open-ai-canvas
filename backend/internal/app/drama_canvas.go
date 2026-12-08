@@ -244,6 +244,7 @@ func (s *Service) DramaTakes(userID, projectID, ownerID, kind string) (map[strin
 		return nil, BadAuthRequest("请指定要查看版本的对象")
 	}
 	current := ""
+	var currentContentMs int64
 	switch kind {
 	case "cast":
 		cast, err := s.repo.DramaCast(project.ID, ownerID)
@@ -256,7 +257,7 @@ func (s *Service) DramaTakes(userID, projectID, ownerID, kind string) (map[strin
 		if err != nil {
 			return nil, err
 		}
-		current = segment.VideoResourceID
+		current, currentContentMs = segment.VideoResourceID, segment.VideoContentDurationMs
 	case "final":
 		episode, err := s.repo.DramaEpisode(project.ID, ownerID)
 		if err != nil {
@@ -280,16 +281,20 @@ func (s *Service) DramaTakes(userID, projectID, ownerID, kind string) (map[strin
 	if err != nil {
 		return nil, err
 	}
+	taskModels, err := s.repo.TaskModels(userID, taskIDs)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]DramaTakeView, 0, len(takes))
 	currentMarked := false
 	for _, take := range takes {
 		view := DramaTakeView{
 			ID: take.ID, OwnerID: take.OwnerID, Kind: take.Kind, Version: take.Version, ResourceID: take.ResourceID, TaskID: take.TaskID,
-			Prompt: truncateRunes(take.Prompt, 300), DurationMs: take.DurationMs, Source: dramaTakeSource(take, taskProjects, project.ID),
-			CreatedAt: take.CreatedAt.Format(time.RFC3339),
+			Prompt: truncateRunes(take.Prompt, 300), DurationMs: take.DurationMs, ContentDurationMs: take.ContentDurationMs, Source: dramaTakeSource(take, taskProjects, project.ID),
+			CreatedAt: take.CreatedAt.Format(time.RFC3339), Model: taskModels[take.TaskID],
 		}
 		// 同一资源可能有多条版本记录（例如重复采用），只把最新一条标为当前。
-		if !currentMarked && current != "" && take.ResourceID == current {
+		if !currentMarked && current != "" && take.ResourceID == current && take.ContentDurationMs == currentContentMs {
 			view.Current, currentMarked = true, true
 		}
 		views = append(views, view)
@@ -326,14 +331,21 @@ func (s *Service) dramaCanvasSourceTask(userID, taskID, resourceID string) *mode
 
 // dramaSegmentAdoption 是一次段视频采用的已校验输入；校验只读数据库，可在 Agent 检查点事务内执行。
 type dramaSegmentAdoption struct {
-	project    *model.Project
-	production *model.DramaProduction
-	episode    *model.DramaEpisode
-	segment    model.DramaSegment
-	resource   *model.Resource
-	task       *model.Task
-	cascade    bool
-	unchanged  bool
+	project        *model.Project
+	production     *model.DramaProduction
+	episode        *model.DramaEpisode
+	segment        model.DramaSegment
+	resource       *model.Resource
+	task           *model.Task
+	cascadeThrough int
+	// reuseTake 为 true 时只切换当前视频，不新建版本记录（用于把历史版本设为当前）。
+	reuseTake         bool
+	durationMs        int64
+	contentDurationMs int64
+}
+
+func (plan *dramaSegmentAdoption) unchanged() bool {
+	return plan.segment.VideoStatus == model.DramaMediaReady && plan.segment.VideoResourceID == plan.resource.ID && plan.segment.VideoContentDurationMs == plan.contentDurationMs
 }
 
 func (s *Service) prepareDramaSegmentAdoption(userID, projectID, episodeID string, index int, req AdoptDramaSegmentVideoRequest) (*dramaSegmentAdoption, error) {
@@ -380,10 +392,26 @@ func (s *Service) prepareDramaSegmentAdoption(userID, projectID, episodeID strin
 		return nil, BadAuthRequest("请选择已完成的视频")
 	}
 	// 并行出片的段不以上一段尾帧为首帧，换掉本段不影响后续段，级联重生成只会白白计费。
-	cascade := req.Cascade && !parseDramaSettings(productionRow.SettingsJSON).parallelVideo()
-	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, cascade: cascade}
+	settings := parseDramaSettings(productionRow.SettingsJSON)
+	cascadeThrough := index
+	if req.Cascade && !settings.parallelVideo() {
+		cascadeThrough = rows[len(rows)-1].SegmentIndex
+		if settings.VideoContinuity == DramaContinuityScene {
+			shots, err := s.repo.DramaShots(episodeID)
+			if err != nil {
+				return nil, err
+			}
+			for position := 1; position < len(shots); position++ {
+				previous, current := shots[position-1], shots[position]
+				if current.SegmentIndex > index && previous.SegmentIndex != current.SegmentIndex && dramaSceneCut(shots, position) {
+					cascadeThrough = previous.SegmentIndex
+					break
+				}
+			}
+		}
+	}
+	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, cascadeThrough: cascadeThrough, durationMs: resource.DurationMs}
 	plan.task = s.dramaCanvasSourceTask(userID, req.TaskID, resource.ID)
-	plan.unchanged = segment.VideoResourceID == resource.ID && segment.VideoStatus == model.DramaMediaReady
 	return plan, nil
 }
 
@@ -401,7 +429,7 @@ func (s *Service) AdoptDramaSegmentVideo(userID, projectID, episodeID string, in
 		return nil, err
 	}
 	result, err := s.applyDramaSegmentAdoption(plan, true)
-	if err != nil || plan.unchanged {
+	if err != nil || plan.unchanged() {
 		return result, err
 	}
 	segment, err := s.repo.DramaSegment(plan.project.ID, plan.segment.ID)
@@ -424,28 +452,136 @@ func (s *Service) AdoptDramaSegmentVideo(userID, projectID, episodeID string, in
 	return result, nil
 }
 
+// RestoreDramaSegmentTake 把本段已有的视频版本设为当前播放版本。
+// 复用采用写入（时长、尾帧、成片过期），但不新建版本记录、不删除其它版本、不级联后续段。
+func (s *Service) RestoreDramaSegmentTake(userID, projectID, episodeID string, index int, req RestoreDramaSegmentTakeRequest) (map[string]any, error) {
+	plan, err := s.prepareDramaSegmentTakeRestore(userID, projectID, episodeID, index, req)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.applyDramaSegmentAdoption(plan, true)
+	if result != nil {
+		if adopted, ok := result["adopted"].(bool); ok {
+			result["restored"] = adopted
+		}
+	}
+	if err != nil || plan.unchanged() {
+		return result, err
+	}
+	segment, err := s.repo.DramaSegment(plan.project.ID, plan.segment.ID)
+	if err != nil {
+		return result, nil
+	}
+	if segment.VideoResourceID == plan.resource.ID && segment.TailFrameResourceID == "" {
+		if backfillErr := s.backfillDramaSegmentTail(userID, *segment); backfillErr != nil {
+			result["tailError"] = backfillErr.Error()
+		}
+		if refreshed, refreshErr := s.repo.DramaSegment(plan.project.ID, plan.segment.ID); refreshErr == nil {
+			segment = refreshed
+		}
+	}
+	result["tailPending"] = segment.TailFrameResourceID == "" && segment.VideoStatus == model.DramaMediaReady
+	if segment.VideoStatus == model.DramaMediaFailed {
+		result["videoError"] = segment.VideoError
+	}
+	result["videoSeconds"] = segment.VideoSeconds
+	return result, nil
+}
+
+func (s *Service) prepareDramaSegmentTakeRestore(userID, projectID, episodeID string, index int, req RestoreDramaSegmentTakeRequest) (*dramaSegmentAdoption, error) {
+	project, productionRow, err := s.dramaForUser(userID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	episode, err := s.repo.DramaEpisode(project.ID, strings.TrimSpace(episodeID))
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NotFound("这一集不存在")
+		}
+		return nil, err
+	}
+	rows, err := s.repo.DramaSegments(episode.ID)
+	if err != nil {
+		return nil, err
+	}
+	var segment *model.DramaSegment
+	for i := range rows {
+		if rows[i].SegmentIndex == index {
+			segment = &rows[i]
+			break
+		}
+	}
+	if segment == nil {
+		return nil, BadAuthRequest("剧情段不存在，可能已重新改编")
+	}
+	if req.ExpectedRevision != nil && *req.ExpectedRevision != segment.Revision {
+		return nil, dramaSegmentChangedError()
+	}
+	takeID := strings.TrimSpace(req.TakeID)
+	if takeID == "" {
+		return nil, BadAuthRequest("请选择要切换的版本")
+	}
+	take, err := s.repo.DramaTake(project.ID, takeID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NotFound("该版本不存在")
+		}
+		return nil, err
+	}
+	if take.OwnerID != segment.ID || take.Kind != "video" {
+		return nil, BadAuthRequest("该版本不属于本段视频")
+	}
+	if take.ResourceID == "" {
+		return nil, BadAuthRequest("该版本没有可播放的视频")
+	}
+	resource, err := s.repo.ResourceForUser(userID, take.ResourceID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, BadAuthRequest("视频不存在或无权使用")
+		}
+		return nil, err
+	}
+	if resource.Status != model.ResourceStatusReady || !strings.HasPrefix(resource.MimeType, "video/") {
+		return nil, BadAuthRequest("请选择已完成的视频")
+	}
+	durationMs := resource.DurationMs
+	if durationMs <= 0 {
+		durationMs = take.DurationMs
+	}
+	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, reuseTake: true, durationMs: durationMs, contentDurationMs: take.ContentDurationMs}
+	if take.TaskID != "" {
+		plan.task = s.dramaCanvasSourceTask(userID, take.TaskID, resource.ID)
+	}
+	return plan, nil
+}
+
 // applyDramaSegmentAdoption 写入采用结果。resume=false 用于 Agent 检查点事务：不恢复暂停的制作（恢复会解析模型目录），
 // 只唤醒调度；暂停中的作品在用户继续制作后补抽尾帧并重新合成。
 func (s *Service) applyDramaSegmentAdoption(plan *dramaSegmentAdoption, resume bool) (map[string]any, error) {
 	result := map[string]any{"adopted": false, "requeued": 0, "paused": plan.production.Status == model.DramaStatusPaused}
-	if plan.unchanged {
+	if plan.unchanged() {
 		result["unchanged"] = true
 		return result, nil
 	}
-	durationMs := plan.resource.DurationMs
+	durationMs := plan.durationMs
+	if durationMs <= 0 {
+		durationMs = plan.resource.DurationMs
+	}
 	seconds := 0
 	if durationMs > 0 {
 		seconds = int((durationMs + 999) / 1000)
 	}
-	take := &model.DramaTake{ID: newID(), ProjectID: plan.project.ID, OwnerID: plan.segment.ID, Kind: "video", ResourceID: plan.resource.ID, Prompt: dramaTakeCanvasPrompt, DurationMs: durationMs, CreatedAt: time.Now()}
-	if plan.task != nil {
-		take.TaskID, take.Prompt = plan.task.ID, truncateRunes(firstNonEmpty(strings.TrimSpace(plan.task.Prompt), dramaTakeCanvasPrompt), 2000)
+	if !plan.reuseTake {
+		take := &model.DramaTake{ID: newID(), ProjectID: plan.project.ID, OwnerID: plan.segment.ID, Kind: "video", ResourceID: plan.resource.ID, Prompt: dramaTakeCanvasPrompt, DurationMs: durationMs, CreatedAt: time.Now()}
+		if plan.task != nil {
+			take.TaskID, take.Prompt = plan.task.ID, truncateRunes(firstNonEmpty(strings.TrimSpace(plan.task.Prompt), dramaTakeCanvasPrompt), 2000)
+		}
+		if err := s.repo.CreateDramaTake(take); err != nil {
+			return nil, err
+		}
 	}
-	if err := s.repo.CreateDramaTake(take); err != nil {
-		return nil, err
-	}
-	fields := map[string]any{"video_resource_id": plan.resource.ID, "video_seconds": seconds, "tail_frame_resource_id": "", "video_status": model.DramaMediaReady, "video_error": ""}
-	adopted, requeued, err := s.repo.AdoptDramaSegmentVideo(plan.segment, fields, plan.cascade)
+	fields := map[string]any{"video_resource_id": plan.resource.ID, "video_seconds": seconds, "video_content_duration_ms": plan.contentDurationMs, "tail_frame_resource_id": "", "video_status": model.DramaMediaReady, "video_error": ""}
+	adopted, requeued, err := s.repo.AdoptDramaSegmentVideo(plan.segment, fields, plan.cascadeThrough)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +619,7 @@ func (s *Service) backfillDramaSegmentTail(userID string, segment model.DramaSeg
 	var fields map[string]any
 	if resource == nil || err != nil {
 		fields = map[string]any{"video_status": model.DramaMediaFailed, "video_error": "采用的视频已不存在，请重新采用或重新生成本段"}
-	} else if facts, inspectErr := s.inspectDramaVideo(userID, resource); inspectErr != nil {
+	} else if facts, inspectErr := s.inspectDramaVideo(userID, resource, segment.VideoContentDurationMs); inspectErr != nil {
 		fields = map[string]any{"video_status": model.DramaMediaFailed, "video_error": truncateRunes("采用的视频处理失败："+inspectErr.Error(), 500)}
 	} else {
 		seconds := segment.VideoSeconds
@@ -496,7 +632,7 @@ func (s *Service) backfillDramaSegmentTail(userID string, segment model.DramaSeg
 			fields = map[string]any{"tail_frame_resource_id": facts.TailResourceID, "video_seconds": seconds, "video_error": ""}
 		}
 	}
-	_, err = s.repo.UpdateDramaSegmentRevision(segment.ID, segment.Revision, fields)
+	_, err = s.repo.UpdateDramaSegmentTail(segment, fields)
 	return err
 }
 
@@ -551,10 +687,16 @@ func (s *Service) ensureDramaCanvasBudget(projectID string) error {
 }
 
 // dramaLinkedCanvas 判断画布是否关联到当前用户的短剧作品；Agent 只在这种画布上暴露短剧工具。
-func dramaLinkedCanvas(repo *repository.Repository, canvas *model.CanvasProject) bool {
+func dramaLinkedCanvas(repo *repository.Repository, canvas *model.CanvasProject) (bool, error) {
 	if canvas == nil || strings.TrimSpace(canvas.ProjectID) == "" {
-		return false
+		return false, nil
 	}
 	production, err := repo.DramaProduction(canvas.ProjectID)
-	return err == nil && production != nil && production.UserID == canvas.UserID
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return production.UserID == canvas.UserID, nil
 }

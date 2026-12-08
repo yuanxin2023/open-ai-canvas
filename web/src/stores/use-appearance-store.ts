@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { policeFilingQueryURL } from "@/lib/police-filing";
 import { DEFAULT_CANVAS_APPEARANCE } from "@/lib/canvas/agent-appearance";
 import { DEFAULT_UPDATE_ANNOUNCEMENT, normalizeUpdateAnnouncement } from "@/lib/update-announcement";
 
@@ -32,6 +33,8 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     footerCopyright: `© ${new Date().getFullYear()} AI 创作工作台. All rights reserved.`,
     icpFilingEnabled: false,
     icpFilingNumber: "",
+    policeFilingEnabled: false,
+    policeFilingNumber: "",
     logoConfigured: false,
     darkLogoConfigured: false,
     authVideoConfigured: false,
@@ -58,7 +61,7 @@ function documentTitleFor(appearance: PublicAppearance) {
     return composeDocumentTitle({ pageTitle, brandName: appearance.brandName, seoTitle: appearance.seoTitle, attentionCount, attentionLabel });
 }
 
-// 页面名称或后台提醒变化时只改标题；外观解析前保持首屏的中性标题。
+// 页面名称或后台提醒变化时只改标题；外观解析前使用默认 SEO 标题。
 useDocumentTitleStore.subscribe(() => {
     if (typeof document === "undefined" || !useAppearanceStore.getState().resolved) return;
     document.title = documentTitleFor(useAppearanceStore.getState().appearance);
@@ -78,6 +81,7 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
     const seoKeywords = normalizeAppearanceCopy(value?.seoKeywords, "", true);
     const footerCopyright = normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`);
     const icpFilingNumber = normalizeAppearanceCopy(value?.icpFilingNumber, "", true);
+    const policeFilingNumber = normalizeAppearanceCopy(value?.policeFilingNumber, "", true);
     return {
         ...DEFAULT_PUBLIC_APPEARANCE,
         ...value,
@@ -105,6 +109,8 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
         footerCopyright,
         icpFilingEnabled: Boolean(value?.icpFilingEnabled && icpFilingNumber),
         icpFilingNumber,
+        policeFilingEnabled: Boolean(value?.policeFilingEnabled && policeFilingQueryURL(policeFilingNumber)),
+        policeFilingNumber,
         logoConfigured: Boolean(value?.logoConfigured),
         darkLogoConfigured: Boolean(value?.darkLogoConfigured),
         authVideoConfigured: customVideo,

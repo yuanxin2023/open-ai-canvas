@@ -1,7 +1,10 @@
 package app
 
 import (
+	"encoding/binary"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,6 +25,31 @@ func mediaReviewServiceFixture(t *testing.T, recovery bool, duration int64) (*Se
 	}
 	order := model.BillingOrder{ID: "review", UserID: "user", TaskID: "task", IdempotencyKey: "task-review", Capability: "audio", BillingMode: "per_second", UnitPriceMicrocredits: 10_000, MultiplierBasisPoints: 10_000, AmountMicrocredits: 50_000, ReservedAmountMicrocredits: 50_000, ChargeLimitSet: true, ChargeLimitMicrocredits: 50_000, Status: model.BillingStatusUncertain}
 	reserved := int64(62_000)
+	dataDir := t.TempDir()
+	var size int64
+	if duration > 0 {
+		// A real PCM WAV makes the origin measurement independent of display metadata.
+		data := make([]byte, 44+duration*16)
+		copy(data, "RIFF")
+		binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
+		copy(data[8:], "WAVEfmt ")
+		binary.LittleEndian.PutUint32(data[16:], 16)
+		binary.LittleEndian.PutUint16(data[20:], 1)
+		binary.LittleEndian.PutUint16(data[22:], 1)
+		binary.LittleEndian.PutUint32(data[24:], 8000)
+		binary.LittleEndian.PutUint32(data[28:], 16000)
+		binary.LittleEndian.PutUint16(data[32:], 2)
+		binary.LittleEndian.PutUint16(data[34:], 16)
+		copy(data[36:], "data")
+		binary.LittleEndian.PutUint32(data[40:], uint32(len(data)-44))
+		if err := os.MkdirAll(filepath.Join(dataDir, "resources"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, "resources", "review.wav"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		size = int64(len(data))
+	}
 	if recovery {
 		order.Status = model.BillingStatusRefunded
 		order.RefundedAmountMicrocredits = 50_000
@@ -30,15 +58,17 @@ func mediaReviewServiceFixture(t *testing.T, recovery bool, duration int64) (*Se
 	values := []any{
 		&order,
 		&model.CreditAccount{UserID: order.UserID, AvailableMicrocredits: 100_000, ReservedMicrocredits: reserved},
-		&model.Task{ID: "task", UserID: order.UserID, Type: "canvas_audio", BillingOrderID: order.ID, Status: model.TaskStatusSucceeded, ResultJSON: `{"resourceId":"resource:audio-output"}`},
-		&model.Resource{ID: "audio-output", UserID: order.UserID, Status: model.ResourceStatusReady, Kind: "audio", DurationMs: duration},
+		&model.Task{ID: "task", UserID: order.UserID, Type: "canvas_audio", BillingOrderID: order.ID, Status: model.TaskStatusSucceeded, ResultJSON: `{"audio":{"storageKey":"resource:audio-output"}}`},
+		&model.Resource{ID: "audio-output", UserID: order.UserID, Status: model.ResourceStatusReady, Kind: "audio", DurationMs: duration, Provider: "local", ObjectKey: "review.wav", Size: size},
 	}
 	for _, value := range values {
 		if err := db.Create(value).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	return &Service{repo: repository.New(db)}, db
+	sqlDB, _ := db.DB()
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return &Service{repo: repository.New(db), dataDir: dataDir}, db
 }
 
 func TestAuthorizedMediaReviewReadsResourceDurationAndPreservesRefundState(t *testing.T) {

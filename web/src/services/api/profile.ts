@@ -7,6 +7,9 @@ export type UserProfile = {
     emailEnabled: boolean;
     linuxdoEnabled: boolean;
     smsBindingAvailable: boolean;
+    linuxdoBound?: boolean;
+    wechatEnabled?: boolean;
+    wechatBound?: boolean;
     reauthenticatedUntil?: string;
 };
 

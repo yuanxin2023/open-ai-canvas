@@ -36,7 +36,7 @@ type PaymentEvidence struct {
 
 func (r *Repository) TopupProducts(includeDisabled bool) ([]model.TopupProduct, error) {
 	var products []model.TopupProduct
-	query := r.db.Where("kind = ? OR kind = ?", model.TopupProductKindCredits, "").Order("sort_order asc, amount_fen asc, created_at asc")
+	query := r.db.Where("kind IN ?", []model.TopupProductKind{model.TopupProductKindCredits, model.TopupProductKindMembership, ""}).Order("sort_order asc, amount_fen asc, created_at asc")
 	if !includeDisabled {
 		query = query.Where("enabled = ?", true)
 	}
@@ -168,6 +168,23 @@ func (r *Repository) CreatePaymentOrderWithProductReservation(order *model.Payme
 			return err
 		}
 		now := time.Now()
+		if order.ProductKind == model.TopupProductKindMembership {
+			var sales model.SystemSetting
+			err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("key = ?", model.MembershipSalesKey).Take(&sales).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrTopupUnavailable
+			}
+			if err != nil {
+				return err
+			}
+			expectedAmount := product.AmountFen
+			if len(quoteAmount) > 0 && quoteAmount[0] != nil {
+				expectedAmount = quoteAmount[0](*product, now)
+			}
+			if sales.ValueJSON != "true" || product.MembershipTerms != order.MembershipTerms || expectedAmount != order.AmountFen || product.Currency != order.Currency || product.CreditsMicrocredits != order.CreditsMicrocredits {
+				return ErrTopupUnavailable
+			}
+		}
 		if _, canPurchase := product.SaleAvailability(now); !canPurchase {
 			return ErrTopupUnavailable
 		}
@@ -187,6 +204,7 @@ func (r *Repository) CreatePaymentOrderWithProductReservation(order *model.Payme
 		}
 		order.SaleStrategySnapshot = strategy
 		if len(quoteAmount) > 0 && quoteAmount[0] != nil {
+			order.MembershipTerms = product.MembershipTerms
 			order.ProductName = product.Name
 			order.CreditsMicrocredits = product.CreditsMicrocredits
 			order.ProductKind = product.Kind
@@ -194,7 +212,7 @@ func (r *Repository) CreatePaymentOrderWithProductReservation(order *model.Payme
 			order.StorageDurationDays = product.StorageDurationDays
 			order.AmountFen = quoteAmount[0](*product, now)
 		}
-		if order.AmountFen <= 0 || (order.ProductKind != "" && order.ProductKind != model.TopupProductKindCredits) || order.StorageBytes != 0 || order.StorageDurationDays != 0 || order.CreditsMicrocredits <= 0 {
+		if order.AmountFen <= 0 || (order.ProductKind != "" && order.ProductKind != model.TopupProductKindCredits && order.ProductKind != model.TopupProductKindMembership) || order.StorageBytes != 0 || order.StorageDurationDays != 0 || (order.CreditsMicrocredits < 0 || (order.ProductKind != model.TopupProductKindMembership && order.CreditsMicrocredits == 0)) {
 			return ErrTopupUnavailable
 		}
 		if strategy == model.TopupSaleStrategyInventory {
@@ -285,6 +303,17 @@ func (r *Repository) ActivePaymentOrderCount(userID string) (int64, error) {
 		model.PaymentOrderCreated, model.PaymentOrderPending, model.PaymentOrderClosing, model.PaymentOrderCreateFailed,
 	}).Count(&count).Error
 	return count, err
+}
+
+func (r *Repository) PaymentOrdersForUser(userID string, limit, offset int) ([]model.PaymentOrder, int64, error) {
+	items := make([]model.PaymentOrder, 0)
+	var total int64
+	query := r.db.Model(&model.PaymentOrder{}).Where("user_id = ?", userID)
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	err := query.Order("created_at desc, id desc").Limit(limit).Offset(offset).Find(&items).Error
+	return items, total, err
 }
 
 func (r *Repository) PaymentOrderCountForProvider(providerID string) (int64, error) {
@@ -388,7 +417,7 @@ func (r *Repository) completePaymentOrder(providerID, merchantOrderNo string, ev
 		if order.AmountFen != evidence.AmountFen || order.Currency != evidence.Currency || strings.TrimSpace(evidence.ProviderTradeNo) == "" {
 			return ErrPaymentEvidenceMismatch
 		}
-		if order.AmountFen <= 0 || (order.ProductKind != "" && order.ProductKind != model.TopupProductKindCredits) || order.StorageBytes != 0 || order.StorageDurationDays != 0 || order.CreditsMicrocredits <= 0 {
+		if order.AmountFen <= 0 || (order.ProductKind != "" && order.ProductKind != model.TopupProductKindCredits && order.ProductKind != model.TopupProductKindMembership) || order.StorageBytes != 0 || order.StorageDurationDays != 0 || (order.CreditsMicrocredits < 0 || (order.ProductKind != model.TopupProductKindMembership && order.CreditsMicrocredits == 0)) {
 			return ErrPaymentOrderStateConflict
 		}
 		if order.Status == model.PaymentOrderCredited {
@@ -444,8 +473,15 @@ func (r *Repository) completePaymentOrder(providerID, merchantOrderNo string, ev
 			}
 		}
 		now := time.Now()
-		if err := creditPaymentTopup(tx, &order, referenceKey, now); err != nil {
-			return err
+		if order.ProductKind == model.TopupProductKindMembership {
+			if err := grantMembership(tx, &order, now); err != nil {
+				return err
+			}
+		}
+		if order.CreditsMicrocredits > 0 {
+			if err := creditPaymentTopup(tx, &order, referenceKey, now); err != nil {
+				return err
+			}
 		}
 		paidAt := evidence.PaidAt
 		if paidAt.IsZero() {
@@ -485,6 +521,10 @@ func creditPaymentTopup(tx *gorm.DB, order *model.PaymentOrder, referenceKey str
 		ID: newRepositoryID(), UserID: order.UserID, Type: model.CreditLedgerPaymentTopup,
 		AmountMicrocredits: order.CreditsMicrocredits, PaymentOrderID: order.ID,
 		ReferenceKey: &referenceKey, Note: order.ProductName + " · 在线支付充值",
+	}
+	if order.ProductKind == model.TopupProductKindMembership {
+		entry.Type = model.CreditLedgerMembershipBonus
+		entry.Note = order.ProductName + " · 购买会员赠送"
 	}
 	created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "reference_key"}}, DoNothing: true}).Create(&entry)
 	if created.Error != nil {

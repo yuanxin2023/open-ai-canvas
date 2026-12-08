@@ -20,8 +20,11 @@ const statusLabels: Record<string, string> = {
 };
 
 export function ecommerceHistoryCovers(project: EcommerceProject, tasks: Record<string, GenerationTask>): string[] {
-    const generated = (projectPlan(project)?.images || []).flatMap((image) => {
-        const task = image.taskId ? tasks[image.taskId] : undefined;
+    // Archived rounds are not embedded in the project row; the server sends a
+    // bounded set of their task IDs so covers still work without reading history.
+    const taskIds = [...new Set([...(project.coverTaskIds || []), ...(projectPlan(project)?.images || []).map((image) => image.taskId).filter((id): id is string => Boolean(id))])];
+    const generated = taskIds.flatMap((taskId) => {
+        const task = tasks[taskId];
         if (task?.status !== "succeeded") return [];
         let output;
         try {
@@ -238,8 +241,6 @@ export function EcommerceProjectHistory({
             width="min(1120px, calc(100vw - 32px))"
             rootClassName="ecommerce-history-root"
             className="ecommerce-history-modal"
-            transitionName="ecommerce-history-motion"
-            maskTransitionName="ecommerce-history-mask"
             aria-label="历史项目"
         >
             <section className="ecommerce-history" aria-label="我的电商项目">

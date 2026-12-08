@@ -50,13 +50,11 @@
 ```json
 {
   "apiVersion": "yingce.plugin/v2",
-  "enabled": false,
   "id": "maxforai-video",
   "name": "MaxForAI Video",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "MaxForAI / 影策",
   "description": "MaxForAI unified video API using public HTTPS media URLs.",
-  "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
   "permissions": [
     "generation.run",
     "media.read"
@@ -75,6 +73,10 @@
     "providers": [
       {
         "id": "maxforai-videos",
+        "videoReferences": {
+          "layout": "images",
+          "token": "@image{n}"
+        },
         "label": "MaxForAI Videos",
         "capabilities": [
           "video"
@@ -473,6 +475,10 @@
       },
       {
         "id": "maxforai-video-generations",
+        "videoReferences": {
+          "layout": "images",
+          "token": "@image{n}"
+        },
         "label": "MaxForAI Video Generations",
         "capabilities": [
           "video"
@@ -879,7 +885,9 @@
         }
       }
     ]
-  }
+  },
+  "enabled": false,
+  "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>"
 }
 ```
 <!-- OPEN_AI_CANVAS_MANIFEST_CONTRACT_END -->

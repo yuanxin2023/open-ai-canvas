@@ -1,21 +1,23 @@
-import { translate } from "@/i18n";
+import { workspacePath } from "@/lib/workspace-routes";
 import { useTranslation } from "react-i18next";
 import { useRef, useState } from "react";
 import { App, Button } from "antd";
 import { ArrowUpRight, FolderOpen, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router";
-import { FluidOrb } from "@/components/ui/fluid-orb";
-import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { useAuthEntry } from "@/hooks/use-auth-entry";
+import { AgentOrb } from "@/components/ui/agent-orb";
+import { canvasDraftNavigationState, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { createCanvasProjectWithRemoteSync, hasRemoteUserDataSyncSession, saveRemoteUserDataNow } from "@/services/user-data-sync";
+import { hasRemoteUserDataSyncSession } from "@/services/user-data-sync";
 
-/** Agent 依赖真实画布 ID，先完成服务端保存，再进入同一个画布 Agent。 */
+/** 进入时只分配草稿 ID；明确提交创作时再建立同一画布的服务端记录。 */
 export function CreationAgentEntry({ onRequireLogin }: { onRequireLogin?: () => void } = {}) {
     const { t } = useTranslation();
     const navigate = useNavigate();
-    const signedIn = useUserStore((state) => Boolean(state.user?.id));
+    const { openAuth } = useAuthEntry();
     const { message } = App.useApp();
     const hydrated = useCanvasStore((state) => state.hydrated);
+    const signedIn = useUserStore((state) => Boolean(state.user?.id));
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const lock = useRef(false);
@@ -24,7 +26,7 @@ export function CreationAgentEntry({ onRequireLogin }: { onRequireLogin?: () => 
         if (lock.current) return;
         if (!useUserStore.getState().user?.id) {
             if (onRequireLogin) onRequireLogin();
-            else navigate("/login?next=%2Fcreate");
+            else openAuth({ preferDialog: true });
             return;
         }
         lock.current = true;
@@ -36,15 +38,11 @@ export function CreationAgentEntry({ onRequireLogin }: { onRequireLogin?: () => 
             if (!hydrated) throw new Error(t("create.agentEntry.canvasRestoring"));
             if (created.current?.userId !== userId) created.current = null;
             if (!created.current) {
-                const result = await createCanvasProjectWithRemoteSync(t("create.agentEntry.canvasTitle"));
-                if (!result.id) throw new Error(t("create.agentEntry.missingId"));
-                created.current = { id: result.id, userId };
-                if (result.syncError) throw new Error(t("create.agentEntry.syncPending"));
-            } else {
-                await saveRemoteUserDataNow(created.current.id);
+                const id = useCanvasStore.getState().createDraftProject(t("create.agentEntry.canvasTitle"));
+                created.current = { id, userId };
             }
             if (useUserStore.getState().user?.id !== userId) return;
-            navigate(`/canvas/${encodeURIComponent(created.current.id)}?agent=1`);
+            navigate(workspacePath(`/canvas/${encodeURIComponent(created.current.id)}?agent=1`), { state: canvasDraftNavigationState(created.current.id) });
         } catch (cause) {
             if (useUserStore.getState().user?.id === userId) {
                 const detail = cause instanceof Error ? cause.message : t("create.agentEntry.startFailed");
@@ -59,20 +57,20 @@ export function CreationAgentEntry({ onRequireLogin }: { onRequireLogin?: () => 
     return (
         <section className="creation-agent-entry" aria-label={t("create.agentEntry.region")}>
             <div className="creation-agent-orb" aria-hidden>
-                <FluidOrb size={88} />
+                <AgentOrb size={88} />
             </div>
             <div className="creation-agent-copy">
                 <span className="creation-agent-eyebrow">CANVAS AGENT</span>
-                <h2>{translate("create.agentEntry.title")}</h2>
-                <p>{translate("create.agentEntry.description")}</p>
+                <h2>{t("create.agentEntry.title")}</h2>
+                <p>{t("create.agentEntry.description")}</p>
             </div>
             <div className="creation-agent-actions">
                 <Button type="primary" icon={<Sparkles />} loading={busy} disabled={signedIn && !hydrated} onClick={() => void start()}>
-                    {created.current ? translate("create.agentEntry.retryEnter") : translate("create.agentEntry.newCanvas")}
+                    {created.current ? t("create.agentEntry.retryEnter") : t("create.agentEntry.newCanvas")}
                     <ArrowUpRight />
                 </Button>
-                <Button icon={<FolderOpen />} disabled={busy} onClick={() => navigate("/canvas?agent=1")}>
-                    {translate("create.agentEntry.continueExisting")}
+                <Button icon={<FolderOpen />} disabled={busy} onClick={() => navigate(workspacePath("/canvas?agent=1"))}>
+                    {t("create.agentEntry.continueExisting")}
                 </Button>
             </div>
             {error ? (

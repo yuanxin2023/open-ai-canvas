@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"infinite-canvas/backend/internal/imagebilling"
 	"log/slog"
 	"time"
 
@@ -24,6 +25,8 @@ type ModelCatalogResponse struct {
 	Source   ModelCatalogSource     `json:"source"`
 	Models   []PublicLogicalModel   `json:"models"`
 	Channels []PublicChannelCatalog `json:"channels"`
+	// DisplayGroupOrder 是一级目录的展示顺序；未配置时为空，前台按名称排序。
+	DisplayGroupOrder []string `json:"displayGroupOrder,omitempty"`
 }
 
 // PublicModelAvailability is the historical signal shown next to a model
@@ -90,16 +93,22 @@ type PublicChannelModel struct {
 
 // PublicChannelModelPriceTier 公开的渠道模型价格档（脱敏）
 type PublicChannelModelPriceTier struct {
-	ID                               string            `json:"id"`
-	Selector                         map[string]string `json:"selector,omitempty"`
-	Resolution                       string            `json:"resolution"`
-	VideoSeconds                     int               `json:"videoSeconds"`
-	BillingMode                      string            `json:"billingMode"`
-	UnitPriceMicrocredits            int64             `json:"unitPriceMicrocredits"`
-	InputTokenPriceMicrocredits      int64             `json:"inputTokenPriceMicrocredits"`
-	OutputTokenPriceMicrocredits     int64             `json:"outputTokenPriceMicrocredits"`
-	CachedTokenPriceMicrocredits     int64             `json:"cachedTokenPriceMicrocredits"`
-	CacheWriteTokenPriceMicrocredits int64             `json:"cacheWriteTokenPriceMicrocredits"`
+	ImagePricing                     *model.ImagePricing `json:"imagePricing,omitempty"`
+	ID                               string              `json:"id"`
+	Selector                         map[string]string   `json:"selector,omitempty"`
+	Resolution                       string              `json:"resolution"`
+	VideoSeconds                     int                 `json:"videoSeconds"`
+	BillingMode                      string              `json:"billingMode"`
+	UnitPriceMicrocredits            int64               `json:"unitPriceMicrocredits"`
+	UnitPriceCredits                 string              `json:"priceCredits,omitempty"`
+	InputTokenPriceMicrocredits      int64               `json:"inputTokenPriceMicrocredits"`
+	InputTokenPriceCredits           string              `json:"inputPriceCredits,omitempty"`
+	OutputTokenPriceMicrocredits     int64               `json:"outputTokenPriceMicrocredits"`
+	OutputTokenPriceCredits          string              `json:"outputPriceCredits,omitempty"`
+	CachedTokenPriceMicrocredits     int64               `json:"cachedTokenPriceMicrocredits"`
+	CachedTokenPriceCredits          string              `json:"cachedPriceCredits,omitempty"`
+	CacheWriteTokenPriceMicrocredits int64               `json:"cacheWriteTokenPriceMicrocredits"`
+	CacheWriteTokenPriceCredits      string              `json:"cacheWritePriceCredits,omitempty"`
 	// TokenPriceRules 是启用中的分时与上下文规则（东八区），单价与基础价同样已换算为当前分组实扣微积分。
 	TokenPriceRules []model.TokenPriceRule `json:"tokenPriceRules,omitempty"`
 	// 带参考视频的价格只在模型开启参考视频计费时发布，否则为 0。
@@ -119,6 +128,9 @@ func (s *Service) ModelCatalog(access *userGroupAccess, intent *ModelRequestInte
 	}
 	response.Source = ModelCatalogSourceSystem
 	response.Channels = append(response.Channels, channels...)
+	if order, orderErr := s.publicModelGroupOrder(); orderErr == nil && len(order) > 0 {
+		response.DisplayGroupOrder = order
+	}
 	if availability, availabilityErr := s.publicModelAvailability(response.Channels, time.Now().UTC()); availabilityErr != nil {
 		// Historical analytics are additive. A delayed or unavailable log store
 		// must not hide the existing catalog or change route selection behavior.
@@ -226,6 +238,7 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 			}
 		}
 		publicTiers = append(publicTiers, PublicChannelModelPriceTier{
+			ImagePricing:                     tier.ImagePricing,
 			ID:                               tier.ID,
 			Selector:                         selector,
 			Resolution:                       tier.Resolution,
@@ -260,7 +273,7 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 		if specErr != nil {
 			return PublicChannelModel{}, fmt.Errorf("投影渠道模型默认参数失败：%w", specErr)
 		}
-		defaultOptions, err = channelModelDefaultOptions(*cm, spec, s.protocolRegistry())
+		defaultOptions, err = channelModelDefaultOptions(*cm, spec, normalized)
 		if err != nil {
 			return PublicChannelModel{}, err
 		}
@@ -312,6 +325,11 @@ func publicTokenPriceRules(capability string, tier model.ChannelModelPriceTier) 
 func computeChannelModelPriceDisplay(cm *model.ChannelModel, priceTiers []PublicChannelModelPriceTier) (string, *int64, string) {
 	if len(priceTiers) == 0 {
 		return "provider", nil, "未配置"
+	}
+	for _, tier := range priceTiers {
+		if tier.BillingMode == imagebilling.Mode {
+			return "provider", nil, "按图片用量计费"
+		}
 	}
 
 	if len(priceTiers) == 1 {

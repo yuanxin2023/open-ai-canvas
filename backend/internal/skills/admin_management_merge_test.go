@@ -9,6 +9,7 @@ import (
 
 func TestAdminManagementUsesOfficialStatusAndPreservesUserRelations(t *testing.T) {
 	svc, db, actor := newCurationTest(t)
+	createSkillTestUser(t, db, "reader", model.UserRoleUser, model.UserStatusActive)
 	row := model.Skill{ID: "managed", OwnerID: "reader", Name: "Managed skill", Description: "Description", Tag: "drama", Source: model.SkillSourceUser, SourceType: "markdown", Status: skillStatusEnabled}
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
@@ -45,7 +46,7 @@ func TestBuiltinSyncPreservesOfficialAdminEditFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before model.Skill
-	if err := db.First(&before, "id = ?", "16000000000001").Error; err != nil {
+	if err := db.First(&before, "id = ?", "laoli-script-adaptation").Error; err != nil {
 		t.Fatal(err)
 	}
 	stamp := time.Now().UTC()

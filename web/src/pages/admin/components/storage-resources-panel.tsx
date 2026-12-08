@@ -1,5 +1,6 @@
-import { Alert, App, Button, Input } from "antd";
+import { Alert, App, Button, Grid } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "@/pages/admin/ui/record";
 import type { ColumnsType } from "antd/es/table";
 import { Download, Eye, Search, Trash2 } from "lucide-react";
 import { saveAs } from "file-saver";
@@ -18,6 +19,7 @@ const pageSizes = [20, 50, 100];
 
 export default function StorageResourcesPanel() {
     const { message, modal } = App.useApp();
+    const screens = Grid.useBreakpoint();
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("filter") || "";
     const kind = normalizeOption(searchParams.get("kind"), ["image", "video", "audio", "file", "live2d"]);
@@ -122,40 +124,27 @@ export default function StorageResourcesPanel() {
             {
                 title: "资源",
                 width: 260,
-                render: (_, resource) => (
-                    <div className="min-w-0">
-                        <div className="truncate font-medium text-foreground/85" title={resource.objectKey}>
-                            {fileName(resource.objectKey) || resource.id}
-                        </div>
-                        <div className="admin-monospace truncate text-foreground/42" title={resource.id}>
-                            {resource.id}
-                        </div>
-                    </div>
-                ),
+                render: (_, resource) => {
+                    const name = fileName(resource.objectKey);
+                    return <AdminRecordCell primary={name ? <span title={resource.objectKey}>{name}</span> : resource.id} secondary={name ? resource.id : undefined} />;
+                },
             },
+            { title: "状态", dataIndex: "status", width: 104, render: (value) => <AdminStatusBadge label={statusLabel(value)} tone={statusTone(value)} /> },
             {
                 title: "用户",
                 width: 170,
-                render: (_, resource) => (
-                    <div className="min-w-0">
-                        <div className="truncate text-foreground/78">{resource.userName || resource.userId}</div>
-                        <div className="admin-monospace truncate text-foreground/38" title={resource.userId}>
-                            {resource.userId}
-                        </div>
-                    </div>
-                ),
+                render: (_, resource) => <AdminRecordCell primary={resource.userName || resource.userId} secondary={resource.userName ? resource.userId : undefined} />,
             },
-            { title: "类型", dataIndex: "kind", width: 92, render: (value) => kindLabel(value) },
-            { title: "状态", dataIndex: "status", width: 104, render: (value) => <AdminStatusBadge label={statusLabel(value)} tone={statusTone(value)} /> },
-            { title: "存储", dataIndex: "provider", width: 110, render: (value) => providerLabel(value) },
+            { title: "类型", dataIndex: "kind", width: 92, render: (value) => <AdminFieldTag>{kindLabel(value)}</AdminFieldTag> },
+            { title: "存储", dataIndex: "provider", width: 110, render: (value) => <AdminFieldTag>{providerLabel(value)}</AdminFieldTag> },
             { title: "大小", dataIndex: "size", width: 110, render: (value) => <span className="tabular-nums">{formatBytes(value)}</span> },
             { title: "规格", width: 135, render: (_, resource) => resourceDimensions(resource) },
-            { title: "创建时间", dataIndex: "createdAt", width: 170, render: formatTime },
+            { title: "创建时间", dataIndex: "createdAt", width: 116, render: (value: string) => <AdminRecordTime value={value} /> },
             {
                 title: "操作",
                 width: 220,
                 align: "right",
-                fixed: "right",
+                fixed: screens.md ? "right" : undefined,
                 render: (_, resource) => (
                     <div className="flex justify-end gap-1">
                         <Button type="text" size="small" icon={<Eye className="size-3.5" />} disabled={resource.status !== "ready"} onClick={() => setPreviewing(resource)}>
@@ -171,7 +160,7 @@ export default function StorageResourcesPanel() {
                 ),
             },
         ],
-        [downloadingId, deleting],
+        [downloadingId, deleting, screens.md],
     );
 
     const download = async (resource: AdminStorageResource) => {
@@ -190,9 +179,11 @@ export default function StorageResourcesPanel() {
         const uniqueIds = Array.from(new Set(resourceIds));
         setDeleting(true);
         let inspirationCovers;
+        let impact;
         try {
             const preview = await previewAdminResourceDelete(uniqueIds);
             inspirationCovers = preview.inspirationCovers;
+            impact = preview.impact;
         } catch (error) {
             message.error(error instanceof Error ? error.message : "读取资源引用失败");
             return;
@@ -208,9 +199,17 @@ export default function StorageResourcesPanel() {
                     <p>这是上传的提示词图展示图，确认要删除么？删除后对应首页灵感卡片将不再显示封面，此操作不可恢复。</p>
                     {inspirationTitles.length > 0 ? <p className="text-foreground/60">涉及：{inspirationTitles.join("、")}</p> : null}
                     {uniqueIds.length > inspirationCovers.length ? <p className="text-foreground/60">确认后，本次选中的其他资源也会一并按原规则删除。</p> : null}
+                    <p>
+                        同时删除 {impact.assets} 个素材卡片、{impact.nodes} 个媒体节点、{impact.canvases} 个画布。画布全部媒体被删完后，剩余文本也随画布永久删除。
+                    </p>
                 </div>
             ) : (
-                "此操作不可恢复。系统会强制删除普通创作资源并清理结构化依赖，画布、项目和历史记录中的对应媒体将显示为已删除。用户头像、平台外观、客服资源及活动任务引用仍会受保护。"
+                <div className="space-y-2">
+                    <p>
+                        此操作不可恢复。预计同时删除 {impact.assets} 个素材卡片、{impact.nodes} 个媒体节点、{impact.canvases} 个画布，并更新 {impact.updatedCanvases} 个画布。
+                    </p>
+                    <p>画布全部媒体被删完后，剩余文本也随画布永久删除。用户头像、平台外观、客服资源及活动任务引用仍会受保护。实际影响以提交时的数据为准。</p>
+                </div>
             ),
             okText: hasInspirationCovers ? "确认删除" : "确认永久删除",
             cancelText: "取消",
@@ -221,7 +220,7 @@ export default function StorageResourcesPanel() {
                     const result = await deleteAdminResources(uniqueIds, hasInspirationCovers);
                     setSelectedIds([]);
                     setRefreshKey((value) => value + 1);
-                    if (result.deleted.length > 0) message.success(`已删除 ${result.deleted.length} 个资源`);
+                    if (result.deleted.length > 0) message.success(`已删除 ${result.deleted.length} 个资源、${result.impact.assets} 个素材卡片、${result.impact.canvases} 个画布`);
                     if (result.blocked.length > 0 || result.warnings.length > 0) {
                         modal.warning({
                             title: result.blocked.length > 0 ? (result.deleted.length > 0 ? "部分资源未删除" : "资源未删除") : "资源记录已删除，但文件需手动清理",
@@ -441,10 +440,6 @@ function formatBytes(bytes: number) {
     const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
     const value = bytes / 1024 ** unit;
     return `${value >= 100 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
-}
-function formatTime(value: string) {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "--" : date.toLocaleString("zh-CN", { hour12: false });
 }
 function resourceDimensions(resource: AdminStorageResource) {
     if (resource.width > 0 && resource.height > 0)

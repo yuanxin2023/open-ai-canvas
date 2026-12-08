@@ -36,7 +36,7 @@ mock.module("@/components/layout/system-announcement-center", () => ({
         </button>
     ),
 }));
-mock.module("@/components/layout/workspace-credit-popover", () => ({ WorkspaceCreditPopover: () => <button className="app-workspace-credit-button">123456</button> }));
+mock.module("@/components/layout/workspace-credit-popover", () => ({ WorkspaceCreditPopover: ({ children }: { children?: import("react").ReactNode }) => children ?? <button className="app-workspace-credit-button">123456</button> }));
 mock.module("@/components/layout/workspace-account-menu", () => ({
     WorkspaceAccountMenu: () => (
         <button aria-label="账户" className="app-workspace-topbar-icon-button">
@@ -48,13 +48,15 @@ const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MemoryRouter, useNavigate } = await import("react-router");
 const { App } = await import("antd");
+const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const { AppWorkspaceShell: Shell } = await import("../../src/components/layout/app-top-nav");
 const { CreationWorkspaceToolbar } = await import("../../src/pages/create/creation-workspace");
 const { WorkspaceAuthContext } = await import("../../src/components/auth/workspace-auth-context");
 const { useUserStore } = await import("../../src/stores/use-user-store");
 const { publishWorkspaceSidebarCollapsed, readWorkspaceSidebarCollapsed } = await import("../../src/components/layout/workspace-sidebar-state");
 const { apiClient } = await import("../../src/services/api/request");
-apiClient.request = (async () => ({ data: { code: 0, data: { customerService: { enabled: false } }, msg: "ok" } })) as any;
+apiClient.request = (async (config: { url?: string }) => ({ data: { code: 0, data: config.url?.includes("canvas-projects") ? { projects: [], hasMore: false } : { customerService: { enabled: false } }, msg: "ok" } })) as any;
 const host = document.createElement("div");
 document.body.append(host);
 const root = createRoot(host);
@@ -69,16 +71,19 @@ function Screen() {
     );
 }
 const screen = (key: string) => (
-    <App>
-        <MemoryRouter key={key} initialEntries={["/create"]}>
-            <WorkspaceAuthContext.Provider value={{ openAuth: async () => {}, prepareDraft: { current: null } }}>
-                <Screen />
-            </WorkspaceAuthContext.Provider>
-        </MemoryRouter>
-    </App>
+    <QueryClientProvider client={client}>
+        <App>
+            <MemoryRouter key={key} initialEntries={["/create"]}>
+                <WorkspaceAuthContext.Provider value={{ openAuth: async () => {}, prepareDraft: { current: null } }}>
+                    <Screen />
+                </WorkspaceAuthContext.Provider>
+            </MemoryRouter>
+        </App>
+    </QueryClientProvider>
 );
 afterAll(async () => {
     await act(async () => root.unmount());
+    client.clear();
     dom.happyDOM.abort();
 });
 async function frame() {

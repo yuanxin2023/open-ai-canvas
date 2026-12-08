@@ -9,6 +9,11 @@ const (
 )
 
 const (
+	AdminPermissionDiscoverCanvases      AdminPermission = "admin.content.discover_canvases"
+	AdminPermissionTraffic               AdminPermission = "admin.analytics.traffic"
+	AdminPermissionProtocols             AdminPermission = "admin.platform.protocols"
+	AdminPermissionOfficialAssets        AdminPermission = "admin.content.official_assets"
+	AdminPermissionMCP                   AdminPermission = "admin.settings.mcp"
 	AdminPermissionAnalyticsOverview     AdminPermission = "admin.analytics.overview"
 	AdminPermissionControlPreview        AdminPermission = "admin.analytics.control_preview"
 	AdminPermissionAPILogs               AdminPermission = "admin.analytics.api_logs"
@@ -53,6 +58,8 @@ const (
 )
 
 var AllAdminPermissions = []AdminPermission{
+	AdminPermissionDiscoverCanvases,
+	AdminPermissionTraffic, AdminPermissionProtocols, AdminPermissionOfficialAssets, AdminPermissionMCP,
 	AdminPermissionPoseLibrary,
 	AdminPermissionAnalyticsOverview, AdminPermissionControlPreview, AdminPermissionAPILogs,
 	AdminPermissionChannels, AdminPermissionLogicalModels, AdminPermissionPlugins, AdminPermissionSkills, AdminPermissionPromptTemplates, AdminPermissionWorkbenchTools,

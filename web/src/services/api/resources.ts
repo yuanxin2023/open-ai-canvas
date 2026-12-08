@@ -1,4 +1,5 @@
 import { getActiveUserScope } from "@/lib/user-scope";
+import { workspaceApiPath } from "@/lib/workspace-routes";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { http, apiBaseURL, ApiError } from "@/services/api/request";
 import type { OSSConnectionTestInput, OSSConnectionTestResult, OSSProvider, S3Preset } from "@/lib/oss-settings";
@@ -79,6 +80,8 @@ export type ResourceUploadMeta = {
     durationMs?: number;
     fileName?: string;
     idempotencyKey?: string;
+    expectedUserId?: string;
+    signal?: AbortSignal;
 };
 
 /**
@@ -147,10 +150,10 @@ const accessCache = new Map<string, CachedResourceAccess>();
 const accessRequests = new Map<string, Promise<ResourceAccess>>();
 const pendingResourceAccess = new Map<string, PendingResourceAccess>();
 let resourceAccessBatchTimer: ReturnType<typeof setTimeout> | undefined;
-const PERSISTED_DISPLAY_ACCESS_PREFIX = "resource-access-v1:";
 
 function persistedDisplayAccessKey(resourceId: string, variant: ResourceAccessVariant) {
-    return `${PERSISTED_DISPLAY_ACCESS_PREFIX}${resourceId}:${variant}`;
+    const version = variant === "thumbnail" ? 2 : 1;
+    return `resource-access-v${version}:${resourceId}:${variant}`;
 }
 
 function shouldPersistDisplayAccess(value: ResourceAccess) {
@@ -242,8 +245,12 @@ export async function syncResourceToArkPrivateAsset(id: string) {
     return data.sync;
 }
 
+const BARE_RESOURCE_ID_PATTERN = /^[0-9a-f]{32}$/i;
+
 export function resourceIdFromStorageKey(storageKey?: string) {
-    return storageKey?.startsWith("resource:") ? storageKey.slice("resource:".length) : "";
+    const trimmed = storageKey?.trim() || "";
+    if (trimmed.startsWith("resource:")) return trimmed.slice("resource:".length).trim();
+    return BARE_RESOURCE_ID_PATTERN.test(trimmed) ? trimmed.toLowerCase() : "";
 }
 
 export function isResourceUrl(url?: string) {
@@ -273,7 +280,7 @@ export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "
         if (meta?.height) formData.append("height", String(Math.round(meta.height)));
         if (meta?.durationMs) formData.append("durationMs", String(Math.round(meta.durationMs)));
         const data = await http.post<{ resource: RemoteResource }>("/resources", formData, {
-            ...uploadRequestConfig(meta?.idempotencyKey, file.size),
+            ...scopedUploadConfig(meta, uploadRequestConfig(meta?.idempotencyKey, file.size)),
             onUploadProgress: onProgress
                 ? ({ loaded, total }) => {
                       if (total && total > 0) onProgress(Math.min(file.size, (file.size * loaded) / total), file.size);
@@ -295,6 +302,7 @@ async function uploadFileInChunks(file: Blob, name: string, kind: "image" | "vid
         try {
             return await runChunkedUpload(file, name, kind, meta, onProgress);
         } catch (error) {
+            if (meta?.signal?.aborted || (meta?.expectedUserId && meta.expectedUserId !== getActiveUserScope())) throw error;
             if (attempt === CHUNK_UPLOAD_RETRIES - 1) throw error;
         }
     }
@@ -305,7 +313,7 @@ async function runChunkedUpload(file: Blob, name: string, kind: "image" | "video
     const session = await http.post<{ uploadId: string; chunkSize: number; chunkCount: number }>(
         "/resources/uploads",
         { fileName: name, kind, size: file.size, width: meta?.width, height: meta?.height, durationMs: meta?.durationMs },
-        uploadRequestConfig(meta?.idempotencyKey),
+        scopedUploadConfig(meta, uploadRequestConfig(meta?.idempotencyKey)),
     );
     for (let index = 0; index < session.chunkCount; index++) {
         const start = index * session.chunkSize;
@@ -313,14 +321,15 @@ async function runChunkedUpload(file: Blob, name: string, kind: "image" | "video
         const blob = file.slice(start, end);
         // raw 二进制直传，与后端按裸 body 逐片落盘对齐。
         await http.put<{ index: number }>(`/resources/uploads/${encodeURIComponent(session.uploadId)}/chunks/${index}`, blob, {
+            ...scopedUploadConfig(meta),
             timeout: uploadTimeoutMs(blob.size),
-            headers: { "Content-Type": "application/octet-stream" },
+            headers: { ...scopedUploadConfig(meta).headers, "Content-Type": "application/octet-stream" },
             onUploadProgress: onProgress ? ({ loaded }) => onProgress(start + Math.min(loaded, blob.size), file.size) : undefined,
         });
         onProgress?.(Math.min(end, file.size), file.size);
     }
     // 合并时后端要把整份文件写入存储（对象存储为同步上传），超时按整份大小计算。
-    const complete = await http.post<{ resource: RemoteResource }>(`/resources/uploads/${encodeURIComponent(session.uploadId)}/complete`, undefined, { timeout: uploadTimeoutMs(file.size) });
+    const complete = await http.post<{ resource: RemoteResource }>(`/resources/uploads/${encodeURIComponent(session.uploadId)}/complete`, undefined, { ...scopedUploadConfig(meta), timeout: uploadTimeoutMs(file.size) });
     return complete.resource;
 }
 
@@ -353,9 +362,9 @@ export async function importResourceFromUrl(url: string, kind: "image" | "video"
 
 const UPLOAD_TIMEOUT_FLOOR_MS = 60_000;
 const UPLOAD_TIMEOUT_CEIL_MS = 15 * 60_000;
-// 按 256KB/s 的保守上行带宽估算传输时间，再加一分钟留给服务端保存。
+// 按 64KB/s（约 0.5Mbps）的保守上行带宽估算传输时间，再加一分钟留给服务端保存；50MB 约 14 分钟，仍在 15 分钟上限内。
 // 固定 60s 会让慢网下的大文件必然超时，退回本机后在同步时再完整重传一遍。
-const UPLOAD_MIN_BYTES_PER_SECOND = 256 * 1024;
+const UPLOAD_MIN_BYTES_PER_SECOND = 64 * 1024;
 
 export function uploadTimeoutMs(bytes = 0) {
     const transferMs = Math.ceil(Math.max(0, bytes) / UPLOAD_MIN_BYTES_PER_SECOND) * 1000;
@@ -365,6 +374,11 @@ export function uploadTimeoutMs(bytes = 0) {
 function uploadRequestConfig(idempotencyKey?: string, bytes?: number) {
     const value = idempotencyKey?.trim();
     return { timeout: uploadTimeoutMs(bytes), ...(value ? { headers: { "X-Idempotency-Key": value } } : {}) };
+}
+
+function scopedUploadConfig(meta?: ResourceUploadMeta, config?: ReturnType<typeof uploadRequestConfig>) {
+    if (meta?.signal?.aborted || (meta?.expectedUserId && meta.expectedUserId !== getActiveUserScope())) throw new DOMException("账号已切换", "AbortError");
+    return { ...config, signal: meta?.signal, headers: { ...config?.headers, ...(meta?.expectedUserId ? { "X-Canvas-Expected-User": meta.expectedUserId } : {}) } };
 }
 
 export function getResource(id: string): Promise<RemoteResource> {
@@ -568,7 +582,7 @@ function resourceCacheKey(id: string) {
 
 export function resourceFileUrl(id: string) {
     const base = String(apiBaseURL).replace(/\/+$/, "");
-    return `${base}/resources/${encodeURIComponent(id)}/file`;
+    return `${base}${workspaceApiPath(`/resources/${encodeURIComponent(id)}/file`)}`;
 }
 
 export function resolveResourceUrl(storageKey?: string, fallback = "") {
@@ -594,12 +608,16 @@ export async function getResourceBlob(storageKey: string, purpose: ResourceAcces
     const id = resourceIdFromStorageKey(storageKey);
     if (!id) return null;
     const access = await getResourceAccess(storageKey, purpose);
-    // CDN/origin URLs carry their own authorization and must not receive the
-    // application session cookie. Local/proxy delivery is intentionally
-    // session-bound, so a Blob read must include it even when the URL is
-    // relative to the platform origin.
-    const credentials = access.delivery === "platform-local" || access.delivery === "platform-proxy" ? "include" : "omit";
-    const response = await fetch(resolveResourceAccessURL(access.url), { credentials, mode: "cors", signal: AbortSignal.timeout(60_000) });
+    const resolvedUrl = resolveResourceAccessURL(access.url);
+    const isPublicSigned = access.url.includes("/public/resources/");
+    // CDN/origin/public-signed URLs carry their own authorization and must not
+    // receive the application session cookie. Only session-bound private URLs
+    // require include + no-store; public signed URLs return ACAO:* with no Vary:Origin
+    // so both browsers and edge caches can reuse them safely.
+    const credentials = !isPublicSigned && (access.delivery === "platform-local" || access.delivery === "platform-proxy") ? "include" : "omit";
+    // Byte reads bypass display-image cache entries that may lack CORS headers.
+    const cacheMode: RequestCache = "no-store";
+    const response = await fetch(resolvedUrl, { credentials, mode: "cors", cache: cacheMode, signal: AbortSignal.timeout(60_000) });
     if (!response.ok) throw new Error(`资源读取失败（${response.status}）`);
     return response.blob();
 }

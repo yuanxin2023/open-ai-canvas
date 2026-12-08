@@ -8,6 +8,7 @@ import { deleteAdminUserGroup, listAdminUserGroups, type UserGroup } from "@/ser
 import { useAdminContext } from "../admin-context";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty } from "../components/admin-ui";
+import { AdminFieldTag, AdminRecordCell } from "../ui/record";
 import { UserGroupEditor } from "./user-group-editor";
 
 /** 用户分组：分组 -> 系统渠道 -> 模型的可见范围。 */
@@ -60,35 +61,36 @@ export default function UserGroupsPage() {
                 key: "group",
                 title: "分组",
                 render: (_, group) => (
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                            <button
-                                type="button"
-                                className="admin-table-primary-link font-medium"
-                                onClick={() => {
-                                    setEditing(group);
-                                    setEditorOpen(true);
-                                }}
-                            >
-                                {group.name}
-                            </button>
-                            <UserGroupBadge group={group} />
-                            {group.isDefault ? <AdminStatusBadge label="默认" tone="info" /> : null}
-                        </div>
-                        <div className="text-xs text-foreground/45">
-                            {group.code}
-                            {group.description ? ` · ${group.description}` : ""}
-                        </div>
-                    </div>
+                    <AdminRecordCell
+                        primary={
+                            <div className="flex min-w-0 items-center gap-2">
+                                <button
+                                    type="button"
+                                    className="admin-table-primary-link truncate"
+                                    title={group.name}
+                                    onClick={() => {
+                                        setEditing(group);
+                                        setEditorOpen(true);
+                                    }}
+                                >
+                                    {group.name}
+                                </button>
+                                <UserGroupBadge group={group} />
+                                {group.isDefault ? <AdminFieldTag>默认</AdminFieldTag> : null}
+                            </div>
+                        }
+                        secondary={[group.code, group.description].filter(Boolean).join(" · ")}
+                    />
                 ),
             },
+            { key: "users", title: "用户数", dataIndex: "userCount", width: 90, align: "right", render: (value: number) => <span className="tabular-nums">{value}</span> },
             {
                 key: "channels",
                 title: "可用渠道",
                 width: 200,
                 render: (_, group) =>
                     group.allChannels ? (
-                        <AdminStatusBadge label="全部系统渠道" tone="success" />
+                        <AdminFieldTag>全部系统渠道</AdminFieldTag>
                     ) : group.channelIds.length ? (
                         <span className="text-xs" title={group.channelIds.map((id) => channelNames.get(id) || id).join("、")}>
                             {group.channelIds

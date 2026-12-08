@@ -19,12 +19,12 @@
 | 宿主参数 | 上游映射与约束 |
 | --- | --- |
 | `model` | `model`，严格校验当前协议公开模型列表。 |
-| `prompt` | 原样传递，不能为空；不自动翻译或追加 Midjourney 提示词参数。 |
+| `prompt` | 原样传递，不能为空；`mj-v8.2` 按 Unicode 字符校验最多 1023 字，超长直接拒绝，不截断或自动翻译。 |
 | `aspectRatio` | `size`；V6/V8 特惠默认 16:9，允许 1:1、3:2、2:3、4:3、3:4、5:4、4:5、16:9、9:16、21:9。V7 特惠增加 auto、9:21；稳定/高速同样增加这两个值，默认 9:16。 |
 | `images` | 以显式顺序生成 `images` URL 数组；特惠最多 1 张，稳定/高速最多 5 张。宿主将本地资源转换为短期公网 URL。拒绝 mask。 |
 | `imageCount` | 未设置或 1；上游固定 `n=1`，不是返回图片的截断数量。 |
 | `providerOptions.kacang-midjourney.raw` | 稳定/高速 `raw`，默认 false。 |
-| `providerOptions.kacang-midjourney.quality` | 仅稳定 `mj-*`，数值 0.25、0.5、1、2，默认 1。不使用宿主 `quality` 的 1K/2K/4K 值。 |
+| `providerOptions.kacang-midjourney.quality` | 仅稳定 `mj-*`，界面档位为 0.25、0.5、1、2，默认 1；上游 JSON 必须发送字符串 `"0.25"`、`"0.5"`、`"1"`、`"2"`。不使用宿主 `quality` 的 1K/2K/4K 值。 |
 | `providerOptions.kacang-midjourney.stylize/chaos/weird` | 仅稳定 `mj-*`，默认 100/0/0，范围分别 0–1000、0–100、0–3000。 |
 | `providerOptions.kacang-midjourney.iw/cw/sw/dw` | 仅稳定 `mj-*`；可选，范围 0–3、0–100、0–1000、0–100。 |
 | `providerOptions.kacang-midjourney.seed/negative_prompt/tile/cref/sref/dref` | 仅稳定 `mj-*`；调用方明确指定时才发送，不设未声明的默认值。 |
@@ -36,16 +36,16 @@
 
 ## 响应、失败与保存
 
-- 任务 ID：优先 `data.task_id`，其次 `task_id` / `id`，查询时保留原 task ID。
-- 状态：读取 `data.status` / `status`；submitted / queued 为等待，processing 为进行中，completed 为成功，failed 为失败。
+- 任务 ID：读取已观察到的 `data.0.task_id`、文档中的 `data.task_id`，以及顶层 `task_id` / `id`，查询时保留原 task ID；一次提交固定 n=1。
+- 状态：读取 `data.0.status`、`data.status` / `status`；submitted / queued 为等待，processing 为进行中，completed 为成功，failed 为失败。外层 code 为 0 / 200 时按任务状态处理，其他显式业务码视为失败，不把 code=200 当作出图完成。
 - 特惠同步结果：遍历 `data[].url`；没有 status 的真实图片结果仍按宿主合同完成。
-- 稳定/高速结果：同时支持 `data.result.data.image_urls` 和 `result.data.image_urls`。可选 `grid_image_url` 一并保存，若它已经在 image_urls 中则不重复。
-- 错误：读取 `data.error_code` / `error_code` / `error.code`，以及对应 error_message / error.message。失败和空结果不会生成伪资源。
+- 稳定/高速结果：支持 `data.0.result.data.image_urls`、`data.result.data.image_urls` 和 `result.data.image_urls`。数组完成响应是对已观察到的数组封装作一致处理，尚需真实云端完成响应验收。可选 `grid_image_url` 一并保存，若它已经在 image_urls 中则不重复。
+- 错误：读取数组首项、data 对象和顶层的 error_code / error.code，以及对应 error_message / error.message / msg。失败和空结果不会生成伪资源。
 - 返回 URL 标记 `resultEphemeral=true`，宿主立即下载并存入已配置对象存储。跨源下载不携带供应商 API Key。
 - 供应商托管链接有有效期；生成成功不等于转存成功，最终必须以宿主资源 ready 与任务成功为准。已有任务只查询，不重新生成。
 - 取消和独立结果下载端点未声明；供应商未提供适用于本生图入口的相应合同。
 
-请求示例：`{"model":"mj-v8.2","prompt":"生成一张氛围感美女照片","size":"9:16","raw":false,"quality":1,"stylize":100,"chaos":0,"weird":0,"hd":false,"n":1}`。
+请求示例：`{"model":"mj-v8.2","prompt":"生成一张氛围感美女照片","size":"9:16","raw":false,"quality":"1","stylize":100,"chaos":0,"weird":0,"hd":false,"n":1}`。
 
 ## 动态图片参数
 
@@ -62,7 +62,7 @@
   "enabled": false,
   "id": "kacang-midjourney",
   "name": "卡藏 Midjourney",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "author": "影绘",
   "description": "适配卡藏特惠、V7特惠与稳定/高速生图，按公开模型合同映射请求并查询、保存全部结果。",
   "installable": true,
@@ -1059,7 +1059,7 @@
             "name": "providerOptions",
             "type": "object",
             "mapping": "kacang-midjourney.raw/quality/stylize/chaos/weird/seed/negative_prompt/tile/iw/cref/sref/dref/cw/sw/dw/hd",
-            "description": "默认 raw=false；稳定 mj-* 的数值 quality 默认1，不能将1K/2K分辨率作为quality。高速版仅映射raw。后续action任务不属于本生图插件。"
+            "description": "默认 raw=false；稳定 mj-* 的 quality 默认字符串1，发送前将数值档位转为JSON字符串，不能将1K/2K分辨率作为quality。高速版仅映射raw。后续action任务不属于本生图插件。"
           }
         ],
         "validations": [
@@ -1095,6 +1095,31 @@
               ]
             },
             "message": "Midjourney 提示词不能为空。"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$ne": [
+                    {
+                      "$ref": "request.model"
+                    },
+                    "mj-v8.2"
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.prompt"
+                      }
+                    },
+                    1023
+                  ]
+                }
+              ]
+            },
+            "message": "MJ V8.2 提示词不能超过 1023 个字符。"
           },
           {
             "assert": {
@@ -1811,13 +1836,15 @@
                 },
                 "then": null,
                 "else": {
-                  "$toFloat": {
-                    "$coalesce": [
-                      {
-                        "$ref": "request.providerOptions.kacang-midjourney.quality"
-                      },
-                      1
-                    ]
+                  "$toString": {
+                    "$toFloat": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.kacang-midjourney.quality"
+                        },
+                        1
+                      ]
+                    }
                   }
                 }
               }
@@ -1925,20 +1952,28 @@
         },
         "response": {
           "taskIdPaths": [
+            "data.0.task_id",
             "data.task_id",
             "task_id",
             "id"
           ],
           "statusPaths": [
+            "data.0.status",
             "data.status",
             "status"
           ],
           "errorPaths": [
+            "data.0.error_code",
+            "data.0.error.code",
             "data.error_code",
             "error_code",
             "error.code"
           ],
           "messagePaths": [
+            "data.0.error_message",
+            "data.0.error.message",
+            "data.0.message",
+            "msg",
             "data.error_message",
             "error_message",
             "error.message",
@@ -1947,6 +1982,9 @@
           "resultEphemeral": true,
           "usage": {
             "$coalesce": [
+              {
+                "$ref": "response.data.0.usage"
+              },
               {
                 "$ref": "response.data.usage"
               },
@@ -1961,6 +1999,9 @@
                 "$map": {
                   "from": {
                     "$coalesce": [
+                      {
+                        "$ref": "response.data.0.result.data.image_urls"
+                      },
                       {
                         "$ref": "response.data.result.data.image_urls"
                       },
@@ -1988,6 +2029,9 @@
                               "$toString": {
                                 "$coalesce": [
                                   {
+                                    "$ref": "response.data.0.result.data.grid_image_url"
+                                  },
+                                  {
                                     "$ref": "response.data.result.data.grid_image_url"
                                   },
                                   {
@@ -2006,6 +2050,9 @@
                             {
                               "$coalesce": [
                                 {
+                                  "$ref": "response.data.0.result.data.grid_image_url"
+                                },
+                                {
                                   "$ref": "response.data.result.data.grid_image_url"
                                 },
                                 {
@@ -2015,6 +2062,9 @@
                             },
                             {
                               "$coalesce": [
+                                {
+                                  "$ref": "response.data.0.result.data.image_urls"
+                                },
                                 {
                                   "$ref": "response.data.result.data.image_urls"
                                 },
@@ -2033,6 +2083,9 @@
                       "url": {
                         "$coalesce": [
                           {
+                            "$ref": "response.data.0.result.data.grid_image_url"
+                          },
+                          {
                             "$ref": "response.data.result.data.grid_image_url"
                           },
                           {
@@ -2046,6 +2099,42 @@
                 }
               }
             ]
+          },
+          "status": {
+            "$if": {
+              "condition": {
+                "$in": [
+                  {
+                    "$coalesce": [
+                      {
+                        "$ref": "response.code"
+                      },
+                      0
+                    ]
+                  },
+                  [
+                    0,
+                    200,
+                    "0",
+                    "200"
+                  ]
+                ]
+              },
+              "then": {
+                "$coalesce": [
+                  {
+                    "$ref": "response.data.0.status"
+                  },
+                  {
+                    "$ref": "response.data.status"
+                  },
+                  {
+                    "$ref": "response.status"
+                  }
+                ]
+              },
+              "else": "failed"
+            }
           }
         }
       }

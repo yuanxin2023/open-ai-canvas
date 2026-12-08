@@ -151,7 +151,7 @@ test("same-channel system variants do not borrow capabilities or reroute incompa
     const requirements = { capability: "video" as const, input: { textCount: 1, imageCount: 1, videoCount: 0, audioCount: 0, characterCount: 0 } };
     expect(modelGroupReferenceLimits(config, "comfy::h3-fast", "video")?.maxImages).toBe(0);
     expect(modelCompatibilityError(config, "comfy::h3-fast", requirements)).not.toBe("");
-    expect(resolveCompatibleModel(config, "comfy::h3-fast", requirements)).toBe("");
+    expect(resolveCompatibleModel(config, "comfy::h3-fast", requirements)).toBe("comfy::h3-fast");
     expect(resolveCompatibleModel(config, "comfy::h3-multi", requirements)).toBe("comfy::h3-multi");
 });
 
@@ -167,7 +167,10 @@ test("different display names in one channel create distinct first-level groups"
     ]);
     const groups = groupModelsForPicker({ ...config, channels: extra }, selectableModelsByCapability({ ...config, channels: extra }, "video"));
     expect(groups).toHaveLength(3);
-    expect(groups.map((group) => group.label)).toEqual(["Seedance 2 Mini", "Seedance 2.0 Fast", "Seedance 2.0"]);
+    expect(groups.map((group) => group.label)).toEqual(["Seedance 2 Mini", "Seedance 2.0", "Seedance 2.0 Fast"]);
+    const displayGroupOrder = ["Seedance 2.0 Fast", "Seedance 2 Mini", "Seedance 2.0"];
+    const ordered = { ...config, channels: extra, displayGroupOrder };
+    expect(groupModelsForPicker(ordered, selectableModelsByCapability(ordered, "video")).map((group) => group.label)).toEqual(displayGroupOrder);
     expect(groups.every((group) => group.kind === "product" && group.models.length === 1)).toBe(true);
 });
 

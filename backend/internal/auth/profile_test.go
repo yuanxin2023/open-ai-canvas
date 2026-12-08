@@ -193,8 +193,13 @@ func TestUpdateProfileUsernameChangeQuota(t *testing.T) {
 	if err := db.Where("user_id = ?", user.ID).Order("created_at asc").Find(&changes).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(changes) != 4 || changes[0].CountsTowardLimit || !changes[1].CountsTowardLimit || !changes[2].CountsTowardLimit || !changes[3].CountsTowardLimit {
+	if len(changes) != 4 {
 		t.Fatalf("username change history = %#v", changes)
+	}
+	for _, change := range changes {
+		if change.CountsTowardLimit != (change.OldUsername != "system1") {
+			t.Fatalf("username change quota history = %#v", change)
+		}
 	}
 }
 

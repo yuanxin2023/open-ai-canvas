@@ -41,6 +41,8 @@ AntD 皮肤在替换完成前继续由 `app-theme.ts` 统一管理。
 
 ### D3 token 义务（初版 D3 扩展，吸收 BoardUI 深度；数值以 composio-brand-package 为权威源）
 
+空间切换菜单按用户已确认的轻量菜单方案映射局部色板：`--palette-space-menu-*` → `--user-space-menu-*` → `--space-menu-*`，分别覆盖明暗主题的标记色、选中底色与搜索底色。仅菜单消费这组 token；圆角、排版、间距和浮层阴影复用现有规范，不改变全局主操作颜色。
+
 **数值权威源**：配色/字体/间距/圆角数值一律以 composio-brand-package（`tokens.json` 优先，`DESIGN.md`/`theme.css` 对照）为准，翻译进 globals.css 三层 token 后组件只消费 `var(--*)`/工具类；禁止在页面或组件里直接写规范包裸值。品牌名/Logo/营销文案/abcDiatype 字体（无授权）不采用，字体以 Inter + 开源等宽替代。
 
 组件只消费三层 token，禁止裸 `text-[Npx]`/`rounded-[Npx]`/硬编码色；明暗自适应，不读皮肤 ID。在此基础上：

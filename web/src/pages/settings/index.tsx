@@ -3,7 +3,7 @@ import { App, Button } from "antd";
 import { SettingsRow } from "@/components/ui/product/settings-row";
 import { ShieldCheck, BookMarked, ArrowLeft, Boxes, Brain, Bug, CircleDollarSign, Cloud, Inbox, LockKeyhole, MessageSquareText, RadioTower, ReceiptText, SlidersHorizontal, UserRound, Workflow } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
@@ -17,7 +17,7 @@ import { ModelDefaultGrid } from "./model-default-grid";
 import { PromptPreferencesPane } from "./prompt-preferences-pane";
 import DiagnosticsPanel from "./diagnostics-panel";
 import AgentMemoryPane from "./agent-memory-pane";
-import { RunningHubSettingsPane } from "./runninghub-settings-pane";
+const RunningHubSettingsPane = lazy(() => import("./runninghub-settings-pane").then((module) => ({ default: module.RunningHubSettingsPane })));
 import { RUNNINGHUB_PLUGIN_ID } from "@/lib/plugins/builtin/workflows";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import { PaymentOrdersPane } from "./payment-orders-pane";
@@ -189,11 +189,13 @@ export default function SettingsPage() {
                 </div>
             </SettingsPane>
         ),
-        runninghub: (
+        runninghub: runningHubPluginEnabled ? (
             <SettingsPane>
-                <RunningHubSettingsPane />
+                <Suspense fallback={<span role="status">正在加载工作流配置…</span>}>
+                    <RunningHubSettingsPane />
+                </Suspense>
             </SettingsPane>
-        ),
+        ) : null,
         preferences: (
             <SettingsPane>
                 <PreferencesPane />

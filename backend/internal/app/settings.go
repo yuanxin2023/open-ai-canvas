@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -205,8 +206,8 @@ func (s *Service) UpdateUserOSSSetting(actor *model.User, req OSSSettingRequest)
 	if err != nil {
 		return nil, err
 	}
-	if next.Enabled && next.Provider == s3Provider && !platform.AllowUserS3 {
-		return nil, Forbidden("平台管理员尚未允许个人 S3 兼容存储")
+	if next.Enabled && !platform.AllowUserS3 {
+		return nil, Forbidden("平台管理员尚未允许个人对象存储")
 	}
 	if next.Provider == s3Provider && next.Enabled {
 		location, err := s.requireTestedS3Location("user", actor.ID, next)
@@ -495,6 +496,11 @@ func publishSettingsKey(path string, key []byte, link func(string, string) error
 		}
 	}
 	// Persist the published name, not only the inode's contents.
+	// Windows does not support syncing a directory handle opened by os.Open;
+	// the key file itself has already been synced before publication.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
 		return err
@@ -731,7 +737,7 @@ func (s *Service) publicOSSSetting(setting *model.SystemSetting, value ossSettin
 	return result, nil
 }
 
-func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossSettingValue, ownerID string, allowUserS3 bool) (PublicOSSSetting, error) {
+func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossSettingValue, ownerID string, allowUserOSS bool) (PublicOSSSetting, error) {
 	result := PublicOSSSetting{
 		Enabled:            value.Enabled,
 		Provider:           value.Provider,
@@ -747,12 +753,12 @@ func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossS
 		PathStyle:          value.PathStyle,
 		HasSessionToken:    value.SessionToken != "",
 		StorageLocationID:  value.StorageLocationID,
-		AllowUserS3:        allowUserS3,
+		AllowUserS3:        allowUserOSS,
 		CDNAuthMode:        value.Delivery.CDNAuthMode,
 		RequireCDN:         value.Delivery.RequireCDN,
 		AllowPrivateProxy:  value.Delivery.AllowPrivateProxy,
 	}
-	if value.Provider == s3Provider && !allowUserS3 {
+	if !allowUserOSS {
 		result.Enabled = false
 	}
 	if setting != nil {

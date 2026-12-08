@@ -159,6 +159,12 @@ func (c *taskBillingCoordinator) BillingFailureRequiresReview(orderID string, ta
 	if orderErr != nil || order == nil || order.Status == model.BillingStatusUncertain {
 		return true
 	}
+	if order.BillingMode == "image_usage" {
+		var upstream providerHTTPError
+		if errors.As(err, &upstream) {
+			return true
+		}
+	}
 	hasSuccessfulCall, logErr := c.repo.TaskHasSuccessfulBillableCall(taskID)
 	return logErr != nil || hasSuccessfulCall
 }
@@ -166,6 +172,9 @@ func (c *taskBillingCoordinator) BillingFailureRequiresReview(orderID string, ta
 func billingFailureUncertain(err error) bool {
 	if err == nil {
 		return false
+	}
+	if isRouteDispatchUncertain(err) {
+		return true
 	}
 	message := strings.ToLower(err.Error())
 	for _, marker := range []string{"524", "timeout", "超时", "deadline exceeded", "context canceled", "connection reset", "unexpected eof", "broken pipe"} {

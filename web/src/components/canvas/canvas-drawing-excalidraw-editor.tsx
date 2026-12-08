@@ -13,6 +13,7 @@ const EXCALIDRAW_LANG_CODES: Record<AppLocale, string> = { "zh-CN": "zh-CN", "en
 
 export const CanvasDrawingExcalidrawEditor = forwardRef<CanvasDrawingEditorHandle, CanvasDrawingEditorProps>(function CanvasDrawingExcalidrawEditor({ snapshot, colorScheme, onReady }, ref) {
     const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+    const initializedRef = useRef(false);
 
     useImperativeHandle(
         ref,
@@ -60,6 +61,12 @@ export const CanvasDrawingExcalidrawEditor = forwardRef<CanvasDrawingEditorHandl
             autoFocus
             excalidrawAPI={(api) => {
                 apiRef.current = api;
+            }}
+            onChange={() => {
+                const api = apiRef.current;
+                if (!api || initializedRef.current) return;
+                // 场景恢复会重置工具，首次 onChange 才表示恢复完成。
+                initializedRef.current = true;
                 api.setActiveTool({ type: "freedraw" });
                 onReady();
             }}

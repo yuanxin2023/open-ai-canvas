@@ -60,7 +60,7 @@ func TestOwnSourceLatestReleaseUsesConfiguredRepoAndSkipsIncompleteNewerRelease(
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(data))), Header: make(http.Header)}, nil
 	})}}
-	got, err := m.latestRelease(context.Background())
+	got, err := m.latestRelease(context.Background(), Sources{GitHubSource: "direct", ImageSource: "ghcr"})
 	if err != nil || got.Version != "v1.2.3.1" {
 		t.Fatalf("latest complete stable: %#v %v", got, err)
 	}
@@ -124,7 +124,7 @@ func TestOwnSourceImageVerificationRejectsMixedBuilds(t *testing.T) {
 				}
 			}}
 			m := &Manager{config: Config{Repository: DefaultRepository}, runner: runner}
-			images, err := m.verifyImages("v1.2.3")
+			images, err := m.verifyImages(immutableImageRefs(DefaultRepository, "v1.2.3"), "v1.2.3")
 			if field == "" {
 				if err != nil || !strings.HasPrefix(images.agent, "ghcr.io/yuanxin2023/open-ai-canvas-yingce-agent@sha256:") || runner.calls != 3 {
 					t.Fatalf("matching images: %#v %v", images, err)

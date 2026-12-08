@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { renderToStaticMarkup } from "react-dom/server";
-
-import { FloatingDock } from "../src/components/ui/aceternity/floating-dock";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 // 指针能力探测是纯增强：`window` 存在不代表 `matchMedia` 存在（SSR 垫片、嵌入式 webview、
 // 部分 DOM polyfill 下它是 undefined），而 FloatingDock 在**渲染期**就取
@@ -20,15 +19,7 @@ describe("floating dock pointer capability probe", () => {
     });
 
     test("renders the real dock with a window shim lacking matchMedia", () => {
-        const original = Object.getOwnPropertyDescriptor(globalThis, "window");
-        try {
-            Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
-            const markup = renderToStaticMarkup(<FloatingDock items={[{ id: "probe", label: "操作", icon: <span>+</span> }]} />);
-            expect(markup).toContain("操作");
-            expect(markup).toContain("button");
-        } finally {
-            if (original) Object.defineProperty(globalThis, "window", original);
-            else Reflect.deleteProperty(globalThis, "window");
-        }
+        const result = spawnSync(process.execPath, [fileURLToPath(new URL("./fixtures/floating-dock-pointer-guard.harness.tsx", import.meta.url))], { encoding: "utf8", timeout: 5000 });
+        expect({ status: result.status, output: result.stdout + result.stderr }).toEqual({ status: 0, output: expect.stringContaining("floating dock pointer guard: passed") });
     });
 });

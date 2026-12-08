@@ -58,7 +58,7 @@ func builtinImageHistoryService(t *testing.T, driver string) (*Service, *gorm.DB
 	connection, _ := db.DB()
 	connection.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = connection.Close() })
-	if err := db.AutoMigrate(&model.Skill{}, &model.SkillVersion{}, &model.SkillFile{}, &model.UserSkillState{}, &model.SkillPlatformState{}, &model.SkillCategoryPlatformState{}, &model.BuiltinSkillTombstone{}, &model.SkillCurationAssignment{}, &model.SkillCurationRootAssignment{}); err != nil {
+	if err := db.AutoMigrate(&model.Skill{}, &model.SkillVersion{}, &model.SkillFile{}, &model.UserSkillState{}, &model.SkillPlatformState{}, &model.SkillCategoryPlatformState{}, &model.BuiltinSkillTombstone{}, &model.SkillCurationAssignment{}, &model.SkillCurationRootAssignment{}, &model.SystemSetting{}); err != nil {
 		t.Fatal(err)
 	}
 	return New(repository.New(db), t.TempDir(), nil), db
@@ -67,6 +67,20 @@ func builtinImageHistoryService(t *testing.T, driver string) (*Service, *gorm.DB
 func addHistoricalImageSkill(t *testing.T, svc *Service, db *gorm.DB, suffix string) model.Skill {
 	t.Helper()
 	var canonical model.Skill
+	localID := "open-ai-canvas-image-" + suffix
+	var existing int64
+	if err := db.Model(&model.Skill{}).Where("id = ?", localID).Count(&existing).Error; err != nil {
+		t.Fatal(err)
+	}
+	if existing == 0 {
+		archive, err := archiveFromMarkdown([]byte("# Installed local image workflow\n\nPreserve the deployed image skill.\n"), "Installed local image workflow", "Historical local package")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.createSeedSkill(builtinSkillPackage{skill: model.Skill{ID: localID, Name: "Installed local image workflow", OwnerID: "local-author", Source: model.SkillSourcePlatform, SourceType: "builtin", Status: model.SkillStatusEnabled}, archive: archive}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := db.First(&canonical, "id = ?", "open-ai-canvas-image-"+suffix).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,56 @@
+services:
+  migrate:
+    image: ${CANVAS_BACKEND_IMAGE}
+    build:
+      context: ${WORKBENCH_SOURCE:?Create a source snapshot first}
+    volumes: !override
+      - ${WORKBENCH_TEST_DATA}:/data
+    networks: [test]
+  yingce-agent:
+    image: ${CANVAS_YINGCE_AGENT_IMAGE}
+    build:
+      context: ${WORKBENCH_SOURCE}
+    networks: [test]
+    restart: 'no'
+  backend:
+    image: ${CANVAS_BACKEND_IMAGE}
+    build:
+      context: ${WORKBENCH_SOURCE}
+    volumes: !override
+      - ${WORKBENCH_TEST_DATA}:/data
+    environment:
+      CANVAS_UPDATER_TOKEN: ''
+      CANVAS_UPDATER_SOCKET: ''
+    networks: [test]
+    restart: 'no'
+  web:
+    image: ${CANVAS_WEB_IMAGE}
+    build:
+      context: ${WORKBENCH_SOURCE}
+    ports: !override
+      - '127.0.0.1:3144:3000'
+    volumes: !override
+      - web-data:/usr/share/nginx/html
+    networks: [test, ingress]
+    restart: 'no'
+  postgres:
+    stop_grace_period: 10m
+    healthcheck:
+      start_period: 600s
+      retries: 60
+    volumes: !override []
+    tmpfs:
+      - /var/lib/postgresql/data:rw,size=2g
+    networks: [test]
+    restart: 'no'
+  redis:
+    stop_grace_period: 2m
+    volumes: !override []
+    tmpfs:
+      - /data:rw,size=128m
+    networks: [test]
+    restart: 'no'
+networks:
+  test:
+    internal: true
+  ingress:

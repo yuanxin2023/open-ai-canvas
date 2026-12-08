@@ -13,7 +13,7 @@ import (
 func builtinMergeTestService(t *testing.T) (*Service, *gorm.DB) {
 	t.Helper()
 	svc, db := newSkillLibraryCategoryTestService(t)
-	if err := db.AutoMigrate(&model.SkillVersion{}, &model.SkillFile{}, &model.BuiltinSkillTombstone{}); err != nil {
+	if err := db.AutoMigrate(&model.SkillVersion{}, &model.SkillFile{}, &model.BuiltinSkillTombstone{}, &model.SystemSetting{}, &model.SkillCurationAssignment{}, &model.SkillCurationRootAssignment{}); err != nil {
 		t.Fatal(err)
 	}
 	return svc, db
@@ -21,7 +21,7 @@ func builtinMergeTestService(t *testing.T) (*Service, *gorm.DB) {
 
 func TestBuiltinSyncPreservesLegacyVersionAndExplicitAvailability(t *testing.T) {
 	svc, db := builtinMergeTestService(t)
-	const id = "16000000000001"
+	const id = "yingce-short-drama-workflow"
 	const previousBody = "# Existing local workflow\n\nKeep this historical body.\n"
 	old := model.Skill{ID: id, Name: "Existing local workflow", Description: "Existing description", Instruction: previousBody, Source: model.SkillSourcePlatform, OwnerID: "old-source-owner", Tag: "social", Status: model.SkillStatusEnabled}
 	for _, row := range []any{
@@ -57,14 +57,14 @@ func TestBuiltinSyncPreservesLegacyVersionAndExplicitAvailability(t *testing.T) 
 	if err := db.First(&current, "id = ?", id).Error; err != nil || current.Tag != "social" || current.OwnerID != "old-source-owner" {
 		t.Fatalf("catalog refresh changed the deployed tag or ownership: %+v / %v", current, err)
 	}
-	if err := db.Model(&model.Skill{}).Where("id = ?", "16000000000073").UpdateColumn("status", 0).Error; err != nil {
+	if err := db.Model(&model.Skill{}).Where("id = ?", "laoli-script-adaptation").UpdateColumn("status", 0).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.EnsureBuiltinSkills(); err != nil {
 		t.Fatal(err)
 	}
 	var disabled model.Skill
-	if err := db.First(&disabled, "id = ?", "16000000000073").Error; err != nil || disabled.Status != 0 {
+	if err := db.First(&disabled, "id = ?", "laoli-script-adaptation").Error; err != nil || disabled.Status != 0 {
 		t.Fatalf("restart reset official disabled status: %+v / %v", disabled, err)
 	}
 	var versionCount int64
@@ -88,7 +88,7 @@ func TestBuiltinSyncPreservesLegacyVersionAndExplicitAvailability(t *testing.T) 
 func TestBuiltinIdentityConflictsRollBackCatalogAndNewArchives(t *testing.T) {
 	for _, collision := range []model.Skill{
 		{ID: "yingce-image-editing", Name: "Old official identity", Source: model.SkillSourcePlatform, Status: model.SkillStatusEnabled},
-		{ID: "16000000000073", Name: "User identity collision", Source: model.SkillSourceUser, Status: model.SkillStatusEnabled, IsPrivate: true},
+		{ID: "laoli-script-adaptation", Name: "User identity collision", Source: model.SkillSourceUser, Status: model.SkillStatusEnabled, IsPrivate: true},
 	} {
 		t.Run(collision.ID, func(t *testing.T) {
 			svc, db := builtinMergeTestService(t)

@@ -9,6 +9,14 @@ test("appearance refresh synchronizes a changed Agent name", async () => {
     expect(useAppearanceStore.getState().appearance.canvas?.agentName).toBe("星河助手");
 });
 
+test("admin save and later refresh synchronize police filing while hiding retains its number", async () => {
+    const number = "豫公网安备41010202000001号";
+    commitPublicAppearance({ policeFilingEnabled: true, policeFilingNumber: number });
+    expect(useAppearanceStore.getState().appearance).toMatchObject({ policeFilingEnabled: true, policeFilingNumber: number });
+    await refreshPublicAppearance(async () => normalizePublicAppearance({ policeFilingEnabled: false, policeFilingNumber: number }));
+    expect(useAppearanceStore.getState().appearance).toMatchObject({ policeFilingEnabled: false, policeFilingNumber: number });
+});
+
 test("failed refresh preserves the last saved identity", async () => {
     commitPublicAppearance({ canvas: { ...DEFAULT_CANVAS_APPEARANCE, agentName: "影绘" } });
     await refreshPublicAppearance(async () => {

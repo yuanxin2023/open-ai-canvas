@@ -11,6 +11,21 @@ import (
 	"infinite-canvas/backend/internal/model"
 )
 
+func (r *Repository) CatalogProviderChannelCounts() (map[string]int64, error) {
+	var rows []struct {
+		CatalogProviderID string
+		Count             int64
+	}
+	if err := r.db.Model(&model.ModelChannel{}).Select("catalog_provider_id, count(*) as count").Where("scope = ? AND catalog_provider_id <> ''", model.ChannelScopeSystem).Group("catalog_provider_id").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	result := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		result[row.CatalogProviderID] = row.Count
+	}
+	return result, nil
+}
+
 func (r *Repository) SystemChannels(includeDisabled bool) ([]model.ModelChannel, error) {
 	var channels []model.ModelChannel
 	query := r.db.Order("sort_order asc, created_at asc, id asc").Where("scope = ?", model.ChannelScopeSystem)
@@ -100,9 +115,9 @@ func (r *Repository) ApiCallLogs(userID string, admin bool, limit int) ([]model.
 	}
 	query := r.db.Order("created_at desc").Limit(limit)
 	if !admin {
-		query = query.Where("user_id = ?", userID)
+		query = query.Where("user_id = ?", userID).Where("NOT EXISTS (SELECT 1 FROM billing_orders b WHERE b.id = api_call_logs.billing_order_id AND b.team_id <> '')")
 	}
-	err := query.Omit("RequestBody", "ResponseBody").Find(&logs).Error
+	err := query.Omit("RequestBody", "ResponseBody", "GenerationContentJSON").Find(&logs).Error
 	return logs, err
 }
 

@@ -39,7 +39,7 @@ function CodeField({
         <label className="block space-y-2">
             <span className="auth-scene-label text-xs font-medium">{label}</span>
             <span className={`auth-code-field${sending ? " is-busy" : ""}`}>
-                <Input size="large" variant="borderless" value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete} inputMode={inputMode} placeholder={placeholder} disabled={disabled || sending} />
+                <Input aria-label={label} size="large" variant="borderless" value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete} inputMode={inputMode} placeholder={placeholder} disabled={disabled || sending} />
                 {onSend ? (
                     <Button className="auth-code-send" size="large" type="text" data-counting={counting ? "true" : "false"} loading={sending} disabled={blocked} onClick={onSend}>
                         {counting ? `${remaining} 秒后重发` : sendLabel}
@@ -113,7 +113,7 @@ export function VerificationFields({
             {email && (
                 <label className="block space-y-2">
                     <span className="auth-scene-label text-xs font-medium">邮箱</span>
-                    <Input size="large" type="email" value={value.email} onChange={(e) => changeTarget("email", e.target.value)} autoComplete="email" placeholder="请输入邮箱" required disabled={disabled || sending} />
+                    <Input aria-label="邮箱" size="large" type="email" value={value.email} onChange={(e) => changeTarget("email", e.target.value)} autoComplete="email" placeholder="请输入邮箱" required disabled={disabled || sending} />
                 </label>
             )}
             {sms && (

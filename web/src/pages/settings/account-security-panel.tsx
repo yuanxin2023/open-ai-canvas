@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Input, Skeleton } from "antd";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { Callout } from "@/components/ui/product/callout";
@@ -13,10 +13,14 @@ import { bindVerification, emptyVerification } from "@/services/api/verification
 import { loadProfileSession } from "@/services/profile-session";
 import { useUserStore } from "@/stores/use-user-store";
 import { profilePasswordError, profileReauthReady, profileSecondsRemaining } from "./profile-validation";
+import { profileWechatURL } from "@/services/api/wechat";
 
 export function AccountSecurityPanel({ onBusyChange }: { onBusyChange: (busy: boolean) => void }) {
     const { message } = App.useApp();
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const bindResult = searchParams.get("bind");
+    const reauthResult = searchParams.get("reauth");
     const userId = useUserStore((state) => state.user?.id);
     const profileQuery = useQuery({ queryKey: ["user-profile", userId], queryFn: ({ signal }) => loadProfileSession(userId, signal), enabled: !!userId, retry: false, refetchOnWindowFocus: false, staleTime: 0 });
     const profile = profileQuery.data?.user.id === userId ? profileQuery.data : undefined;
@@ -38,6 +42,16 @@ export function AccountSecurityPanel({ onBusyChange }: { onBusyChange: (busy: bo
     const sameUser = () => useUserStore.getState().user?.id === userId;
     const retrySeconds = profileSecondsRemaining(retryAt, now);
     const ticketReady = Boolean(emailTicket && profileSecondsRemaining(emailTicket.expiresAt, now));
+
+    useEffect(() => {
+        if (!bindResult && !reauthResult) return;
+        if (bindResult) message[bindResult === "success" ? "success" : "error"](bindResult === "success" ? "微信已绑定" : "微信绑定失败，请重试");
+        if (reauthResult === "error") setError("身份验证失败，请重试");
+        const next = new URLSearchParams(searchParams);
+        next.delete("bind");
+        next.delete("reauth");
+        setSearchParams(next, { replace: true });
+    }, [bindResult, reauthResult, message, searchParams, setSearchParams]);
 
     useEffect(() => {
         onBusyChange(busy);
@@ -162,6 +176,20 @@ export function AccountSecurityPanel({ onBusyChange }: { onBusyChange: (busy: bo
     return (
         <div className="space-y-6">
             <h3 className="text-base font-semibold">账号安全</h3>
+            {profile.wechatEnabled || profile.wechatBound ? (
+                <Callout
+                    title="微信账号"
+                    action={
+                        !profile.wechatBound ? (
+                            <Button disabled={busy || !profile.wechatEnabled} onClick={() => window.location.assign(profileWechatURL("bind"))}>
+                                绑定微信
+                            </Button>
+                        ) : undefined
+                    }
+                >
+                    {profile.wechatBound ? "已绑定微信，可用于登录和身份验证。" : "绑定微信后可使用微信登录。"}
+                </Callout>
+            ) : null}
             {profile.hasPassword ? (
                 <div>
                     <label htmlFor="security-current-password" className="mb-2 block text-sm">
@@ -185,7 +213,11 @@ export function AccountSecurityPanel({ onBusyChange }: { onBusyChange: (busy: bo
                     tone={reauthReady ? "success" : "info"}
                     title="验证当前身份"
                     action={
-                        profile.linuxdoEnabled ? (
+                        profile.wechatEnabled && profile.wechatBound ? (
+                            <Button disabled={busy} onClick={() => window.location.assign(profileWechatURL("reauth"))}>
+                                使用微信验证
+                            </Button>
+                        ) : profile.linuxdoEnabled && profile.linuxdoBound ? (
                             <Button disabled={busy} onClick={() => window.location.assign(profileLinuxDOReauthURL())}>
                                 {reauthReady ? "重新验证" : "使用 Linux.do 验证"}
                             </Button>
@@ -194,8 +226,8 @@ export function AccountSecurityPanel({ onBusyChange }: { onBusyChange: (busy: bo
                 >
                     {reauthReady
                         ? `身份验证有效期剩余 ${profileSecondsRemaining(Date.parse(profile.reauthenticatedUntil!), now)} 秒`
-                        : profile.linuxdoEnabled
-                          ? "请通过已绑定的 Linux.do 账号验证，随后可设置密码或更换邮箱。"
+                        : (profile.wechatEnabled && profile.wechatBound) || (profile.linuxdoEnabled && profile.linuxdoBound)
+                          ? "请通过已绑定的第三方账号验证，随后可设置密码或更换邮箱。"
                           : "当前账号未设置密码，且第三方身份验证不可用，请联系管理员。"}
                 </Callout>
             )}

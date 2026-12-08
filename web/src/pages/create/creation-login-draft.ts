@@ -4,6 +4,7 @@ import { scopedStorageKey } from "@/lib/user-scope";
 import type { CreationAttachment } from "./creation-assets";
 import type { CreationReference } from "./creation-references";
 import type { CreationMode } from "./creation-types";
+import type { ThinkingLevel } from "@/lib/text-thinking";
 
 export type CreationLoginDraft = {
     mode: CreationMode;
@@ -18,6 +19,7 @@ export type CreationLoginDraft = {
     count: string;
     textStreaming: boolean;
     textThinking: boolean;
+    thinkingLevel?: ThinkingLevel;
     attachments: CreationAttachment[];
     references: CreationReference[];
 };

@@ -17,6 +17,7 @@ type PluginProviderCatalogItem struct {
 	Version           string                      `json:"version"`
 	Name              string                      `json:"name"`
 	Vendor            string                      `json:"vendor"`
+	UpstreamKind      string                      `json:"upstreamKind"`
 	Categories        []protocol.Capability       `json:"categories"`
 	Scopes            []protocol.Surface          `json:"scopes"`
 	Kind              protocol.ProviderKind       `json:"kind,omitempty"`
@@ -31,6 +32,17 @@ type PluginProviderCatalogItem struct {
 	Workflows         []protocol.ManifestWorkflow `json:"workflows,omitempty"`
 	TextWire          string                      `json:"textWire,omitempty"`
 	RequiresSecretKey bool                        `json:"requiresSecretKey,omitempty"`
+	Releases          []providerReleaseOption     `json:"releases,omitempty"`
+}
+
+type providerReleaseOption struct {
+	protocol.ProviderRelease
+	Create          string                               `json:"create"`
+	Poll            string                               `json:"poll,omitempty"`
+	ImageParameters []protocol.ImageParameter            `json:"imageParameters"`
+	Workflows       []protocol.ManifestWorkflow          `json:"workflows,omitempty"`
+	VideoModes      protocol.VideoModelModes             `json:"videoModes,omitempty"`
+	VideoOutputs    map[string]protocol.VideoOutputLimit `json:"videoOutputs,omitempty"`
 }
 
 // PluginProviderCatalog projects provider and workflow contributions from the
@@ -39,18 +51,22 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 	wantScope := protocol.Surface(strings.TrimSpace(scope))
 	wantCapability := protocol.Capability(strings.TrimSpace(capability))
 	items := make([]PluginProviderCatalogItem, 0)
+	registry := s.protocolRegistry()
+	sourceByPluginID := make(map[string]string)
 	for _, plugin := range s.Plugins() {
+		sourceByPluginID[plugin.Manifest.ID] = plugin.Source
 		for _, provider := range plugin.Manifest.Contributes.Providers {
 			if !containsPluginSurface(provider.Scopes, wantScope) || (wantCapability != "" && !containsPluginCapability(provider.Capabilities, wantCapability)) {
 				continue
 			}
 			item := PluginProviderCatalogItem{ID: provider.ID, Version: plugin.Manifest.Version, Name: provider.Label, Vendor: plugin.Manifest.Author, Categories: provider.Capabilities, Scopes: provider.Scopes, BaseURL: provider.BaseURL, Enabled: plugin.Status == "enabled", UnavailableReason: plugin.Error, Parameters: provider.Parameters, Workflows: workflowsForProvider(plugin.Manifest.Contributes.Workflows, provider.ID)}
 			item.Create, item.Poll, item.ContentType = operationSummary(provider.Create), operationSummaryPtr(provider.Poll), provider.Create.ContentType
+			item.UpstreamKind = plugin.Manifest.UpstreamKind
 			item.ImageParameters = provider.ImageParameters
 			item.Kind = provider.Kind
 			// The registry metadata is the canonical provider projection. This keeps
 			// host-backed dispatch paths out of every user-facing catalog consumer.
-			if adapter, ok := canonicalProviderAdapter(s.protocolRegistry(), provider.ID); ok {
+			if adapter, ok := canonicalProviderAdapter(registry, provider.ID); ok {
 				metadata := adapter.Metadata()
 				item.Create, item.Poll, item.ContentType = metadata.Create, metadata.Poll, metadata.ContentType
 				item.TextWire = metadata.TextWire
@@ -59,6 +75,29 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 			item.RequiresSecretKey = protocolAuthUsesSecretKey(provider.Auth)
 			if includeUnavailable || item.Enabled {
 				items = append(items, item)
+			}
+		}
+	}
+	if wantScope == protocol.SurfaceAdminSystemChannel {
+		byID := make(map[string]int, len(items))
+		for index, item := range items {
+			byID[item.ID] = index
+		}
+		for _, id := range registry.ReleaseProviderIDs() {
+			for _, release := range registry.Releases(id) {
+				adapter, _ := release.Registry.Get(id)
+				info := adapter.Metadata()
+				if !release.Selectable || !containsPluginSurface(info.Scopes, wantScope) || wantCapability != "" && !containsPluginCapability(info.Categories, wantCapability) {
+					continue
+				}
+				index, exists := byID[id]
+				if !exists {
+					index = len(items)
+					byID[id] = index
+					items = append(items, PluginProviderCatalogItem{ID: id, Version: release.Version, Name: info.Name, Vendor: info.Vendor, Categories: info.Categories, Scopes: info.Scopes, Create: info.Create, Poll: info.Poll, ContentType: info.ContentType, Enabled: true, UpstreamKind: protocolUpstreamKind(release.PluginID, sourceByPluginID[release.PluginID])})
+				}
+				option := providerReleaseOption{ProviderRelease: release, Create: info.Create, Poll: info.Poll, ImageParameters: info.ImageParameters, Workflows: workflowsForProvider(release.Workflows, id), VideoModes: info.VideoModes, VideoOutputs: info.VideoOutputs}
+				items[index].Releases = append(items[index].Releases, option)
 			}
 		}
 	}
@@ -108,12 +147,48 @@ func operationSummaryPtr(operation *protocol.ManifestOperation) string {
 }
 
 func (s *Service) protocolRegistry() *protocol.Registry {
+	if s.pluginRuntimeErr != nil {
+		return emptyProtocolRegistry
+	}
 	if s.pluginRuntime != nil {
 		if registry := s.pluginRuntime.registrySnapshot(); registry != nil {
 			return registry
 		}
 	}
 	return loadOfficialFallbackRegistry()
+}
+
+func modelProtocolReleases(registry *protocol.Registry, id string) []protocol.ProviderRelease {
+	if adapter, installed := registry.Resolve(id); installed {
+		id = adapter.Metadata().ID
+	}
+	return registry.Releases(id)
+}
+
+func selectModelRelease(registry *protocol.Registry, id, digest string) (protocol.ProviderRelease, error) {
+	if registry == emptyProtocolRegistry {
+		return protocol.ProviderRelease{}, BadAuthRequest("请求插件运行时不可用")
+	}
+	releases := modelProtocolReleases(registry, id)
+	if len(releases) == 0 && digest == "" {
+		return protocol.ProviderRelease{Registry: registry}, nil
+	}
+	for _, release := range releases {
+		if !release.Selectable {
+			continue
+		}
+		if digest == "" && release.Current || digest != "" && release.SHA256 == digest {
+			return release, nil
+		}
+	}
+	return protocol.ProviderRelease{}, BadAuthRequest("请为协议 " + id + " 选择可用的插件发行版本")
+}
+
+func selectEditedModelRelease(registry *protocol.Registry, current *model.ChannelModel, id, digest string) (protocol.ProviderRelease, error) {
+	if digest == "" && string(current.Protocol) == id {
+		digest = current.ProtocolRelease
+	}
+	return selectModelRelease(registry, id, digest)
 }
 
 func (s *Service) protocolMetadata(id string) (protocol.Metadata, bool) {
@@ -177,22 +252,20 @@ func (s *Service) PluginsForUser(actor *model.User) ([]PluginView, error) {
 }
 
 func (s *Service) InstallPlugin(data []byte, fileName string) (PluginView, error) {
+	result, err := s.installPlugin(data, fileName)
+	return result.PluginView, err
+}
+
+func (s *Service) installPlugin(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
 	if s.pluginRuntime == nil {
-		return PluginView{}, fmt.Errorf("插件运行时未初始化")
+		return pluginInstallResult{}, fmt.Errorf("插件运行时未初始化")
 	}
-	parsed, err := protocol.ParsePluginPackage(data)
-	if err != nil {
-		return PluginView{}, err
-	}
-	if err := s.ensurePaymentPluginLifecycle(parsed.Manifest, pluginHash(data)); err != nil {
-		return PluginView{}, err
-	}
-	plugin, err := s.pluginRuntime.install(data, fileName)
-	if err == nil {
+	result, err := s.pluginRuntime.install(data, fileName, append(checks, func(next protocol.Manifest) error { return s.ensurePaymentPluginLifecycle(next, pluginHash(data)) })...)
+	if err == nil && result.changed {
 		s.invalidateRouteCatalog()
 		s.refreshPaymentRegistry()
 	}
-	return plugin, err
+	return result, err
 }
 
 func (s *Service) InstallPluginForAdmin(actor *model.User, data []byte, fileName string) (PluginView, error) {
@@ -201,7 +274,11 @@ func (s *Service) InstallPluginForAdmin(actor *model.User, data []byte, fileName
 	}
 	parsed, err := protocol.ParsePluginPackage(data)
 	if err != nil {
-		return PluginView{}, err
+		message := "插件包格式无效，请检查 manifest.json 和接口版本"
+		if strings.Contains(err.Error(), "videoReferences") {
+			message = "插件包的 videoReferences 引用图合同无效"
+		}
+		return PluginView{}, BadAuthRequest(message)
 	}
 	if _, reserved := officialApplicationPolicies[parsed.Manifest.Metadata.ID]; reserved {
 		return PluginView{}, fmt.Errorf("插件 ID %q 由官方应用保留", parsed.Manifest.Metadata.ID)
@@ -216,11 +293,23 @@ func (s *Service) InstallPluginForAdmin(actor *model.User, data []byte, fileName
 			return PluginView{}, fmt.Errorf("读取支付插件平台状态：%w", err)
 		}
 	}
-	plugin, err := s.InstallPlugin(data, fileName)
+	result, err := s.installPlugin(data, fileName, func(manifest protocol.Manifest) error {
+		if _, reserved := officialApplicationPolicies[manifest.Metadata.ID]; reserved {
+			return NewAppError(CodeConflict, "该插件 ID 由官方应用保留。")
+		}
+		if _, reserved := systemPaymentPolicies[manifest.Metadata.ID]; reserved && !isPaymentPluginManifest(manifest) {
+			return NewAppError(CodeConflict, "该插件 ID 由系统支付插件保留。")
+		}
+		return nil
+	})
 	if err != nil {
 		return PluginView{}, err
 	}
+	plugin := result.PluginView
 	plugin.Management = pluginManagementFromView(plugin)
+	if !result.changed {
+		return plugin, nil
+	}
 	now := time.Now()
 	available := plugin.Status == "enabled"
 	if previousPaymentState != nil {

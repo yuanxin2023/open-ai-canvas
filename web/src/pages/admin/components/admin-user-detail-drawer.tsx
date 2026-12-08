@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { App, Button, DatePicker, Descriptions, Input, Progress, Select, Skeleton, Tabs } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Trash2 } from "lucide-react";
 import type { Dayjs } from "dayjs";
 
 import { formatCredits } from "@/constant/credits";
 import { IconButton } from "@/pages/admin/ui/controls";
 import { AdminDataTable, AdminEmpty, AdminStatusBadge, AdminTableEmpty, PaginationBar, type AdminStatusTone } from "./admin-ui";
 import {
+    clearAdminUserAgentHistory,
     getAdminUserDetail,
     listAdminUserAuditEvents,
     listAdminUserLedger,
@@ -16,11 +17,13 @@ import {
     type AdminAuditEvent,
     type AdminUserDetail,
     type AdminUserLedgerFilter,
+    type AdminUserLedgerEntry,
     type AdminUserLoginEvent,
     type AdminUserLoginEventQuery,
     type AdminUserTask,
 } from "@/services/api/auth";
-import type { CreditLedgerEntry } from "@/services/api/wallet";
+import { UserLedgerRedemptionModal } from "./user-ledger-redemption-modal";
+import { AdminFieldTag, AdminRecordTime } from "../ui/record";
 
 type LoginEventFilters = Pick<AdminUserLoginEventQuery, "startAt" | "endAt" | "loginMethod" | "ip">;
 
@@ -39,9 +42,11 @@ export function AdminUserDetailModal({
     onNavigate?: (userId: string) => void;
     accountKind?: "user" | "administrator";
 }) {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
+    const [historyRevision, setHistoryRevision] = useState(0);
     const [detail, setDetail] = useState<AdminUserDetail | null>(null);
-    const [ledger, setLedger] = useState<CreditLedgerEntry[]>([]);
+    const [ledger, setLedger] = useState<AdminUserLedgerEntry[]>([]);
+    const [redemptionSelection, setRedemptionSelection] = useState<{ userId: string; entryId: string } | null>(null);
     const [tasks, setTasks] = useState<AdminUserTask[]>([]);
     const [events, setEvents] = useState<AdminAuditEvent[]>([]);
     const [loginEvents, setLoginEvents] = useState<AdminUserLoginEvent[]>([]);
@@ -69,6 +74,9 @@ export function AdminUserDetailModal({
         let active = true;
         setLoading(true);
         setDetail(null);
+        setRedemptionSelection(null);
+        setLedger([]);
+        setLedgerTotal(0);
         setLedgerFilter("all");
         setLedgerPage(1);
         setTaskPage(1);
@@ -89,7 +97,7 @@ export function AdminUserDetailModal({
         return () => {
             active = false;
         };
-    }, [message, userId]);
+    }, [historyRevision, message, userId]);
 
     useEffect(() => {
         if (!userId) return;
@@ -164,7 +172,27 @@ export function AdminUserDetailModal({
         return () => {
             active = false;
         };
-    }, [auditPage, message, userId]);
+    }, [auditPage, historyRevision, message, userId]);
+
+    function confirmClearHistory(target: AdminUserDetail) {
+        modal.confirm({
+            title: `清理 @${target.user.username} 的全部 Agent 历史？`,
+            content: "所有 Agent 会话、消息、事件和撤销快照都将永久删除。已有画布、素材、任务和账务记录保留。若要保留历史，请改为调高运行时策略中的 Agent 历史容量。",
+            okText: "永久清理",
+            cancelText: "取消",
+            okButtonProps: { danger: true },
+            onOk: async () => {
+                try {
+                    const { freedBytes } = await clearAdminUserAgentHistory(target.user.id);
+                    message.success(`已清理 @${target.user.username} 的 Agent 历史，释放 ${(freedBytes / 1024 ** 2).toFixed(2)} MiB`);
+                    setHistoryRevision((revision) => revision + 1);
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : "清理 Agent 历史失败");
+                    throw error;
+                }
+            },
+        });
+    }
 
     const draftLoginFilters = loginEventFilters(loginDateRange, loginMethod, loginIP);
     const loginFiltersActive = hasLoginEventFilters(loginFilters);
@@ -224,41 +252,20 @@ export function AdminUserDetailModal({
                                             { key: "registrationIp", label: "注册 IP", children: <span className="font-mono text-xs">{detail.registrationIp || "未记录"}</span> },
                                             { key: "username", label: "用户名", children: `@${detail.user.username}` },
                                             { key: "email", label: "邮箱", children: detail.user.email || "未填写" },
+                                            { key: "inviter", label: "邀请人", span: 2, children: detail.inviter ? <span className="break-all">@{detail.inviter.username}</span> : "无" },
                                             { key: "remark", label: "备注", span: 2, children: <span className="whitespace-pre-wrap break-words">{detail.user.remark || "未备注"}</span> },
                                             { key: "role", label: "角色", children: detail.user.role === "admin" ? "管理员" : "普通用户" },
                                             { key: "status", label: "状态", children: <AdminStatusBadge label={detail.user.status === "active" ? "启用" : "停用"} tone={detail.user.status === "active" ? "success" : "neutral"} /> },
-                                            { key: "available", label: "可用积分", children: formatCredits(detail.account.availableMicrocredits) },
+                                            { key: "image", label: "仅限图片积分", children: formatCredits(detail.account.imageAvailableMicrocredits || 0) },
+                                            { key: "video", label: "仅限视频积分", children: formatCredits(detail.account.videoAvailableMicrocredits || 0) },
+                                            { key: "available", label: "通用可用积分", children: formatCredits(detail.account.availableMicrocredits) },
                                             { key: "recharge", label: "累计充值积分", children: typeof detail.counts.rechargeMicrocredits === "number" ? formatCredits(detail.counts.rechargeMicrocredits) : "未提供" },
                                             { key: "checkin", label: "累计签到积分", children: typeof detail.counts.checkinMicrocredits === "number" ? formatCredits(detail.counts.checkinMicrocredits) : "未提供" },
-                                            { key: "reserved", label: "冻结积分", children: formatCredits(detail.account.reservedMicrocredits) },
+                                            { key: "reserved", label: "冻结积分", children: formatCredits(detail.account.reservedMicrocredits + (detail.account.imageReservedMicrocredits || 0) + (detail.account.videoReservedMicrocredits || 0)) },
                                             { key: "created", label: "注册时间", children: formatTime(detail.user.createdAt) },
                                             { key: "login", label: "最后登录", children: formatTime(detail.user.lastLoginAt) },
                                         ]}
                                     />
-                                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                        {Object.entries({ 积分流水: detail.counts.ledgerEntries, 生成任务: detail.counts.tasks, 上游请求: detail.counts.apiCalls, 登录记录: detail.counts.loginEvents, 管理操作: detail.counts.auditEvents }).map(
-                                            ([label, value]) => (
-                                                <div key={label} className="rounded-md border border-border p-3">
-                                                    <div className="text-xs text-foreground/50">{label}</div>
-                                                    <div className="mt-1 text-xl font-semibold tabular-nums">{value}</div>
-                                                </div>
-                                            ),
-                                        )}
-                                    </div>
-                                    <div>
-                                        <div className="mb-3 text-sm font-medium">资源与配额占用</div>
-                                        <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-                                            {quotaUsageItems(detail).map((item) => (
-                                                <div key={item.label}>
-                                                    <div className="mb-1 flex items-center justify-between gap-3 text-xs">
-                                                        <span className="text-foreground/60">{item.label}</span>
-                                                        <span className="shrink-0 tabular-nums text-foreground/75">{item.display}</span>
-                                                    </div>
-                                                    <Progress percent={Math.min(100, item.limit > 0 ? Math.round((item.value / item.limit) * 100) : 0)} size="small" showInfo={false} status={item.value >= item.limit ? "exception" : "normal"} />
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
                                 </div>
                             ),
                         },
@@ -294,7 +301,26 @@ export function AdminUserDetailModal({
                                             { title: "时间", dataIndex: "createdAt", width: 170, render: formatTime },
                                             { title: "类型", dataIndex: "type", width: 130 },
                                             { title: "变化", dataIndex: "amountMicrocredits", width: 120, align: "right", render: (value) => formatCredits(value) },
-                                            { title: "说明", dataIndex: "note", ellipsis: true },
+                                            {
+                                                title: "说明",
+                                                dataIndex: "note",
+                                                render: (note: string | undefined, entry: AdminUserLedgerEntry) => {
+                                                    const redemption = entry.type === "redeem" ? entry.redemption : undefined;
+                                                    if (!redemption) return note || "--";
+                                                    return (
+                                                        <div className="min-w-0">
+                                                            <div>兑换码充值</div>
+                                                            {redemption.status === "available" ? (
+                                                                <Button type="link" size="small" className="!h-auto !whitespace-normal !p-0 text-left font-mono" onClick={() => userId && setRedemptionSelection({ userId, entryId: entry.id })}>
+                                                                    <span className="break-all">{redemption.code || `····${redemption.codeSuffix}`}</span>
+                                                                </Button>
+                                                            ) : (
+                                                                <span className="text-xs text-foreground/50">{redemption.status === "not_recorded" ? "兑换码信息未记录" : "关联记录不可用"}</span>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                },
+                                            },
                                         ],
                                         scroll: { x: 720 },
                                     }}
@@ -314,8 +340,8 @@ export function AdminUserDetailModal({
                                         dataSource: tasks,
                                         pagination: false,
                                         columns: [
-                                            { title: "时间", dataIndex: "createdAt", width: 170, render: formatTime },
-                                            { title: "类型", dataIndex: "type", width: 180 },
+                                            { title: "时间", dataIndex: "createdAt", width: 130, render: (value: string) => <AdminRecordTime value={value} /> },
+                                            { title: "类型", dataIndex: "type", width: 150, render: (value: string) => <AdminFieldTag>{value}</AdminFieldTag> },
                                             { title: "模型", dataIndex: "model", width: 180, ellipsis: true },
                                             { title: "状态", dataIndex: "status", width: 100, render: (value) => <AdminStatusBadge label={value || "未知"} tone={taskStatusTone(value)} /> },
                                             { title: "阶段", dataIndex: "stage", ellipsis: true },
@@ -445,9 +471,9 @@ export function AdminUserDetailModal({
                                         dataSource: events,
                                         pagination: false,
                                         columns: [
-                                            { title: "时间", dataIndex: "createdAt", width: 170, render: formatTime },
+                                            { title: "时间", dataIndex: "createdAt", width: 130, render: (value: string) => <AdminRecordTime value={value} /> },
                                             { title: "管理员", dataIndex: "actorUserId", width: 160, ellipsis: true },
-                                            { title: "动作", dataIndex: "action", width: 160 },
+                                            { title: "动作", dataIndex: "action", width: 160, render: (value: string) => <AdminFieldTag>{value}</AdminFieldTag> },
                                             { title: "摘要", dataIndex: "summary", ellipsis: true },
                                         ],
                                         scroll: { x: 720 },
@@ -457,11 +483,37 @@ export function AdminUserDetailModal({
                                 />
                             ),
                         },
+                        {
+                            key: "resource-quota",
+                            label: "资源与配额占用",
+                            children: (
+                                <div>
+                                    <div className="mb-3 text-sm font-medium">资源与配额占用</div>
+                                    <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                                        {quotaUsageItems(detail).map((item) => (
+                                            <div key={item.label}>
+                                                <div className="mb-1 flex items-center justify-between gap-3 text-xs">
+                                                    <span className="text-foreground/60">{item.label}</span>
+                                                    <span className="shrink-0 tabular-nums text-foreground/75">{item.display}</span>
+                                                </div>
+                                                <Progress percent={Math.min(100, item.limit > 0 ? Math.round((item.value / item.limit) * 100) : 0)} size="small" showInfo={false} status={item.value >= item.limit ? "exception" : "normal"} />
+                                                {item.agentHistory && item.value > 0 ? (
+                                                    <Button danger size="small" icon={<Trash2 size={14} />} onClick={() => confirmClearHistory(detail)}>
+                                                        清理 Agent 历史
+                                                    </Button>
+                                                ) : null}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            ),
+                        },
                     ]}
                 />
             ) : (
                 <AdminEmpty size="compact" title="没有用户详情" />
             )}
+            {userId && redemptionSelection?.userId === userId ? <UserLedgerRedemptionModal key={`${userId}:${redemptionSelection.entryId}`} userId={userId} entryId={redemptionSelection.entryId} onClose={() => setRedemptionSelection(null)} /> : null}
         </AdminModal>
     );
 }
@@ -541,8 +593,16 @@ function quotaUsageItems(detail: AdminUserDetail) {
             display: `${bytes(detail.storedFileBytes)} / ${bytes(detail.storageCapacity?.totalBytes ?? detail.quota.storedFileGB * 1024 ** 3)}`,
         },
         { label: "今日上传（UTC）", value: detail.dailyUploadBytes, limit: detail.quota.dailyUploadMB * 1024 ** 2, display: `${bytes(detail.dailyUploadBytes)} / ${detail.quota.dailyUploadMB} MB` },
-        { label: "画布、素材与会话数据", value: structuredBytes, limit: detail.quota.structuredDataMB * 1024 ** 2, display: `${bytes(structuredBytes)} / ${detail.quota.structuredDataMB} MB` },
+        { label: "画布与素材数据", value: structuredBytes, limit: detail.quota.structuredDataMB * 1024 ** 2, display: `${bytes(structuredBytes)} / ${detail.quota.structuredDataMB} MB` },
         { label: "任务与请求日志数据", value: detail.storageUsage.taskBytes, limit: detail.quota.taskDataGB * 1024 ** 3, display: `${bytes(detail.storageUsage.taskBytes)} / ${detail.quota.taskDataGB} GB` },
+        {
+            agentHistory: true,
+            label: "Agent 会话与撤销历史",
+            value: detail.storageUsage.agentBytes,
+            limit: detail.storageUsage.agentLimitBytes,
+            display: `${(detail.storageUsage.agentBytes / 1024 ** 2).toFixed(2)} / ${detail.storageUsage.agentLimitBytes / 1024 ** 2} MiB`,
+        },
+        { label: "MCP 配额占用", value: detail.storageUsage.mcpBytes, limit: detail.storageUsage.mcpLimitBytes, display: `${bytes(detail.storageUsage.mcpBytes)} / ${bytes(detail.storageUsage.mcpLimitBytes)}` },
         { label: "素材数量", value: detail.storageUsage.assetCount, limit: detail.quota.assetCount, display: `${number(detail.storageUsage.assetCount)} / ${number(detail.quota.assetCount)}` },
         { label: "画布数量", value: detail.storageUsage.canvasCount, limit: detail.quota.canvasCount, display: `${number(detail.storageUsage.canvasCount)} / ${number(detail.quota.canvasCount)}` },
         { label: "任务历史数量", value: detail.storageUsage.taskCount, limit: detail.quota.taskCount, display: `${number(detail.storageUsage.taskCount)} / ${number(detail.quota.taskCount)}` },

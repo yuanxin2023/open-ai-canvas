@@ -126,7 +126,7 @@ func (s *Service) EnsureSkillPackages() error {
 			}
 			// User-installed ZIP/GitHub skills are authoritative in skill_files and
 			// must never be replaced by the legacy instruction column at startup.
-			if skill.Source == skillSourceUser || skill.SourceType == "builtin" {
+			if skill.Source == skillSourceUser || skill.SourceType == "builtin" || skill.SourceType == "github" || skill.SourceType == "zip" {
 				continue
 			}
 			if strings.TrimSpace(skill.Instruction) == "" {
@@ -146,10 +146,14 @@ func (s *Service) EnsureSkillPackages() error {
 			continue
 		}
 
+		if skill.Source == 3 && skill.SourceType == "github" {
+			return fmt.Errorf("行业技能 %s 的已安装文件包不完整: %w", skill.ID, healthErr)
+		}
 		if skill.SourceType == "zip" || skill.SourceType == "github" {
-			log.Printf("技能 %s 文件包损坏，保留原 ZIP/GitHub 内容，需核对恢复：%v", skill.ID, healthErr)
+			log.Printf("技能 %s 的已安装文件包不完整，保留原内容等待重新安装：%v", skill.ID, healthErr)
 			continue
 		}
+
 		// A legacy row may contain only skills.instruction. Rebuild that single
 		// entry when package metadata, files, or the archive is missing. If no
 		// source body exists, keep the service available and leave a diagnostic
@@ -184,6 +188,9 @@ func (s *Service) InstallPlatformSkillUpload(adminID string, sourceType string, 
 }
 
 func (s *Service) installSkillUpload(ownerID string, sourceType string, header *multipart.FileHeader, req SkillInstallRequest, source int) (*SkillItem, error) {
+	if err := s.RequireAdministrator(ownerID); err != nil {
+		return nil, err
+	}
 	sourceType = strings.ToLower(strings.TrimSpace(sourceType))
 	if sourceType == "" && header != nil {
 		switch strings.ToLower(path.Ext(header.Filename)) {
@@ -237,6 +244,9 @@ func (s *Service) InstallPlatformGitHubSkill(adminID string, req SkillGitHubInst
 }
 
 func (s *Service) installGitHubSkill(ownerID string, req SkillGitHubInstallRequest, source int) (*SkillItem, error) {
+	if err := s.RequireAdministrator(ownerID); err != nil {
+		return nil, err
+	}
 	spec, err := parseGitHubSkillURL(req.URL, req.Ref, req.Subdir)
 	if err != nil {
 		return nil, err
@@ -253,14 +263,24 @@ func (s *Service) installGitHubSkill(ownerID string, req SkillGitHubInstallReque
 }
 
 func (s *Service) SyncGitHubSkill(userID string, skillID string) (*SkillItem, error) {
-	skill, err := s.ownedSkill(userID, skillID)
+	if err := s.RequireAdministrator(userID); err != nil {
+		return nil, err
+	}
+	skill, err := s.visibleSkill(userID, skillID)
 	if err != nil {
 		return nil, err
+	}
+	curated, err := matchesCuratedSkill(skill)
+	if err != nil {
+		return nil, err
+	}
+	if skill.OwnerID != userID && !curated {
+		return nil, kernel.Forbidden("只有作者可以同步该 GitHub 技能")
 	}
 	if skill.SourceType != "github" {
 		return nil, kernel.BadAuthRequest("只有 GitHub 技能可以同步")
 	}
-	if err := s.syncGitHubSkill(skill); err != nil {
+	if err := s.syncGitHubSkillWithContext(context.Background(), skill, nil); err != nil {
 		var appErr *kernel.AppError
 		if errors.As(err, &appErr) {
 			return nil, err
@@ -279,56 +299,45 @@ func (s *Service) StartSyncWorker(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				skills, err := s.repo.AutoUpdatingGitHubSkills()
-				if err != nil {
-					continue
-				}
-				for index := range skills {
-					_ = s.syncGitHubSkillWithContext(ctx, &skills[index])
+				if err := s.syncGitHubSkillsBatch(ctx); err != nil {
+					log.Printf("读取自动同步的 GitHub 技能失败：%v", err)
 				}
 			}
 		}
 	})
 }
 
-func (s *Service) syncGitHubSkill(skill *model.Skill) error {
-	return s.syncGitHubSkillWithContext(context.Background(), skill)
+func (s *Service) syncGitHubSkillsBatch(ctx context.Context) error {
+	rows, err := s.repo.AutoUpdatingGitHubSkills()
+	if err != nil {
+		return err
+	}
+	heads := make(githubBranchHeads)
+	for index := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		_ = s.syncGitHubSkillWithContext(ctx, &rows[index], heads)
+	}
+	return nil
 }
 
-func (s *Service) syncGitHubSkillWithContext(ctx context.Context, skill *model.Skill) error {
-	now := time.Now()
-	spec, err := parseGitHubSkillURL(skill.SourceURL, skill.SourceRef, skill.SourceSubdir)
+func (s *Service) syncGitHubSkillWithContext(ctx context.Context, skill *model.Skill, heads githubBranchHeads) error {
+	if skill == nil {
+		return kernel.BadAuthRequest("技能不存在")
+	}
+	curated, err := matchesCuratedSkill(skill)
 	if err != nil {
-		skill.SyncStatus = "failed"
-		skill.SyncError = err.Error()
-		skill.LastCheckedAt = &now
-		_ = s.repo.SaveSkill(skill)
 		return err
 	}
-	archive, commit, canonicalURL, resolvedRef, err := fetchGitHubSkillArchive(ctx, spec)
-	skill.LastCheckedAt = &now
-	if err != nil {
-		skill.SyncStatus = "failed"
-		skill.SyncError = err.Error()
-		_ = s.repo.SaveSkill(skill)
-		return err
+	if !curated {
+		if err := s.RequireAdministrator(skill.OwnerID); err != nil {
+			return err
+		}
 	}
-	if commit == skill.SourceCommit {
-		skill.SyncStatus = "synced"
-		skill.SyncError = ""
-		return s.repo.SaveSkill(skill)
-	}
-	// 管理员改过基本信息后，以后台填写的名称和简介为准；文件内容仍以仓库为准。
-	if skill.AdminInfoEditedAt == nil {
-		skill.Name = archive.Metadata.Name
-		skill.Description = archive.Metadata.Description
-	}
-	skill.Instruction = string(archive.Files["SKILL.md"])
-	if err := s.addSkillArchiveVersion(skill, archive, "github", canonicalURL, resolvedRef, spec.Subdir, commit, skill.AutoUpdate); err != nil {
-		skill.SyncStatus = "failed"
-		skill.SyncError = err.Error()
-		_ = s.repo.SaveSkill(skill)
-		return err
+	if err := s.syncGitHubSkillPackage(ctx, skill, curated, heads); err != nil {
+		_, saveErr := s.repo.ApplyGitHubSkillSync(skill, map[string]any{"sync_status": "failed", "sync_error": err.Error(), "last_checked_at": time.Now()}, nil, nil, "", "")
+		return errors.Join(err, saveErr)
 	}
 	return nil
 }
@@ -354,6 +363,9 @@ func (s *Service) updateSingleMarkdownSkill(skill *model.Skill, req SkillMutatio
 }
 
 func (s *Service) createSkillFromArchive(ownerID string, archive skillPackageArchive, req SkillInstallRequest, sourceType string, sourceURL string, sourceRef string, sourceSubdir string, sourceCommit string, autoUpdate bool, source int) (*SkillItem, error) {
+	if err := s.RequireAdministrator(ownerID); err != nil {
+		return nil, err
+	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		name = archive.Metadata.Name

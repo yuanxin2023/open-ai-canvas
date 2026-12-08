@@ -123,6 +123,8 @@ components/ui/base/buttons/
 - `node`：沿用 `--palette-node-*`（画布节点类型），NodeTypeBadge 消费。
 
 ### 6.4 专用 token
+
+空间切换菜单已按用户确认方案接入 `--palette-space-menu-*` → `--user-space-menu-*` → `--space-menu-*`，提供独立的明暗标记、选中和搜索底色；不扩散到其他菜单或主操作，尺寸与阴影沿用既有 token。
 组件专用语义 token（如 `--kbd-bg/--kbd-fg`、`--segmented-track`、`--toolbar-bg`）按需在 Component 层新增并在组件头注释标注引用组。所有新 token 走 globals.css 三层流程并同步 ADR/规范文档。
 
 ## 7. 原语策略（BoardUI 贡献的关键决策）

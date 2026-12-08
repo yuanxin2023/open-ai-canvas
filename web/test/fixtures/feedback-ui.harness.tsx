@@ -2,6 +2,7 @@ import { afterAll, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
 
 const dom = new Window({ url: "http://localhost/canvas/private-id?token=secret#private" });
+Object.defineProperty(globalThis, "HTMLAnchorElement", { configurable: true, value: dom.HTMLAnchorElement });
 for (const [key, value] of Object.entries({ window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Element: dom.Element, Node: dom.Node, Event: dom.Event, IS_REACT_ACT_ENVIRONMENT: true })) {
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
@@ -48,6 +49,7 @@ mock.module("antd", () => ({
         </div>
     ),
     Select: () => null,
+    Dropdown: Box,
     Space: Box,
     Popconfirm: ({ children, onConfirm }: any) => (
         <span>
@@ -187,7 +189,7 @@ test("admin uses the official reply contract and preserves a failed draft", asyn
     await render(<AdminFeedbacksPage />);
     const detail = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("详情"))!;
     await act(async () => detail.click());
-    await act(async () => [...fields.entries()].find(([name]) => name.startsWith("输入回复内容"))![1].onChange({ target: { value: "Keep reply" } }));
+    await act(async () => fields.get("reply").onChange({ target: { value: "Keep reply" } }));
     await click("保存并答复");
     expect(adminWrites[0]).toEqual(["fb", { status: "pending", adminReply: "Keep reply" }]);
     expect([...fields.values()].some((props) => props.value === "Keep reply")).toBe(true);

@@ -35,6 +35,7 @@ type MentionState = {
     start: number;
     end: number;
     query: string;
+    fromShelf?: boolean;
 };
 
 export type EditableSelection = {
@@ -55,6 +56,7 @@ export type MentionTextPart =
 
 export type CanvasResourceMentionTextareaActions = {
     insertTextAtSelection: (text: string) => boolean;
+    openReferencePicker: () => void;
 };
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "onSubmit" | "value"> & {
@@ -62,7 +64,7 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "onS
     references: CanvasResourceReference[];
     /** 页面外部入口（如参考图货架）按当前光标/选区插入文本。 */
     actionsRef?: { current: CanvasResourceMentionTextareaActions | null };
-    onSelectReference?: (reference: CanvasResourceReference) => CanvasResourceReference | undefined;
+    onSelectReference?: (reference: CanvasResourceReference, isCurrent?: () => boolean) => CanvasResourceReference | undefined | Promise<CanvasResourceReference | undefined>;
     onChange: (value: string) => boolean | void;
     /** modifier：本次是 ⌘/Ctrl+Enter 触发（调用方可据此区分主次动作，例如 Agent 运行中的排队与插话）。 */
     onSubmit?: (event: { modifier: boolean }) => void;
@@ -120,6 +122,17 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const editorRef = useRef<HTMLDivElement | null>(null);
     const readOnly = Boolean(props.disabled || props.readOnly);
+    const selectionPendingRef = useRef<number | null>(null);
+    const mentionSessionRef = useRef(0);
+    const latestEditorStateRef = useRef({ value, readOnly });
+    latestEditorStateRef.current = { value, readOnly };
+    useEffect(
+        () => () => {
+            mentionSessionRef.current += 1;
+            latestEditorStateRef.current = { value: "", readOnly: true };
+        },
+        [],
+    );
     const composingRef = useRef(false);
     const compositionBaseRef = useRef("");
     const [compositionValue, setCompositionValue] = useState<string | null>(null);
@@ -128,16 +141,20 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     const pendingSelectionRef = useRef<number | null>(null);
     const pendingScrollTopRef = useRef<number | null>(null);
     const lastRenderedValueRef = useRef("");
-    const [mention, setMention] = useState<MentionState | null>(null);
+    const [mention, setMentionState] = useState<MentionState | null>(null);
+    const setMention = (next: MentionState | null) => {
+        mentionSessionRef.current += 1;
+        setMentionState(next);
+    };
     const mentionKeyboardRef = useRef<MentionMenuKeyboard | null>(null);
     const [autoLinkCursor, setAutoLinkCursor] = useState<number | null>(null);
     const autoLinkSuggestionRef = useRef<HTMLButtonElement | null>(null);
     const [autoLinkPosition, setAutoLinkPosition] = useState<{ left: number; top: number } | null>(null);
     const [nativeDropReferenceId, setNativeDropReferenceId] = useState<string | null>(null);
     const [previewReference, setPreviewReference] = useState<CanvasResourceReference | null>(null);
-    const canvasReferences = useResolvedCanvasResourceReferences(references);
+    const canvasReferences = useResolvedCanvasResourceReferences(references, { resolvePreviews: highlightLabels });
     const rawAssetReferences = useMemo(() => (includeAssetLibrary ? buildAssetMentionReferences(assets) : []), [assets, includeAssetLibrary]);
-    const assetReferences = useResolvedCanvasResourceReferences(rawAssetReferences);
+    const assetReferences = useResolvedCanvasResourceReferences(rawAssetReferences, { resolvePreviews: highlightLabels });
     const activeCanvasReferences = useMemo(() => canvasReferences.filter((item) => item.active), [canvasReferences]);
     // 工具标签只能经九宫格等面板入口插入，@ 引用菜单不再重复展示。
     const mentionCanvasReferences = useMemo(() => canvasReferences.filter((item) => item.kind !== "tool"), [canvasReferences]);
@@ -146,7 +163,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     // 只在有查询词时使用；空查询时菜单按连线节点、技能和素材库分类分组展示。
     const mentionQuery = mention?.query.trim().toLowerCase() || "";
     const filteredReferences = useMemo(
-        () => (mentionQuery ? availableReferences.filter((item) => `${item.label} ${item.title} ${item.kind} ${item.category || ""} ${item.text || ""}`.toLowerCase().includes(mentionQuery)) : []),
+        () => (mentionQuery ? availableReferences.filter((item) => `${item.label} ${item.displayLabel || ""} ${item.title} ${item.kind} ${item.assetKindLabel || ""} ${item.category || ""} ${item.text || ""}`.toLowerCase().includes(mentionQuery)) : []),
         [availableReferences, mentionQuery],
     );
     const activeReferences = useMemo(() => {
@@ -307,8 +324,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         return true;
     };
 
-    const insertTextAtSelection = (text: string) => {
-        if (readOnly) return false;
+    const currentEditorRange = () => {
         const editor = editorRef.current;
         const textarea = textareaRef.current;
         const currentValue = editor ? serializeEditableValue(editor) : (textarea?.value ?? value);
@@ -317,6 +333,12 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         const selection =
             liveSelection ||
             (remembered ? { start: mapCanvasTextOffset(remembered.value, currentValue, remembered.start), end: mapCanvasTextOffset(remembered.value, currentValue, remembered.end) } : { start: currentValue.length, end: currentValue.length });
+        return { currentValue, selection };
+    };
+
+    const insertTextAtSelection = (text: string) => {
+        if (readOnly) return false;
+        const { currentValue, selection } = currentEditorRange();
         const result = insertPromptReferenceAtSelection(currentValue, selection, text);
         if (!updateValue(result.value, result.selection.start)) return false;
         lastSelectionRef.current = { value: result.value, ...result.selection };
@@ -326,7 +348,15 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
 
     useLayoutEffect(() => {
         if (!actionsRef) return;
-        const actions = { insertTextAtSelection };
+        const actions = {
+            insertTextAtSelection,
+            openReferencePicker() {
+                if (readOnly) return;
+                const { selection } = currentEditorRange();
+                (editorRef.current ?? textareaRef.current)?.focus({ preventScroll: true });
+                setMention({ ...selection, query: "", fromShelf: true });
+            },
+        };
         actionsRef.current = actions;
         return () => {
             if (actionsRef.current === actions) actionsRef.current = null;
@@ -350,7 +380,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         setAutoLinkCursor(cursor);
         const prefix = nextValue.slice(0, cursor);
         const match = /@([^\s@,.;:!?，。；：！？、)\]}】）]*)$/.exec(prefix);
-        if (!match || !availableReferences.length) {
+        if (!match) {
             closeMention();
             return;
         }
@@ -359,10 +389,27 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         if (!isSameMention) setMention(nextMention);
     };
 
-    const insertReference = (reference: CanvasResourceReference) => {
-        if (readOnly || !mention) return;
-        const selected = onSelectReference ? onSelectReference(reference) : reference;
+    const insertReference = async (reference: CanvasResourceReference) => {
+        const session = mentionSessionRef.current;
+        if (readOnly || !mention || selectionPendingRef.current === session) return;
+        const isCurrent = () => mentionSessionRef.current === session && !latestEditorStateRef.current.readOnly && latestEditorStateRef.current.value === value;
+        let selected: CanvasResourceReference | undefined;
+        selectionPendingRef.current = session;
+        try {
+            const result = onSelectReference ? onSelectReference(reference, isCurrent) : reference;
+            selected = result instanceof Promise ? await result : result;
+        } finally {
+            if (selectionPendingRef.current === session) selectionPendingRef.current = null;
+        }
+        // 关闭、重开或切换引用位置都会结束旧菜单会话，旧请求不能写回或抢回焦点。
+        if (!isCurrent()) return;
         if (!selected) return;
+        if (mention.fromShelf) {
+            const result = insertPromptReferenceAtSelection(value, mention, canvasResourceMentionToken(selected));
+            closeMention();
+            updateValue(result.value, result.selection.start);
+            return;
+        }
         const insertText = `${canvasResourceMentionToken(selected)} `;
         const next = `${value.slice(0, mention.start)}${insertText}${value.slice(mention.end)}`;
         closeMention();
@@ -468,19 +515,21 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     } as CSSProperties;
     const menuAnchor = useRichEditor ? editorRef.current : textareaRef.current;
     const menu =
-        !readOnly && mention && availableReferences.length && menuAnchor ? (
+        !readOnly && mention && (mention.fromShelf || availableReferences.length > 0) && menuAnchor ? (
             <MentionMenu
                 // 换到另一个 @ 时重置分类和高亮。
                 key={mention.start}
                 anchor={menuAnchor}
-                connectedReferences={activeMentionCanvasReferences}
+                connectedReferences={onSelectReference ? mentionCanvasReferences : activeMentionCanvasReferences}
                 assetReferences={assetReferences}
                 filteredReferences={filteredReferences}
                 query={mention.query}
                 cursorOffset={mention.end}
                 preferredWidth={mentionMenuWidth}
                 keyboardRef={mentionKeyboardRef}
-                onQueryChange={(query) => setMention((current) => (current ? { ...current, query } : current))}
+                onQueryChange={(query) => {
+                    if (mention) setMention({ ...mention, query });
+                }}
                 onClose={closeMention}
                 onSelect={insertReference}
                 labels={mentionMenuLabels}

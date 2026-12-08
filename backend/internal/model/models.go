@@ -79,6 +79,9 @@ const (
 	ChannelInterfaceGeminiImage                 ChannelInterfaceType = "gemini-image"
 	ChannelInterfaceSubRouterGeminiImage        ChannelInterfaceType = "subrouter-gemini-image"
 	ChannelInterfaceOpenAIAudio                 ChannelInterfaceType = "openai-audio"
+	ChannelInterfaceMiniMaxSpeech               ChannelInterfaceType = "minimax-speech"
+	ChannelInterfaceEvoLinkSeedAudio            ChannelInterfaceType = "evolink-seed-audio"
+	ChannelInterfaceEvoLinkQwenAudioTTS         ChannelInterfaceType = "evolink-qwen-audio-tts"
 	ChannelInterfaceDoubaoStreamingTTS          ChannelInterfaceType = "doubao-streaming-tts"
 	ChannelInterfaceAsyncAudio                  ChannelInterfaceType = "async-audio"
 	ChannelInterfaceNewAPIVideo                 ChannelInterfaceType = "newapi"
@@ -109,6 +112,10 @@ const (
 	PlaybackStatusProcessing = "processing"
 	PlaybackStatusReady      = "ready"
 	PlaybackStatusFailed     = "failed"
+
+	ThumbnailStatusNone   = "none"
+	ThumbnailStatusReady  = "ready"
+	ThumbnailStatusFailed = "failed"
 
 	ResourceDeletionStatusPending    ResourceDeletionStatus = "pending"
 	ResourceDeletionStatusProcessing ResourceDeletionStatus = "processing"

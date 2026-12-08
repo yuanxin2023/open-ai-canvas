@@ -31,6 +31,7 @@ import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminDataTable, AdminRowActions, AdminStatTile, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
 import { AdminModal } from "../ui/overlays";
 import { AdminCheckbox, AdminSwitch, Callout } from "../ui/controls";
+import { AdminFieldTag, AdminRecordCell } from "../ui/record";
 
 const SYNC_BATCH = 12;
 const statusLabels: Record<AdminPoseLibraryItem["status"], { label: string; tone: "success" | "warning" | "error" }> = {
@@ -40,6 +41,57 @@ const statusLabels: Record<AdminPoseLibraryItem["status"], { label: string; tone
 };
 
 type SyncProgress = { running: boolean; succeeded: number; failed: number; lastError?: string };
+
+/** 体系数量会随导入增长；折叠并在展开时限高，避免把下方筛选和姿势列表挤出屏幕。 */
+export function PoseLibrarySystems({ systems, sourceName, onBulk }: { systems: AdminPoseLibrarySystem[]; sourceName: Map<string, string>; onBulk: (action: PoseLibraryBulkAction, target: AdminPoseLibrarySystem) => void }) {
+    return (
+        <section className="rounded-[var(--card-radius)] bg-[var(--library-surface)] p-4">
+            <details className="pose-library-systems">
+                <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium">
+                    <span>按体系管理</span>
+                    <span className="text-xs font-normal text-[var(--text-secondary)]">
+                        {systems.length} 个体系 · 共 {systems.reduce((sum, item) => sum + item.total, 0)} 条 · 已启用 {systems.reduce((sum, item) => sum + item.enabled, 0)} 条
+                    </span>
+                </summary>
+                <div className="mt-2 max-h-60 overflow-y-auto pr-1">
+                    <div className="divide-y divide-[var(--border)]">
+                        {systems.map((item) => (
+                            <div key={`${item.sourceKey}:${item.system}`} className="flex flex-wrap items-center gap-3 py-2">
+                                <div className="min-w-0 flex-1">
+                                    <div className="truncate text-sm">
+                                        {item.system}
+                                        {isAdultPoseSystem(item.system) ? (
+                                            <span className="ml-2">
+                                                <AdminStatusBadge label="成人向" tone="warning" />
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                    <div className="text-xs text-[var(--text-secondary)]">
+                                        {sourceName.get(item.sourceKey) || item.sourceKey} · 共 {item.total} · 已同步 {item.ready} · 启用 {item.enabled}
+                                    </div>
+                                </div>
+                                <Button size="small" disabled={item.enabled === item.total} onClick={() => onBulk("enable", item)}>
+                                    全部启用
+                                </Button>
+                                <Button size="small" disabled={item.enabled === 0} onClick={() => onBulk("disable", item)}>
+                                    全部停用
+                                </Button>
+                                {item.sourceKey !== "custom" ? (
+                                    <Button size="small" title="数据目录丢失或来源图片更新后，放回待同步再点「同步图片」" onClick={() => onBulk("resync", item)}>
+                                        重新同步
+                                    </Button>
+                                ) : null}
+                                <Button size="small" danger onClick={() => onBulk("delete", item)}>
+                                    删除
+                                </Button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </details>
+        </section>
+    );
+}
 
 export default function PoseLibraryAdminPage() {
     const { message, modal } = App.useApp();
@@ -140,30 +192,31 @@ export default function PoseLibraryAdminPage() {
 
     const columns: ColumnsType<AdminPoseLibraryItem> = [
         {
-            title: "图片",
-            width: 76,
-            render: (_, item) =>
-                item.status === "ready" ? (
-                    <img className="h-14 w-[42px] rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] object-contain" src={poseLibraryFileUrl(item)} alt={item.name} loading="lazy" />
-                ) : (
-                    <span className="grid h-14 w-[42px] place-items-center rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] text-[var(--fs-label)] text-[var(--text-tertiary)]">—</span>
-                ),
-        },
-        {
             title: "姿势",
             render: (_, item) => (
-                <div className="min-w-0">
-                    <div className="truncate font-medium">
-                        {item.code ? <span className="mr-2 font-mono text-xs text-[var(--text-tertiary)]">{item.code}</span> : null}
-                        {item.name}
-                    </div>
-                    <div className="mt-1 truncate text-xs text-[var(--text-secondary)]">
-                        {item.system} · {item.category} · {sourceName.get(item.sourceKey) || item.sourceKey}
-                    </div>
+                <div className="flex min-w-0 items-center gap-3">
+                    {item.status === "ready" ? (
+                        <img className="h-14 w-[42px] shrink-0 rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] object-contain" src={poseLibraryFileUrl(item)} alt="" loading="lazy" />
+                    ) : (
+                        <span aria-hidden="true" className="grid h-14 w-[42px] shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] text-[var(--fs-label)] text-[var(--text-tertiary)]">
+                            —
+                        </span>
+                    )}
+                    <AdminRecordCell
+                        primary={
+                            <span className="flex min-w-0 items-center gap-2">
+                                <span className="truncate" title={item.name}>
+                                    {item.name}
+                                </span>
+                                {item.code && <AdminFieldTag>{item.code}</AdminFieldTag>}
+                            </span>
+                        }
+                        secondary={[item.system, item.category, sourceName.get(item.sourceKey) || item.sourceKey].filter(Boolean).join(" · ")}
+                    />
                 </div>
             ),
         },
-        { title: "视角", dataIndex: "angle", width: 80, align: "center" },
+        { title: "视角", dataIndex: "angle", width: 80, align: "center", render: (angle: string) => <AdminFieldTag>{angle}</AdminFieldTag> },
         {
             title: "同步",
             width: 110,
@@ -255,44 +308,7 @@ export default function PoseLibraryAdminPage() {
                 ) : null}
             </section>
 
-            {systems.length ? (
-                <section className="rounded-[var(--card-radius)] bg-[var(--library-surface)] p-4">
-                    <div className="mb-2 text-sm font-medium">按体系管理</div>
-                    <div className="divide-y divide-[var(--border)]">
-                        {systems.map((item) => (
-                            <div key={`${item.sourceKey}:${item.system}`} className="flex flex-wrap items-center gap-3 py-2">
-                                <div className="min-w-0 flex-1">
-                                    <div className="truncate text-sm">
-                                        {item.system}
-                                        {isAdultPoseSystem(item.system) ? (
-                                            <span className="ml-2">
-                                                <AdminStatusBadge label="成人向" tone="warning" />
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                    <div className="text-xs text-[var(--text-secondary)]">
-                                        {sourceName.get(item.sourceKey) || item.sourceKey} · 共 {item.total} · 已同步 {item.ready} · 启用 {item.enabled}
-                                    </div>
-                                </div>
-                                <Button size="small" disabled={item.enabled === item.total} onClick={() => runBulk("enable", item)}>
-                                    全部启用
-                                </Button>
-                                <Button size="small" disabled={item.enabled === 0} onClick={() => runBulk("disable", item)}>
-                                    全部停用
-                                </Button>
-                                {item.sourceKey !== "custom" ? (
-                                    <Button size="small" title="数据目录丢失或来源图片更新后，放回待同步再点「同步图片」" onClick={() => runBulk("resync", item)}>
-                                        重新同步
-                                    </Button>
-                                ) : null}
-                                <Button size="small" danger onClick={() => runBulk("delete", item)}>
-                                    删除
-                                </Button>
-                            </div>
-                        ))}
-                    </div>
-                </section>
-            ) : null}
+            {systems.length ? <PoseLibrarySystems systems={systems} sourceName={sourceName} onBulk={runBulk} /> : null}
 
             <AdminDataTable<AdminPoseLibraryItem>
                 toolbar={
@@ -369,7 +385,7 @@ export default function PoseLibraryAdminPage() {
                         }}
                     />
                 }
-                table={{ rowKey: "id", dataSource: data?.items || [], columns, loading: query.isLoading, pagination: false, size: "small", scroll: { x: 860 } }}
+                table={{ rowKey: "id", dataSource: data?.items || [], columns, loading: query.isLoading, pagination: false, size: "small", tableLayout: "fixed", scroll: { x: 860 } }}
             />
 
             <PoseLibraryImportModal

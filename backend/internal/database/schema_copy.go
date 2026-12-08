@@ -14,6 +14,8 @@ import (
 // read-only Schema 83 copy tool. It is not an alternative migration plan.
 type MigrationLedgerRecord = schemaMigration
 
+type CatalogMigrationLedgerRecord = yingceSchemaMigration
+
 // LockSchemaForCopy shares the normal migration lock so a copy cannot overlap
 // another schema migration in the same PostgreSQL database.
 func LockSchemaForCopy(db *gorm.DB) error {
@@ -69,6 +71,7 @@ func InitializeSchemaForCopy(db *gorm.DB) error {
 			{&model.IDSequence{}, "name", sequenceNames},
 			{&model.ReferralPolicyVersion{}, "id", []any{"referral-policy-initial"}},
 			{&model.SystemSetting{}, "key", []any{"referral_policy"}},
+			{&model.MCPServerTemplate{}, "id", []any{"builtin-github", "builtin-feishu", "builtin-exa", "builtin-va-collections", "builtin-brollvia", "builtin-mapbox"}},
 		}
 		seedTables := map[string]bool{}
 		for _, seed := range seeds {
@@ -121,6 +124,13 @@ func InitializeSchemaForCopy(db *gorm.DB) error {
 		}
 		if result.RowsAffected != CurrentSchemaVersion {
 			return errors.New("新目标迁移账本数量不匹配，停止转库")
+		}
+		result = tx.Where("version BETWEEN ? AND ?", 1, len(yingceSchemaMigrations)).Delete(&yingceSchemaMigration{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != int64(len(yingceSchemaMigrations)) {
+			return errors.New("新目标附加目录账本数量不匹配，停止转库")
 		}
 		return nil
 	})

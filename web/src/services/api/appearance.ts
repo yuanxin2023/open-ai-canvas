@@ -1,7 +1,9 @@
 import { http } from "@/services/api/request";
-import type { CanvasAppearance } from "@/lib/canvas/agent-appearance";
+import type { AgentAvatarBundleManifest, CanvasAppearance } from "@/lib/canvas/agent-appearance";
 import { apiBaseURL } from "@/services/api/request";
 import type { UpdateAnnouncement } from "@/lib/update-announcement";
+
+export type AgentAvatarBundleImport = { resourceId: string; manifest: AgentAvatarBundleManifest };
 
 export type PublicAppearance = {
     updates?: UpdateAnnouncement;
@@ -29,6 +31,8 @@ export type PublicAppearance = {
     footerCopyright: string;
     icpFilingEnabled: boolean;
     icpFilingNumber: string;
+    policeFilingEnabled: boolean;
+    policeFilingNumber: string;
     logoConfigured: boolean;
     darkLogoConfigured: boolean;
     authVideoConfigured: boolean;
@@ -64,6 +68,8 @@ export type AdminAppearance = {
     footerCopyright: string;
     icpFilingEnabled: boolean;
     icpFilingNumber: string;
+    policeFilingEnabled: boolean;
+    policeFilingNumber: string;
     public: PublicAppearance;
     configured: boolean;
     updatedBy?: string;
@@ -89,6 +95,26 @@ export async function getPublicAppearance(signal?: AbortSignal) {
 
 export async function getAdminAppearance(signal?: AbortSignal) {
     const result = await http.get<{ setting: AdminAppearance }>("/admin/settings/appearance", { signal });
+    return result.setting;
+}
+
+export type AdminTurnstileSetting = {
+    enabled: boolean;
+    siteKey: string;
+    hasSecretKey: boolean;
+    updatedBy?: string;
+    createdAt?: string;
+    updatedAt?: string;
+};
+
+export async function getAdminTurnstileSetting(signal?: AbortSignal) {
+    const result = await http.get<{ setting: AdminTurnstileSetting }>("/admin/settings/turnstile", { signal });
+    return result.setting;
+}
+
+/** An empty secret key intentionally preserves the encrypted server value. */
+export async function updateAdminTurnstileSetting(input: { enabled: boolean; siteKey: string; secretKey?: string }) {
+    const result = await http.patch<{ setting: AdminTurnstileSetting }>("/admin/settings/turnstile", input);
     return result.setting;
 }
 
@@ -119,6 +145,8 @@ export async function updateAdminAppearance(
         | "footerCopyright"
         | "icpFilingEnabled"
         | "icpFilingNumber"
+        | "policeFilingEnabled"
+        | "policeFilingNumber"
     >,
 ) {
     const result = await http.patch<{ setting: AdminAppearance }>("/admin/settings/appearance", input);
@@ -146,13 +174,31 @@ export function updateAnnouncementPreviewURL(resourceId: string) {
     return `${apiBaseURL.replace(/\/$/, "")}/admin/settings/appearance/updates/${encodeURIComponent(resourceId)}`;
 }
 
-export async function uploadLive2D(file: File) {
+export async function uploadLive2D(file: File, scope: "admin" | "personal" = "admin") {
     const body = new FormData();
     body.append("file", file);
-    const result = await http.post<{ model: { resourceId: string; entry: string } }>("/admin/settings/appearance/live2d", body);
+    const result = await http.post<{ model: { resourceId: string; entry: string } }>(`${appearanceEndpoint(scope)}/live2d`, body);
     return result.model;
 }
 
-export function live2DModelURL(resourceId: string, entry: string, preview = false) {
-    return `${apiBaseURL.replace(/\/$/, "")}/${preview ? "admin/settings" : "public"}/appearance/live2d/${encodeURIComponent(resourceId)}/${entry.split("/").map(encodeURIComponent).join("/")}`;
+export async function uploadAgentAvatarBundle(file: File, scope: "admin" | "personal" = "admin") {
+    const body = new FormData();
+    body.append("file", file);
+    const result = await http.post<{ bundle: AgentAvatarBundleImport }>(`${appearanceEndpoint(scope)}/avatar-bundles`, body);
+    return result.bundle;
+}
+
+type AppearanceAssetScope = "public" | "admin" | "personal";
+
+function appearanceEndpoint(scope: AppearanceAssetScope) {
+    return scope === "personal" ? "/appearance" : `/${scope === "admin" ? "admin/settings" : "public"}/appearance`;
+}
+
+export function agentAvatarBundleFileURL(resourceId: string, file: string, scope: AppearanceAssetScope = "public", revision = "") {
+    const query = scope === "public" && revision ? `?v=${encodeURIComponent(revision)}` : "";
+    return `${apiBaseURL.replace(/\/$/, "")}${appearanceEndpoint(scope)}/avatar/${encodeURIComponent(resourceId)}/${encodeURIComponent(file)}${query}`;
+}
+
+export function live2DModelURL(resourceId: string, entry: string, scope: AppearanceAssetScope = "public") {
+    return `${apiBaseURL.replace(/\/$/, "")}${appearanceEndpoint(scope)}/live2d/${encodeURIComponent(resourceId)}/${entry.split("/").map(encodeURIComponent).join("/")}`;
 }

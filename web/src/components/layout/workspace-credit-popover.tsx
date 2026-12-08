@@ -1,26 +1,29 @@
 import { Button, ConfigProvider, Input, Popover } from "antd";
-import { CreditCard, Gift, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowRight, Coins, CreditCard, Gift, Info, LockKeyhole, Sparkles, X } from "lucide-react";
+import { cloneElement, useEffect, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WorkspaceCreditGiftMark } from "@/components/layout/workspace-credit-gift-mark";
 import { formatCredits } from "@/constant/credits";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import { useCreditRedemption } from "@/hooks/use-credit-redemption";
+import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 
 const HOVER_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 const workspaceCreditTheme = getWorkspaceAntThemeConfig();
 
-export function WorkspaceCreditPopover({ userId, variant }: { userId: string; variant?: "topbar" }) {
+export function WorkspaceCreditPopover({ userId, variant, trigger = "hover", children }: { userId: string; variant?: "topbar"; trigger?: "hover" | "click"; children?: ReactElement<ButtonHTMLAttributes<HTMLButtonElement>> }) {
     const { t } = useTranslation();
     const topbar = variant === "topbar";
-    const { availableMicrocredits, policy } = useWalletBalance(userId);
+    const { availableMicrocredits, reservedMicrocredits, policy } = useWalletBalance(userId);
     const [open, setOpen] = useState(false);
+    const popoverRef = usePopoverAnchorAlign(open);
     const [canHover, setCanHover] = useState(() => typeof window !== "undefined" && window.matchMedia(HOVER_POINTER_QUERY).matches);
     const { code, setCode, normalizedCode, redeeming, redeem } = useCreditRedemption(userId);
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits);
+    const frozenBalance = reservedMicrocredits === null ? "--" : formatCredits(reservedMicrocredits);
     const dailyBonus = policy === null ? "--" : formatCredits(policy.checkinBonusMicrocredits, 2);
     useEffect(() => {
         const media = window.matchMedia(HOVER_POINTER_QUERY);
@@ -31,90 +34,127 @@ export function WorkspaceCreditPopover({ userId, variant }: { userId: string; va
         media.addEventListener("change", updateCanHover);
         return () => media.removeEventListener("change", updateCanHover);
     }, []);
+    const close = () => {
+        setOpen(false);
+        popoverRef.current?.nativeElement?.focus();
+    };
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            setOpen(false);
+            popoverRef.current?.nativeElement?.focus();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [open, popoverRef]);
     return (
         <ConfigProvider theme={workspaceCreditTheme}>
             <Popover
-                trigger={canHover ? "hover" : topbar ? [] : "click"}
+                ref={popoverRef}
+                trigger={trigger === "click" ? "click" : canHover ? "hover" : topbar ? [] : "click"}
                 placement={canHover ? "bottomRight" : "bottom"}
+                align={{ overflow: { adjustX: true, adjustY: true, shiftX: true } }}
                 rootClassName="workspace-credit-popover"
                 open={open}
                 onOpenChange={setOpen}
                 content={
-                    <div className="workspace-credit-panel">
+                    <div className="workspace-credit-panel" role="dialog" aria-label="我的积分">
                         <div className="workspace-credit-panel-heading">
                             <div>
                                 <div className="workspace-credit-panel-title">我的积分</div>
-                                <div className="workspace-credit-panel-description">兑换后余额将自动刷新</div>
+                                <div className="workspace-credit-panel-description">兑换后余额自动刷新</div>
                             </div>
-                            <div className="workspace-credit-balance-chip" aria-label={`当前积分余额 ${balance}`}>
-                                <Sparkles aria-hidden />
-                                <span>余额</span>
+                            <Button type="text" size="small" className="workspace-credit-close" aria-label="关闭积分气泡" icon={<X aria-hidden />} onClick={close} />
+                        </div>
+                        <div className="workspace-credit-summary">
+                            <div className="workspace-credit-summary-item" aria-label={`可用积分 ${balance}`}>
+                                <span>
+                                    <Coins aria-hidden />
+                                    可用积分
+                                </span>
                                 <strong>{balance}</strong>
                             </div>
+                            <div className="workspace-credit-summary-item workspace-credit-summary-frozen" aria-label={`冻结积分 ${frozenBalance}`}>
+                                <span>
+                                    <LockKeyhole aria-hidden />
+                                    冻结积分
+                                </span>
+                                <strong>{frozenBalance}</strong>
+                            </div>
                         </div>
+                        <p className="workspace-credit-frozen-note">
+                            <Info aria-hidden />
+                            <span>生图失败后积分冻结，管理员审核后释放。</span>
+                        </p>
 
                         <div className="workspace-credit-daily-bonus" aria-label={`每日签到赠送 ${dailyBonus} 免费积分`}>
-                            <Gift aria-hidden />
+                            <span className="workspace-credit-daily-icon">
+                                <Gift aria-hidden />
+                            </span>
                             <div className="workspace-credit-daily-bonus-copy">
                                 <strong>每日免费积分</strong>
                                 <span>{policy === null ? "正在读取每日签到赠送额度" : `每天签到赠送 ${dailyBonus} 免费积分`}</span>
                             </div>
-                            <strong className="workspace-credit-daily-bonus-amount">{dailyBonus}</strong>
+                            <strong className="workspace-credit-daily-bonus-amount">{policy === null ? dailyBonus : `+${dailyBonus}`}</strong>
                         </div>
 
                         <div className="workspace-credit-redeem-heading">
-                            <span>
-                                <Gift aria-hidden />
-                                兑换码兑换
-                            </span>
+                            <span>兑换码兑换</span>
                             <small>32 位兑换码</small>
                         </div>
                         <div className="workspace-credit-actions">
                             <div className="workspace-credit-redeem-row">
                                 <Input aria-label="兑换码" autoComplete="off" maxLength={32} placeholder="输入兑换码" value={code} disabled={redeeming} onChange={(event) => setCode(event.target.value)} onPressEnter={() => void redeem()} />
-                                <Button type="primary" loading={redeeming} disabled={normalizedCode.length !== 32} onClick={() => void redeem()}>
+                                <Button loading={redeeming} disabled={normalizedCode.length !== 32} onClick={() => void redeem()}>
                                     兑换
                                 </Button>
                             </div>
                             <Button
                                 className="workspace-credit-purchase-button"
-                                type="primary"
                                 icon={<CreditCard aria-hidden />}
                                 onClick={() => {
                                     setOpen(false);
                                     openWorkspaceWallet();
                                 }}
                             >
-                                购买积分与套餐
+                                <span className="workspace-credit-purchase-label">购买积分与套餐</span>
+                                <ArrowRight className="workspace-credit-purchase-arrow" aria-hidden />
                             </Button>
                         </div>
                     </div>
                 }
             >
-                <button
-                    type="button"
-                    className={topbar ? "app-workspace-topbar-credit-pill" : "app-workspace-credit-button"}
-                    aria-label={topbar ? t("shell.openWallet", { balance }) : canHover ? `购买积分与套餐，当前余额 ${balance}` : `查看积分与兑换码，当前余额 ${balance}`}
-                    aria-expanded={canHover || topbar ? undefined : open}
-                    onClick={() => {
-                        if (!canHover && !topbar) return;
-                        setOpen(false);
-                        openWorkspaceWallet();
-                    }}
-                >
-                    {topbar ? (
-                        <>
-                            <WorkspaceCreditGiftMark />
-                            <span>{t("shell.credits")}</span>
-                            <strong>{balance}</strong>
-                        </>
-                    ) : (
-                        <>
-                            <Sparkles aria-hidden />
-                            <span>{balance}</span>
-                        </>
-                    )}
-                </button>
+                {children ? (
+                    cloneElement(children, { "aria-expanded": open })
+                ) : (
+                    <button
+                        type="button"
+                        className={topbar ? "app-workspace-topbar-credit-pill" : "app-workspace-credit-button"}
+                        aria-label={trigger === "click" ? `查看积分与兑换码，当前余额 ${balance}` : topbar ? t("shell.openWallet", { balance }) : canHover ? `购买积分与套餐，当前余额 ${balance}` : `查看积分与兑换码，当前余额 ${balance}`}
+                        aria-expanded={trigger === "click" ? open : canHover || topbar ? undefined : open}
+                        onClick={() => {
+                            if (trigger === "click") return;
+                            if (!canHover && !topbar) return;
+                            setOpen(false);
+                            openWorkspaceWallet();
+                        }}
+                    >
+                        {topbar ? (
+                            <>
+                                <WorkspaceCreditGiftMark />
+                                <span>{t("shell.credits")}</span>
+                                <strong>{balance}</strong>
+                            </>
+                        ) : (
+                            <>
+                                <Sparkles aria-hidden />
+                                <span>{balance}</span>
+                            </>
+                        )}
+                    </button>
+                )}
             </Popover>
         </ConfigProvider>
     );

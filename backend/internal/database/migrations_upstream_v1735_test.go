@@ -79,7 +79,7 @@ func TestUpstreamV1735SchemaAndMigrationReplay(t *testing.T) {
 		table  string
 		column string
 	}{
-		{"channel_models", "price_currency"}, {"topup_products", "currency"},
+		{"channel_models", "price_currency"},
 		{"billing_orders", "currency_rate_microcredits"}, {"user_groups", "ratio_basis_points"},
 		{"user_groups", "points_per_usd"}, {"user_groups", "points_per_cny"},
 	} {

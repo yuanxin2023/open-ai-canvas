@@ -3,7 +3,11 @@ setlocal
 
 set "PROJECT_ROOT=%~dp0"
 set "START_SCRIPT=%PROJECT_ROOT%scripts\start-canvas.ps1"
-set "POWERSHELL_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+set "POWERSHELL_EXE=%ProgramFiles%\PowerShell\7\pwsh.exe"
+if not exist "%POWERSHELL_EXE%" (
+    for /f "delims=" %%P in ('where.exe pwsh.exe 2^>nul') do if not exist "%POWERSHELL_EXE%" set "POWERSHELL_EXE=%%P"
+)
+if not exist "%POWERSHELL_EXE%" set "POWERSHELL_EXE=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe"
 
 if not exist "%START_SCRIPT%" (
     echo [ERROR] Startup script not found: "%START_SCRIPT%"
@@ -12,7 +16,7 @@ if not exist "%START_SCRIPT%" (
 )
 
 if not exist "%POWERSHELL_EXE%" (
-    echo [ERROR] Windows PowerShell not found: "%POWERSHELL_EXE%"
+    echo [ERROR] PowerShell 7 not found. Install PowerShell 7 or add pwsh.exe to PATH.
     pause
     exit /b 1
 )

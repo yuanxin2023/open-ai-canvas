@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { loadCloudAgentConversation, mergeCloudAgentConversation, mergeCloudAgentConversations, projectCloudAgentConversation, refreshCloudAgentConversations, type CloudAgentHistoryClient } from "@/services/cloud-agent-history";
 import type { AgentEvent, AgentRun, AgentConversationSummary } from "@/services/api/agent";
 import type { CloudAgentConversation } from "@/services/cloud-agent-conversations";
+import { ApiError } from "@/services/api/request";
+import { getActiveUserScope } from "@/lib/user-scope";
 
 const at = "2026-10-23T00:00:00Z";
 const conversationId = "conversation-1";
@@ -195,12 +197,67 @@ describe("Agent cloud conversation history", () => {
         await expect(loadCloudAgentConversation(conversationId, { signal: controller.signal, client: client() })).rejects.toMatchObject({ name: "AbortError" });
     });
 
+    test("画布还没存到服务端时目录 404 按空目录处理，其他失败照常抛出", async () => {
+        const scope = getActiveUserScope();
+        const notFound = async () => {
+            throw new ApiError("画布不存在", { status: 404, code: 404, reason: "not_found" });
+        };
+        expect(await refreshCloudAgentConversations({ canvasId: "draft-canvas", scope, client: client({ listConversations: notFound }) })).toEqual([]);
+        const failed = async () => {
+            throw new ApiError("服务暂不可用", { status: 503, code: 503 });
+        };
+        await expect(refreshCloudAgentConversations({ canvasId: "draft-canvas", scope, client: client({ listConversations: failed }) })).rejects.toThrow("服务暂不可用");
+        // 翻页途中 404 说明目录状态不一致，不能当成读完了。
+        let pages = 0;
+        const midway = async () => {
+            if (pages++) return notFound();
+            return { items: [summary()], nextCursor: "next" };
+        };
+        await expect(refreshCloudAgentConversations({ canvasId: "canvas-1", scope, client: client({ listConversations: midway }) })).rejects.toThrow("画布不存在");
+    });
+
+    test("已删除的选中对话只核对一次，保留草稿及同画布的其他对话", async () => {
+        const cached = { ...projectCloudAgentConversation(conversationId, [run("first")]), draft: "本机草稿" };
+        const otherId = "other-conversation";
+        const other = projectCloudAgentConversation(otherId, [run("second", { conversationId: otherId })]);
+        let reads = 0;
+        const api = client({
+            listConversations: async () => ({ items: [summary({ id: otherId, latestRunId: "second" })] }),
+            getConversation: async () => {
+                reads++;
+                throw new ApiError("对话不存在", { status: 404, code: 404, reason: "not_found" });
+            },
+        });
+        const options = { canvasId: "canvas-1", observedConversationIds: [conversationId], client: api };
+        const result = await refreshCloudAgentConversations({ ...options, existing: [cached, other] });
+        expect(result).toContain(other);
+        const merged = mergeCloudAgentConversations([{ ...cached, draft: "读取期间的新草稿" }, other], result);
+        expect(merged.find((item) => item.id === cached.id)).toMatchObject({ draft: "读取期间的新草稿", cloudMissing: true, messages: cached.messages });
+        await refreshCloudAgentConversations({ ...options, existing: merged });
+        expect(reads).toBe(1);
+        for (const error of [new ApiError("代理 404", { status: 404 }), new ApiError("拒绝", { status: 403 }), new ApiError("系统处理失败", { status: 500 })]) {
+            await expect(
+                refreshCloudAgentConversations({
+                    ...options,
+                    existing: [cached, other],
+                    client: {
+                        ...api,
+                        getConversation: async () => {
+                            throw error;
+                        },
+                    },
+                }),
+            ).rejects.toBe(error);
+        }
+    });
+
     test("keeps local IDs, drafts, rendered user text and ambiguous POST rows", () => {
         const remote = projectCloudAgentConversation(conversationId, [run("first", { idempotencyKey: "submitted-key", events: [event("first", 1, "assistant_message", { messageId: "answer", text: "服务器新回复" })] })]);
         const local: CloudAgentConversation = {
             ...remote,
             id: "browser-local-id",
             draft: "未发送草稿",
+            draftPrefill: { text: "读取原镜头", displayText: "未发送草稿", target: { canvasId: "", pageContext: { kind: "drama", projectId: "project", episodeId: "episode", shotId: "shot-1" } } },
             localSelectedCanvasId: "canvas-1",
             messages: [
                 { id: "user-submitted-key", role: "user", text: "界面里的简短问题" },
@@ -212,6 +269,7 @@ describe("Agent cloud conversation history", () => {
         expect(merged.id).toBe("browser-local-id");
         expect(merged.serverConversationId).toBe(conversationId);
         expect(merged.draft).toBe("未发送草稿");
+        expect(merged.draftPrefill).toEqual(local.draftPrefill);
         expect(merged.localSelectedCanvasId).toBe("canvas-1");
         expect(merged.messages.map((item) => item.text)).toEqual(["界面里的简短问题", "服务器新回复", "提交结果未知"]);
         expect(merged.messages[0].id).toBe("user-first");

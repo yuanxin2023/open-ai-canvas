@@ -58,7 +58,7 @@ func (s *Service) uploadResource(userID string, header *multipart.FileHeader, ki
 	if err != nil {
 		return nil, err
 	}
-	if !(forceLocal && kind == "live2d") {
+	if !(forceLocal && (kind == "live2d" || kind == agentAvatarBundleResourceKind)) {
 		kind = uploadedResourceKind(mimeType)
 	}
 	if existing != nil {
@@ -267,7 +267,7 @@ func (s *Service) openResourceRange(userID string, resource *model.Resource, ran
 		return nil, BadAuthRequest("资源尚未上传完成")
 	}
 	if resource.Provider == "local" {
-		body, err := os.Open(filepath.Join(s.dataDir, "resources", filepath.FromSlash(resource.ObjectKey)))
+		body, err := os.Open(s.resourceObjectPath(resource.ObjectKey))
 		if err != nil {
 			return nil, err
 		}
@@ -288,7 +288,7 @@ func (s *Service) openResourceRange(userID string, resource *model.Resource, ran
 	if err != nil {
 		return nil, err
 	}
-	return &ResourceStream{Resource: resource, Body: stream.Body, StatusCode: stream.StatusCode, ContentLength: stream.ContentLength, ContentRange: stream.ContentRange, AcceptRanges: stream.AcceptRanges}, nil
+	return &ResourceStream{Resource: resource, Body: stream.Body, ETag: stream.ETag, StatusCode: stream.StatusCode, ContentLength: stream.ContentLength, ContentRange: stream.ContentRange, AcceptRanges: stream.AcceptRanges}, nil
 }
 
 func (s *Service) storeResource(userID string, kind string, fileName string, mimeType string, size int64, width int, height int, durationMs int64, body io.Reader, uploadKey *string, forceLocal bool, reservationIDs ...string) (*model.Resource, bool, error) {
@@ -310,7 +310,7 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 		reservationID = reservationIDs[0]
 	}
 	// Live2D is reserved for the administrator's validated local import path.
-	if !(forceLocal && kind == "live2d") {
+	if !(forceLocal && (kind == "live2d" || kind == agentAvatarBundleResourceKind)) {
 		kind = normalizeResourceKind(kind, mimeType)
 	}
 	if existing, err := s.resourceForUploadKey(userID, uploadKey); err != nil {

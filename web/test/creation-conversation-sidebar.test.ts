@@ -24,7 +24,7 @@ test("creation thread exposes a persistent desktop conversation sidebar", async 
     expect(pageSource).toContain("onRename={renameConversationTitle}");
     expect(pageSource).toContain("onTogglePin={toggleConversationPin}");
     expect(pageSource).not.toContain("CreationHistoryDrawer");
-    expect(pageSource).not.toContain("onOpenHistory");
+    expect(pageSource).toContain("onOpenHistory={openHistory}");
     expect(pageSource).toContain('aria-label={translate("local.ui.viewConversations")}');
     expect(pageSource).toContain("setConversationSidebarOpen(true)");
     expect(pageSource).toContain("setInspirationHomeOpen(false)");
@@ -33,7 +33,7 @@ test("creation thread exposes a persistent desktop conversation sidebar", async 
     expect(pageSource).toContain("sort(compareCreationConversations)");
     expect(pageSource).toContain("creationConversationTitle(text, mode)");
     expect(pageSource).toContain('aria-label={translate("local.ui.expandConversations")}');
-    expect(pageSource).toContain("current.filter((conversation) => conversation.messages.length > 0)");
+    expect(pageSource).toContain("conversation.id === activeId || conversation.messages.length > 0");
     expect(pageSource).toContain("inspirationHomeOpen");
     expect(pageSource).toContain('new URLSearchParams(location.search).get("home") !== "1"');
     expect(pageSource).toContain("openInspirationHome()");

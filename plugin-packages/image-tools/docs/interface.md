@@ -10,7 +10,7 @@
 ## Layer Decomposition
 
 - Provider: `image-tools-layer-decomposition`
-- Upstream: `POST /bytedance/seedream-v5.0-pro/layer-decomposition`
+- Upstream: `POST /bytedance/seedream-v5.5/layer-decomposition`
 - Input: first image in `images[]`
 - Output: asynchronous image result list
 
@@ -24,7 +24,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "image-tools",
   "name": "Image Tools",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "AI 创作工作台",
   "description": "图片去背景与图层拆分工具协议插件。",
   "permissions": [
@@ -41,7 +41,6 @@
       }
     ]
   },
-  "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
   "contributes": {
     "providers": [
       {
@@ -199,7 +198,7 @@
             "type": "string",
             "required": false,
             "mapping": "model",
-            "description": "默认 bytedance/seedream-v5.0-pro/layer-decomposition。"
+            "description": "默认 bytedance/seedream-v5.5/layer-decomposition。"
           },
           {
             "name": "prompt",
@@ -225,7 +224,7 @@
         ],
         "create": {
           "method": "POST",
-          "path": "/bytedance/seedream-v5.0-pro/layer-decomposition",
+          "path": "/bytedance/seedream-v5.5/layer-decomposition",
           "contentType": "application/json",
           "body": {
             "image": {
@@ -298,7 +297,8 @@
         }
       }
     ]
-  }
+  },
+  "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>"
 }
 ```
 <!-- OPEN_AI_CANVAS_MANIFEST_CONTRACT_END -->

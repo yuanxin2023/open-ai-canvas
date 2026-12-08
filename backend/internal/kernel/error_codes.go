@@ -22,6 +22,7 @@ const (
 	CodeRateLimited            = 42901
 	CodeUsernameChangeLimit    = 42902
 	CodeCanvasResourcesMissing = 40902
+	CodeAccountNotRegistered   = 40401
 )
 
 // ErrorReason 是稳定机器可读原因，前端应判断 reason 而不是解析 msg。
@@ -55,6 +56,8 @@ const (
 	ReasonFeedbackSubmissionConflict     ErrorReason = "feedback_submission_conflict"
 	ReasonSkillVersionConflict           ErrorReason = "skill_version_conflict"
 	ReasonStorageCapacityExceeded        ErrorReason = "storage_capacity_exceeded"
+	ReasonAgentHistoryCapacityExceeded   ErrorReason = "agent_history_capacity_exceeded"
+	ReasonStorageReadOnly                ErrorReason = "storage_read_only"
 	// 短剧作品预算已用完（含关联画布上的精修花费）：画布生成任务也被拒绝，提高预算后可继续。
 	ReasonDramaBudgetExhausted ErrorReason = "drama_budget_exhausted"
 	// 采用到剧情段时段版本已变（调度或其他页面刚改过），客户端需刷新后重新确认。
@@ -66,7 +69,8 @@ const (
 	// 撤回时插话已送达模型或已结束，不能再撤回。
 	ReasonAgentInterjectionDelivered ErrorReason = "agent_interjection_already_delivered"
 	// Agent 运行状态被并发写入，多次重读重试仍冲突；可稍后原样重试。
-	ReasonAgentRunStateBusy ErrorReason = "agent_run_state_busy"
+	ReasonAgentRunStateBusy    ErrorReason = "agent_run_state_busy"
+	ReasonAccountNotRegistered ErrorReason = "account_not_registered"
 )
 
 func ReasonForStatus(status int) ErrorReason {

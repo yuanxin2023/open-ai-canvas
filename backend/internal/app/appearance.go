@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -83,6 +84,8 @@ type AppearanceSetting struct {
 	FooterCopyright           string             `json:"footerCopyright"`
 	ICPFilingEnabled          bool               `json:"icpFilingEnabled"`
 	ICPFilingNumber           string             `json:"icpFilingNumber"`
+	PoliceFilingEnabled       bool               `json:"policeFilingEnabled"`
+	PoliceFilingNumber        string             `json:"policeFilingNumber"`
 }
 
 type PublicAppearanceSetting struct {
@@ -111,6 +114,8 @@ type PublicAppearanceSetting struct {
 	FooterCopyright           string             `json:"footerCopyright"`
 	ICPFilingEnabled          bool               `json:"icpFilingEnabled"`
 	ICPFilingNumber           string             `json:"icpFilingNumber"`
+	PoliceFilingEnabled       bool               `json:"policeFilingEnabled"`
+	PoliceFilingNumber        string             `json:"policeFilingNumber"`
 	LogoConfigured            bool               `json:"logoConfigured"`
 	DarkLogoConfigured        bool               `json:"darkLogoConfigured"`
 	AuthVideoConfigured       bool               `json:"authVideoConfigured"`
@@ -242,6 +247,7 @@ func (s *Service) UpdateAppearance(actor *model.User, value AppearanceSetting) (
 	value.SEOKeywords = normalizeAppearanceSingleLine(value.SEOKeywords)
 	value.FooterCopyright = normalizeAppearanceSingleLine(value.FooterCopyright)
 	value.ICPFilingNumber = normalizeAppearanceSingleLine(value.ICPFilingNumber)
+	value.PoliceFilingNumber = normalizeAppearanceSingleLine(value.PoliceFilingNumber)
 	if err := validateAppearanceSetting(value); err != nil {
 		return nil, err
 	}
@@ -258,6 +264,17 @@ func (s *Service) UpdateAppearance(actor *model.User, value AppearanceSetting) (
 			return nil, err
 		}
 		value.Canvas.Live2DEntry = entry
+	}
+	if value.Canvas.AvatarBundleResourceID != "" {
+		manifest, err := s.validateAgentAvatarBundleResource(actor, value.Canvas.AvatarBundleResourceID, before.Canvas.AvatarBundleResourceID)
+		if err != nil {
+			return nil, err
+		}
+		for _, clip := range value.Canvas.AvatarClipStates {
+			if _, exists := manifest.Clips[clip]; !exists {
+				return nil, BadAuthRequest("状态映射引用的动画不存在：" + clip)
+			}
+		}
 	}
 	if err := s.validateUpdateAnnouncementResources(actor, value.Updates, before.Updates); err != nil {
 		return nil, err
@@ -412,6 +429,7 @@ func (s *Service) appearanceResourceReferences(resourceIDs []string) map[string]
 		{resourceID: value.AuthVideoResourceID, title: "登录页品牌视频"},
 		{resourceID: value.AuthVideoPosterResourceID, title: "登录页视频封面"},
 		{resourceID: value.Canvas.Live2DResourceID, title: "画布 Agent Live2D 形象"},
+		{resourceID: value.Canvas.AvatarBundleResourceID, title: "画布 Agent 动画包"},
 	}
 	for _, release := range value.Updates.Releases {
 		for _, block := range release.Blocks {
@@ -492,6 +510,7 @@ func (s *Service) readAppearance() (*model.SystemSetting, AppearanceSetting, err
 	value.SEOKeywords = normalizeAppearanceSingleLine(value.SEOKeywords)
 	value.FooterCopyright = normalizeAppearanceSingleLine(value.FooterCopyright)
 	value.ICPFilingNumber = normalizeAppearanceSingleLine(value.ICPFilingNumber)
+	value.PoliceFilingNumber = normalizeAppearanceSingleLine(value.PoliceFilingNumber)
 	return setting, value, nil
 }
 
@@ -563,6 +582,9 @@ func (s *Service) resolveAvailableAppearanceAssets(value AppearanceSetting) Appe
 			value.AuthVideoPosterResourceID = ""
 		}
 	}
+	if value.Canvas.AvatarBundleResourceID != "" && !s.agentAvatarBundleAvailable(value.Canvas.AvatarBundleResourceID) {
+		value.Canvas.AvatarBundleResourceID = ""
+	}
 	return value
 }
 
@@ -577,6 +599,8 @@ func (s *Service) appearanceAssetAvailable(slot string, resourceID string) bool 
 	info, err := os.Stat(filepath.Join(s.dataDir, "resources", filepath.FromSlash(resource.ObjectKey)))
 	return err == nil && !info.IsDir()
 }
+
+var policeFilingPattern = regexp.MustCompile(`^[\p{Han}]+公网安备 *[0-9]{14} *号$`)
 
 func validateAppearanceSetting(value AppearanceSetting) error {
 	if value.BrandName == "" || utf8.RuneCountInString(value.BrandName) > 40 {
@@ -606,6 +630,7 @@ func validateAppearanceSetting(value AppearanceSetting) error {
 		{value.SEOKeywords, "SEO 关键词", 300},
 		{value.FooterCopyright, "版权信息", 160},
 		{value.ICPFilingNumber, "备案号", 64},
+		{value.PoliceFilingNumber, "公安联网备案号", 64},
 	} {
 		if err := validateAppearanceCopy(field.value, field.label, field.max, false); err != nil {
 			return err
@@ -613,6 +638,12 @@ func validateAppearanceSetting(value AppearanceSetting) error {
 	}
 	if value.ICPFilingEnabled && value.ICPFilingNumber == "" {
 		return BadAuthRequest("显示备案号前请先填写备案号")
+	}
+	if value.PoliceFilingEnabled && value.PoliceFilingNumber == "" {
+		return BadAuthRequest("显示公安联网备案号前请先填写公安联网备案号")
+	}
+	if value.PoliceFilingNumber != "" && !policeFilingPattern.MatchString(value.PoliceFilingNumber) {
+		return BadAuthRequest("公安联网备案号须包含地区简称、公网安备、14 位数字和号，请填写公安机关核发的完整号码")
 	}
 	if !validAppearanceHexColor(value.ComposerGlowColor) {
 		return BadAuthRequest("创作输入框氛围色必须是 #RRGGBB 格式")
@@ -828,6 +859,8 @@ func publicAppearanceSetting(setting *model.SystemSetting, value AppearanceSetti
 		FooterCopyright:       effectiveAppearanceCopyright(value),
 		ICPFilingEnabled:      value.ICPFilingEnabled && value.ICPFilingNumber != "",
 		ICPFilingNumber:       value.ICPFilingNumber,
+		PoliceFilingEnabled:   value.PoliceFilingEnabled && policeFilingPattern.MatchString(value.PoliceFilingNumber),
+		PoliceFilingNumber:    value.PoliceFilingNumber,
 		Configured:            setting != nil,
 		Revision:              revision,
 	}

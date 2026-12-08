@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	skillStatusEnabled = 1
+	skillStatusEnabled = model.SkillStatusEnabled
 	skillSourceUser    = 1
 )
 
@@ -146,6 +146,9 @@ type SkillMutationRequest struct {
 }
 
 func (s *Service) Skills(userID string, req SkillListRequest) (*SkillList, error) {
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
+	}
 	req = normalizeSkillListRequest(req)
 	categoryID, uncategorized, err := s.curationFilter(req)
 	if err != nil {
@@ -199,6 +202,9 @@ func (s *Service) Skills(userID string, req SkillListRequest) (*SkillList, error
 }
 
 func (s *Service) AddedSkills(userID string) ([]AddedSkillReference, error) {
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
+	}
 	rows, _, err := s.repo.Skills(repository.SkillListFilter{UserID: userID, Scope: "mine", Sort: "updated", Limit: -1})
 	if err != nil {
 		return nil, err
@@ -231,6 +237,9 @@ func (s *Service) SkillDetail(userID string, id string) (*SkillItem, error) {
 }
 
 func (s *Service) CreateSkill(userID string, req SkillMutationRequest) (*SkillItem, error) {
+	if err := s.RequireAdministrator(userID); err != nil {
+		return nil, err
+	}
 	normalized, mediaJSON, err := normalizeSkillMutationRequest(req, true)
 	if err != nil {
 		return nil, err
@@ -252,6 +261,9 @@ func (s *Service) CreateSkill(userID string, req SkillMutationRequest) (*SkillIt
 }
 
 func (s *Service) UpdateSkill(userID string, id string, req SkillMutationRequest) (*SkillItem, error) {
+	if err := s.RequireAdministrator(userID); err != nil {
+		return nil, err
+	}
 	skill, err := s.ownedSkill(userID, id)
 	if err != nil {
 		return nil, err
@@ -279,6 +291,9 @@ func (s *Service) UpdateSkill(userID string, id string, req SkillMutationRequest
 }
 
 func (s *Service) DeleteSkill(userID string, id string) error {
+	if err := s.RequireAdministrator(userID); err != nil {
+		return err
+	}
 	skill, err := s.ownedSkill(userID, id)
 	if err != nil {
 		return err
@@ -290,8 +305,8 @@ func (s *Service) DeleteSkill(userID string, id string) error {
 }
 
 func (s *Service) DeleteBuiltinSkill(actor *model.User, id string) error {
-	if actor == nil || actor.Role != model.UserRoleAdmin {
-		return kernel.Forbidden("只有管理员可以删除内置技能")
+	if err := s.requireSkillAdmin(actor); err != nil {
+		return err
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -433,6 +448,9 @@ func (s *Service) skillItems(userID string, skills []model.Skill, includeInstruc
 
 // 所有详情和关系写入都先经过同一可见性边界，避免私有技能通过加入、收藏或画布接口泄露正文。
 func (s *Service) visibleSkill(userID string, id string) (*model.Skill, error) {
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
+	}
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, kernel.BadAuthRequest("技能 ID 不能为空")
@@ -483,7 +501,7 @@ func normalizeSkillListRequest(req SkillListRequest) SkillListRequest {
 		req.PageSize = 80
 	}
 	switch req.Scope {
-	case "public", "mine", "created", "favorites":
+	case "public", "available", "mine", "created", "favorites":
 	default:
 		req.Scope = "public"
 	}
@@ -538,8 +556,8 @@ func normalizeSkillMutationRequest(req SkillMutationRequest, requireInstruction 
 		if media.Type != "image" && media.Type != "video" {
 			return req, "", kernel.BadAuthRequest("展示媒体类型仅支持图片或视频")
 		}
-		if !validSkillURL(media.ShowcaseURL) {
-			return req, "", kernel.BadAuthRequest("展示媒体必须填写有效的 HTTP(S) 链接")
+		if err := validateSkillShowcaseURL(*media); err != nil {
+			return req, "", err
 		}
 		if utf8.RuneCountInString(media.ShowcaseURI) > 500 || utf8.RuneCountInString(media.ShowcaseURL) > 2000 {
 			return req, "", kernel.BadAuthRequest("展示媒体地址过长")
@@ -555,6 +573,24 @@ func normalizeSkillMutationRequest(req SkillMutationRequest, requireInstruction 
 func validSkillURL(value string) bool {
 	target, err := url.ParseRequestURI(value)
 	return err == nil && (target.Scheme == "http" || target.Scheme == "https") && target.Host != ""
+}
+
+func validateSkillShowcaseURL(media SkillShowcaseMedia) error {
+	if validSkillURL(media.ShowcaseURL) {
+		return nil
+	}
+	if media.Type == "image" && strings.HasPrefix(media.ShowcaseURL, "/") {
+		covers, err := builtinSkillCovers()
+		if err != nil {
+			return err
+		}
+		for _, cover := range covers {
+			if media.ShowcaseURL == cover {
+				return nil
+			}
+		}
+	}
+	return kernel.BadAuthRequest("展示媒体需要使用内置展示图或有效的 HTTP(S) 链接")
 }
 
 func skillCategories() []SkillCategory {

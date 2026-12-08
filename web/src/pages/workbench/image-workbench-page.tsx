@@ -11,11 +11,14 @@ import { SegmentedControl } from "@/components/ui/base/segmented-control/segment
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import { normalizeCanvasNodeMentionTokens, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
 import { createClientUUID } from "@/lib/client-id";
 import { togglePromptPhrase } from "@/lib/prompt-phrases";
 import { imageQualityLabel } from "@/lib/image-quality";
 import { imageResolutionUsesQuality } from "@/lib/image-size-presets";
-import { modelCapabilityConfigFor, normalizeImageValue, normalizeVideoValue } from "@/lib/model-capabilities";
+import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { preserveImageSettings as normalizeImageValue, preserveVideoSettings as normalizeVideoValue, mediaSettingIssues, imageSettingIssues, videoSettingIssues } from "@/lib/media-settings";
+import { MediaSettingsNotice } from "@/components/media-settings-notice";
 import { modelQuoteRequest, requestCreditCost } from "@/lib/model-pricing";
 import { creationVideoConfig } from "@/pages/create/creation-generation-config";
 import { resolveBrowserMediaDownloadHref, startBrowserDownload } from "@/services/browser-download";
@@ -41,7 +44,7 @@ import {
 import { loadWorkbenchSubmission, reserveWorkbenchSubmission, clearWorkbenchSubmission, workbenchPayloadHash, type PendingWorkbenchSubmission } from "@/services/workbench-submission-journal";
 import { resolveWorkbenchRestoreModel, type WorkbenchRestoreModel } from "./workbench-restore-model";
 import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
-import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, selectableModelsByCapability, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 
 import {
@@ -276,7 +279,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     const [filter, setFilter] = useState<GalleryFilter>("all");
     const [query, setQuery] = useState("");
     const [mobileTab, setMobileTab] = useState<"compose" | "gallery">("compose");
-    const [estimate, setEstimate] = useState<{ credits: number | null; estimated: boolean; tone: "quote" | "local" | "usage" | "loading" | "unavailable" }>({ credits: null, estimated: false, tone: "unavailable" });
+    const [estimateState, setEstimateState] = useState<{ key?: string; credits: number | null; estimated: boolean; tone: "quote" | "local" | "usage" | "loading" | "unavailable" }>({ credits: null, estimated: false, tone: "unavailable" });
 
     const capability = kind;
     const configuredModel = kind === "image" ? config.imageModel || config.model : config.videoModel || config.model;
@@ -344,28 +347,36 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         return () => controller.abort();
     }, [loadDirectory]);
 
-    // ---------- 设置恢复：模型能力变化时把参数收敛到新模型支持的值 ----------
+    // ---------- 设置恢复：保留兼容值，按所选模型自动适配 ----------
     useEffect(() => {
         if (!preferencesHydrated || settingsReady || !imageProfile || !videoProfile) return;
         const saved = useCreationPreferencesStore.getState().preferences;
         if (kind === "image") {
-            const normalized = normalizeImageValue(imageProfile, {
-                size: saved.image?.ratio || imageProfile.size.default,
-                quality: saved.image?.quality || imageProfile.quality.default,
-                imageResolution: saved.image?.imageResolution || imageProfile.resolution.default,
-                count: "1",
-            });
+            const normalized = normalizeImageValue(
+                imageProfile,
+                {
+                    size: saved.image?.ratio || imageProfile.size.default,
+                    quality: saved.image?.quality || imageProfile.quality.default,
+                    imageResolution: saved.image?.imageResolution,
+                    count: "1",
+                },
+                resolveModelRequestConfig(config, selectedModel).interfaceType,
+            );
             setRatio(normalized.size);
             setQuality(normalized.quality);
             setImageResolution(normalized.imageResolution || imageProfile.resolution.default || "auto");
             // 批量数量可以超过模型单次张数（会拆成多个任务），不能用单任务上限收敛。
             setCount(Math.max(1, Math.floor(Number(saved.image?.count)) || 1));
         } else {
-            const normalized = normalizeVideoValue(videoProfile, {
-                seconds: saved.video?.seconds || String(videoProfile.duration.default),
-                ratio: saved.video?.ratio || videoProfile.defaultRatio,
-                resolution: saved.video?.videoQuality || videoProfile.defaultResolution,
-            });
+            const normalized = normalizeVideoValue(
+                videoProfile,
+                {
+                    seconds: saved.video?.seconds || String(videoProfile.duration.default),
+                    ratio: saved.video?.ratio || videoProfile.defaultRatio,
+                    resolution: saved.video?.videoQuality || videoProfile.defaultResolution,
+                },
+                resolveModelRequestConfig(config, selectedModel).interfaceType,
+            );
             setSeconds(normalized.seconds);
             setRatio(normalized.ratio);
             setVideoQuality(normalized.resolution.replace(/p$/i, ""));
@@ -376,12 +387,16 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     useEffect(() => {
         if (!settingsReady || kind !== "image" || !imageProfile) return;
         const saved = useCreationPreferencesStore.getState().preferences.image;
-        const normalized = normalizeImageValue(imageProfile, {
-            size: saved?.ratio || imageProfile.size.default,
-            quality: saved?.quality || imageProfile.quality.default,
-            imageResolution: saved?.imageResolution || imageProfile.resolution.default,
-            count: "1",
-        });
+        const normalized = normalizeImageValue(
+            imageProfile,
+            {
+                size: saved?.ratio || imageProfile.size.default,
+                quality: saved?.quality || imageProfile.quality.default,
+                imageResolution: saved?.imageResolution,
+                count: "1",
+            },
+            resolveModelRequestConfig(config, selectedModel).interfaceType,
+        );
         setRatio(normalized.size);
         setQuality(normalized.quality);
         setImageResolution(normalized.imageResolution || imageProfile.resolution.default || "auto");
@@ -391,11 +406,15 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     useEffect(() => {
         if (!settingsReady || kind !== "video" || !videoProfile) return;
         const saved = useCreationPreferencesStore.getState().preferences.video;
-        const normalized = normalizeVideoValue(videoProfile, {
-            seconds: saved?.seconds || String(videoProfile.duration.default),
-            ratio: saved?.ratio || videoProfile.defaultRatio,
-            resolution: saved?.videoQuality || videoProfile.defaultResolution,
-        });
+        const normalized = normalizeVideoValue(
+            videoProfile,
+            {
+                seconds: saved?.seconds || String(videoProfile.duration.default),
+                ratio: saved?.ratio || videoProfile.defaultRatio,
+                resolution: saved?.videoQuality || videoProfile.defaultResolution,
+            },
+            resolveModelRequestConfig(config, selectedModel).interfaceType,
+        );
         setSeconds(normalized.seconds);
         setRatio(normalized.ratio);
         setVideoQuality(normalized.resolution.replace(/p$/i, ""));
@@ -420,9 +439,12 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         [capability, imageProfile, imageResolution, kind, prompt, quality, ratio, references, seconds, videoQuality],
     );
     const pickerRequirements = useMemo(() => quoteRequirementsFor(plan[0] || 1), [plan, quoteRequirementsFor]);
+    const estimateKey = JSON.stringify([composerConfig.model, pickerRequirements, plan, composerConfig.videoGenerateAudio, composerConfig.videoWatermark, composerConfig.imageParameters, config.channels]);
+    const estimate = estimateState.key === estimateKey ? estimateState : { credits: null, estimated: false, tone: "loading" as const };
 
     useEffect(() => {
-        if (!settingsReady || !creditsEnabled || !selectedModel) {
+        const setEstimate = (value: Omit<typeof estimateState, "key">) => setEstimateState({ ...value, key: estimateKey });
+        if (!settingsReady || !creditsEnabled || !selectedModel || mediaSettingIssues(composerConfig, kind, selectedModel).length) {
             setEstimate({ credits: null, estimated: false, tone: "unavailable" });
             return;
         }
@@ -451,6 +473,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         setEstimate(localTotal === null ? { credits: null, estimated: false, tone: "loading" } : { credits: localTotal, estimated: false, tone: "local" });
         Promise.all(requests.map(async (item) => ({ outputs: item.outputs, quote: (await quoteModel(item.request!, controller.signal)).quote })))
             .then((quotes) => {
+                if (controller.signal.aborted) return;
                 const byOutputs = new Map(quotes.map((item) => [item.outputs, item.quote]));
                 const total = plan.reduce((sum, outputs) => sum + (byOutputs.get(outputs)?.amountMicrocredits || 0), 0) / 1_000_000;
                 setEstimate({ credits: total, estimated: quotes.some((item) => item.quote.estimated === true), tone: "quote" });
@@ -460,7 +483,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
                 setEstimate({ credits: localTotal, estimated: false, tone: localTotal === null ? "unavailable" : "local" });
             });
         return () => controller.abort();
-    }, [capability, composerConfig, config, creditsEnabled, kind, plan, quoteRequirementsFor, seconds, selectedModel, settingsReady]);
+    }, [capability, composerConfig, config, creditsEnabled, kind, plan, quoteRequirementsFor, seconds, selectedModel, estimateKey, settingsReady]);
 
     // ---------- 任务列表轮询 ----------
     const loadFailedRef = useRef(false);
@@ -859,7 +882,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         });
         if (typed.length < list.length) message.warning(kind === "image" ? "只能上传图片" : "只能上传图片、视频或音频");
         const accepted = appendReferences(
-            typed.map(({ file, mediaKind }) => ({ kind: mediaKind, name: file.name, previewUrl: URL.createObjectURL(file), file })),
+            typed.map(({ file, mediaKind }) => ({ kind: mediaKind, name: mediaKind === "audio" ? audioUploadTitleFromFileName(file.name) : file.name, previewUrl: URL.createObjectURL(file), file })),
             preferredSlotKey,
         );
         await Promise.all(
@@ -969,25 +992,31 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     };
 
     // ---------- 提交 ----------
-    const disabledReason = !submissionReady
-        ? "请求记录尚未就绪"
-        : pendingSubmission
-          ? "请先核对上次提交"
-          : modelChoiceRequired
-            ? "原模型已不可用，请明确选择模型"
-            : !selectedModel
-              ? `先选择${kindLabel}模型`
-              : missingInput
-                ? `请上传“${missingInput.name || "必填素材"}”`
-                : references.some((reference) => reference.uploading)
-                  ? "素材上传中，请稍候"
-                  : references.some((reference) => reference.error)
-                    ? "请移除上传失败的素材"
-                    : promptRequired && !prompt.trim()
-                      ? "请填写画面描述"
-                      : undefined;
+    const settingsError = mediaSettingIssues(composerConfig, kind, selectedModel)
+        .map((item) => item.message)
+        .join("；");
+    const disabledReason = settingsError
+        ? settingsError
+        : !submissionReady
+          ? "请求记录尚未就绪"
+          : pendingSubmission
+            ? "请先核对上次提交"
+            : modelChoiceRequired
+              ? "原模型已不可用，请明确选择模型"
+              : !selectedModel
+                ? `先选择${kindLabel}模型`
+                : missingInput
+                  ? `请上传“${missingInput.name || "必填素材"}”`
+                  : references.some((reference) => reference.uploading)
+                    ? "素材上传中，请稍候"
+                    : references.some((reference) => reference.error)
+                      ? "请移除上传失败的素材"
+                      : promptRequired && !prompt.trim()
+                        ? "请填写画面描述"
+                        : undefined;
 
     const buildBatchRequest = (): BatchRequest | string => {
+        if (settingsError) return settingsError;
         const submittedPrompt = normalizeCanvasNodeMentionTokens(prompt.trim(), promptReferences);
         if (promptRequired && !submittedPrompt) return "请填写画面描述";
         const missing = missingWorkbenchInput(tool, references);
@@ -998,16 +1027,27 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         if (submittedPrompt.length > promptMaxChars) return "描述超过当前模型支持的长度";
         const logicalModelId = logicalModelIDForConfig({ ...composerConfig, model: selectedModel });
         const channel = resolveModelChannel(config, selectedModel);
-        const imageRequest = kind === "image" && imageProfile ? normalizeImageValue(imageProfile, { size: ratio, quality, imageResolution, imageParameters: config.imageParameters, count: "1", transparentBackground: config.transparentBackground }) : null;
-        const videoRequest = kind === "video" && videoProfile ? normalizeVideoValue(videoProfile, { seconds, ratio, resolution: videoQuality }) : null;
+        const imageRequest =
+            kind === "image" && imageProfile
+                ? normalizeImageValue(
+                      imageProfile,
+                      { size: ratio, quality, imageResolution, imageParameters: config.imageParameters, count: "1", transparentBackground: config.transparentBackground },
+                      resolveModelRequestConfig(config, selectedModel).interfaceType,
+                  )
+                : null;
+        const videoRequest = kind === "video" && videoProfile ? normalizeVideoValue(videoProfile, { seconds, ratio, resolution: videoQuality }, resolveModelRequestConfig(config, selectedModel).interfaceType) : null;
         const parameters: Record<string, unknown> = imageRequest
-            ? { size: imageRequest.size, quality: imageRequest.quality, ...(imageRequest.imageResolution ? { imageResolution: imageRequest.imageResolution } : {}) }
+            ? {
+                  ...(imageProfile?.size.parameter !== "none" ? { size: imageRequest.size } : {}),
+                  ...(imageRequest.quality && !["auto", "any"].includes(imageRequest.quality.toLowerCase()) ? { quality: imageRequest.quality } : {}),
+                  ...(imageRequest.imageResolution && !["auto", "any"].includes(imageRequest.imageResolution.toLowerCase()) ? { imageResolution: imageRequest.imageResolution } : {}),
+              }
             : {
-                  seconds: Number(videoRequest?.seconds || seconds),
-                  ratio: videoRequest?.ratio || ratio,
-                  resolution: videoRequest?.resolution || videoQuality,
-                  generateAudio: composerConfig.videoGenerateAudio === "true",
-                  watermark: composerConfig.videoWatermark === "true",
+                  ...(videoProfile?.durationSupported !== false ? { seconds: Number(videoRequest?.seconds || seconds) } : {}),
+                  ...(videoProfile?.ratios.length ? { ratio: videoRequest?.ratio || ratio } : {}),
+                  ...(videoProfile?.resolutions.length ? { resolution: videoRequest?.resolution || videoQuality } : {}),
+                  ...(videoProfile?.generateAudio.supported ? { generateAudio: composerConfig.videoGenerateAudio === "true" } : {}),
+                  ...(videoProfile?.watermark.supported ? { watermark: composerConfig.videoWatermark === "true" } : {}),
               };
         const generationConfig = {
             ...composerConfig,
@@ -1321,13 +1361,20 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
                         count: String(parameters.count),
                         imageParameters: current.imageParameters,
                     });
-                    if (normalized.size !== parameters.size || normalized.quality !== parameters.quality || (normalized.imageResolution || "auto") !== (parameters.imageResolution || "auto") || normalized.count !== String(parameters.count))
+                    if (
+                        imageSettingIssues(capability.image, normalized).length ||
+                        normalized.size !== parameters.size ||
+                        normalized.quality !== parameters.quality ||
+                        (normalized.imageResolution || "auto") !== (parameters.imageResolution || "auto") ||
+                        normalized.count !== String(parameters.count)
+                    )
                         restoredModel = null;
                 } else {
                     const resolution = String(parameters.resolution).replace(/p$/i, "");
                     if (!capability.video) throw new Error("视频能力已变化");
                     const normalized = normalizeVideoValue(capability.video, { seconds: String(parameters.seconds), ratio: String(parameters.ratio), resolution });
                     if (
+                        videoSettingIssues(capability.video, normalized).length ||
                         normalized.seconds !== String(parameters.seconds) ||
                         normalized.ratio !== parameters.ratio ||
                         normalized.resolution.replace(/p$/i, "") !== resolution ||
@@ -1596,7 +1643,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     const specControls =
         kind === "image" && imageProfile ? (
             <>
-                <ImageSizePicker profile={imageProfile} size={ratio} quality={quality} imageResolution={imageResolution} ratioHint={(value) => workbenchRatioUsage("image", value)} onChange={updateImageSettings} />
+                <ImageSizePicker profile={imageProfile} size={ratio} quality={quality} imageResolution={imageResolution} declaredSizeOptions ratioHint={(value) => workbenchRatioUsage("image", value)} onChange={updateImageSettings} />
                 {imageProfile.quality.supported && !imageResolutionUsesQuality(imageProfile) && imageProfile.quality.values.length > 1 ? (
                     <ChoiceChips
                         label="画质"
@@ -1801,7 +1848,33 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
                                     </a>
                                 </div>
                             )}
-                            {selectedModel ? specControls : null}
+                            {selectedModel ? (
+                                <>
+                                    <MediaSettingsNotice
+                                        config={composerConfig}
+                                        capability={kind}
+                                        onChange={(field, value) => {
+                                            if (field === "size") {
+                                                setRatio(value);
+                                                kind === "image" ? rememberImageSettings({ ratio: value }) : rememberVideoSettings({ ratio: value });
+                                            } else if (field === "quality") {
+                                                setQuality(value);
+                                                rememberImageSettings({ quality: value });
+                                            } else if (field === "imageResolution") {
+                                                setImageResolution(value);
+                                                rememberImageSettings({ imageResolution: value });
+                                            } else if (field === "videoSeconds") {
+                                                setSeconds(value);
+                                                rememberVideoSettings({ seconds: value });
+                                            } else if (field === "vquality") {
+                                                setVideoQuality(value);
+                                                rememberVideoSettings({ videoQuality: value });
+                                            } else updateConfig(field as keyof typeof config, value);
+                                        }}
+                                    />
+                                    {specControls}
+                                </>
+                            ) : null}
                             {selectedModel ? <p className="wb-muted-note">{WORKBENCH_SPEC_TIPS[kind]}</p> : null}
                         </ComposerSection>
                         <ComposerSection title="生成数量" hint={limitHint ? `${countHint} · ${limitHint}` : countHint}>

@@ -20,18 +20,6 @@ function Get-CanvasPreviewContext {
     }
 
     if ([string]::IsNullOrWhiteSpace($ComposeFile)) {
-        $preferredComposeFile = Join-Path $RepoRoot ".local\cache\upstream-v171-preview\preview-compose.yml"
-        if (Test-Path -LiteralPath $preferredComposeFile) {
-            $ComposeFile = $preferredComposeFile
-        } else {
-            $ComposeFile = Get-ChildItem -LiteralPath (Join-Path $RepoRoot ".local\cache") `
-                -Filter "preview-compose.yml" -File -Recurse -ErrorAction SilentlyContinue |
-                Sort-Object LastWriteTime -Descending |
-                Select-Object -First 1 -ExpandProperty FullName
-        }
-    }
-
-    if ([string]::IsNullOrWhiteSpace($ComposeFile)) {
         return $null
     }
     if (-not (Test-Path -LiteralPath $ComposeFile -PathType Leaf)) {
@@ -47,10 +35,6 @@ function Get-CanvasPreviewContext {
     $environmentFile = Join-Path (Split-Path -Parent $ComposeFile) $environmentName
     if (-not (Test-Path -LiteralPath $environmentFile)) {
         throw "Preview environment file was not found: $environmentFile"
-    }
-
-    if ([string]::IsNullOrWhiteSpace($ProjectName) -and [IO.Path]::GetFileName($ComposeFile) -eq "preview-compose.yml") {
-        $ProjectName = "codex-canvas-v171-preview"
     }
 
     return [pscustomobject]@{

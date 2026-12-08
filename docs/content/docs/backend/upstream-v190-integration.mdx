@@ -1,0 +1,85 @@
+---
+title: v1.9.0 本地整合
+description: 自有 v1.9.1 的上游基线、定制边界、迁移映射与发布验收
+---
+
+# v1.9.0 本地整合
+
+自有版本为 **v1.9.1**，以官方 v1.9.0 提交 `a2ecc6a083431886a9b78b5d78dce047fd7c6cc2` 为基线，后续合入官方 main 提交 `0129b35d5` 的短剧批产与发现广场。本地已提交基线为 `01c37426`，原工作区的 21 个修改文件和 7 个未跟踪源码文件保存于本地快照 `7123e4e5` 后，在 `codex/merge-upstream-v1.9.0` 独立工作树中合并。原分支和原工作区源码保留。
+
+## 已确认的取舍
+
+完整编号决策见仓库 `docs/plans/upstream-v1.9.0-conflicts.md`，本节说明当前版本的实际边界，历史整合记录保留当时的验证与授权范围。
+
+- 接入图片用量计费、专用图片/视频积分池、单账号限兑、团队与成员钱包、统一钱包历史；保留人民币支付、微积分、已出账快照、资金来源、库存限购、兑换码追溯、返利和消费去重。团队划拨不构成充值或返利。
+- 新增访问统计、请求协议、官方资源与推荐、MCP 四项独立管理权限；完整管理员自动具备，受限管理员须显式授权。邮件记录沿用邮件服务权限；渠道模型批量协议操作沿用渠道权限。
+- 技能采用官方管理员上传、GitHub 导入和管理规则，普通用户可读取和使用。精选包损坏采用官方严格错误行为；历史版本、安装引用、管理员已修改的内容不直接清空。
+- 接入个人助手形象、微信/OIDC、目录导入向导、协议发行版与新剪辑流程。保留邮箱优先、邀请关系原子绑定、资源归属和账号状态校验。
+- 创作对话云端同步包含 `pinned`、`titleEdited`，与标题共用元信息修订和冲突保护；保留 Markdown 导出、移动端历史抽屉、游客登录草稿和失败余额提示。
+- 通用模型参数按目标能力适配，未知私有参数保留并要求修正，提交时继续强校验；保留透明 PNG、原始 SVG 文件下载和独立 Midjourney 修正版。旧 Markdown、HTML、SVG、图表、图片对比节点按官方退役流程转为文本/预览；这不恢复旧节点渲染器。
+- 保留本地明暗主题、创作首页、公安备案、个人资料及套餐中心，不恢复可配置皮肤或独立 `/welcome` 页面。账号容量使用管理员配额，不恢复全站只读和独立存储扩容。
+- Agent 默认并发为 8，并保留会话上限、环境变量覆盖、独立容器与独立 Token；远端调用失败不回退内嵌执行。应用及灵感素材更新均使用 `yuanxin2023/open-ai-canvas` 的自有正式 Release，可使用镜像内置离线素材。
+- 资源被画布历史或 API 日志引用时拒绝删除；该保护同样覆盖普通用户的素材彻底删除、批量删除和回收站清理，返回引用来源并保留原文件及历史索引。其余允许删除的资源继续本地联动清理。删除画布保留 Agent 根任务和会话身份，禁止旧 ID 重建。
+- 异步媒体请求日志保留创建任务时的原始响应回执，轮询更新次数、状态、耗时与用量，不覆盖创建响应正文。
+
+## 迁移执行编号
+
+当前本地 Schema 为 **149**。历史 1–114 的编号、名称、校验和与既有迁移语义保持稳定；不将官方同号迁移写入这段历史。官方素材目录的独立账本为 `yingce_schema_migrations` 1–5，不搬移或重编号主账本；第 5 项追加会员字段。
+
+| 官方来源 | 本地执行 | 迁移名称 |
+| --- | --- | --- |
+| 90 | 115 | drama_draft_form |
+| 91 | 116 | email_logs_and_notifications |
+| 92 | 117 | drama_reference_controls |
+| 93 | 118 | ecommerce_round_history |
+| 94 | 119 | drama_cast_styles_import |
+| 95 | 120 | ark_private_asset_binding_identity |
+| 96 | 121 | canvas_unified_text_nodes |
+| 97 | 122 | channel_websites |
+| 98 | 123 | api_log_generation_content |
+| 99 | 124 | site_traffic_events |
+| 100 | 125 | agent_mcp_connections |
+| 101 | 126 | creation_conversation_history |
+| 102 | 127 | wechat_oauth |
+| 103 | 128 | mcp_tenant_boundaries |
+| 104 | 129 | agent_storage_limits |
+| 105 | 130 | image_usage_billing |
+| 106 | 131 | team_workspaces |
+| 107 | 132 | company_workgroups |
+| 108 | 133 | shared_workspace_content |
+| 109 | 134 | model_protocol_releases |
+| 110 | 135 | cloud_agent_history_archives |
+| 111 | 136 | redeem_batch_limits_and_capability_pools |
+| 112 | 137 | drama_cast_category |
+| 113 | 138 | drama_episode_rewrite_review |
+| 114 | 139 | api_log_protocol_snapshot |
+| 115 | 140 | drama_episode_novel_dialogue_mode |
+| 116 | 141 | drama_episode_source_windows |
+| 117 | 142 | drama_settings_presets |
+| 118 | 143 | drama_video_edit_points |
+| 119 | 144 | creative_mcp_market_templates |
+| 本地补充 | 145 | channel_catalog_provider_identity |
+| 本地补充 | 146 | creation_history_personal_metadata |
+| 120 | 147 | drama_batch_pipeline |
+| 121 | 148 | discover_canvases |
+| 本地修复 | 149 | channel_catalog_model_identity |
+
+145 补齐原已删除向导重新启用后的 `model_channels.catalog_provider_id`。146 为 `creation_conversations` 追加默认 false 的 `title_edited`、`pinned`，不重写现有标题或消息。新增列均检查是否已存在，以支持重复执行。
+
+147 增加短剧批产的镜号、参考顺序、延迟删除及自动重试字段；148 增加发现广场快照、点赞和同款任务，结构与数据边界见[数据库专题](./backend-database)。升级前须成组备份数据库与后端数据目录，在独立副本执行 `migrate-schema up` 和 `migrate-schema verify`，核对余额、冻结、支付、返利、资源及画布数据后再升级生产。回滚须恢复同一时间点的数据库及文件备份，不能仅回退旧镜像。
+
+149 修复正式发布检查发现的旧库缺列：为 `channel_models` 新增默认空字符串的 `catalog_model_key`，已存在时保留原值，不更改 1–148 的编号、名称、校验和或迁移实现。旧库转换与已执行至 148 的实例均通过同一迁移入口补齐字段。
+
+SQLite 转 PostgreSQL 工具同时复制主账本与独立目录账本的原始记录。空目标初始化核对新增 MCP 模板的固定种子身份，再清除当前事务生成的种子及临时账本；已有目标仍拒绝初始化清理。
+
+## 验证与交付边界
+
+以下结果为整合阶段记录，不代表当前发布提交的完整验证。v1.9.1 的最终推送前验证、PR Quality checks、镜像及附件发布状态以对应 PR 和 GitHub Actions 为准；待验收事项不因发布而自动标记通过。发布不自动执行服务器部署或生产数据库升级。
+
+由快照提交中的真实 Schema 114 源码生成 SQLite、PostgreSQL 各 local/upstream 两套夹具，保护 20 张表的原有列与记录，包括迁移账本、可用/冻结余额、账务流水、支付、兑换码、返利、资源与画布历史。四套夹具重复升级通过，受保护数据保持一致；独立目录账本缺失可恢复，校验和损坏明确拒绝且不改写原账本。
+
+前端完整测试 4,067 项通过、无失败和异步错误；生产构建、类型、lint、改动格式、Chrome 预演 E2E 75 项通过。云端历史 24 项同步、新后台权限、真实钱包、账号隔离、Agent 图片审批、技能管理、回收站引用保护及创建回执等专项通过。46 份文档语法及 OpenAPI 1,242 个引用检查通过；文档站缺少构建包配置，未执行 Next.js 构建。
+
+完整质量脚本在 Windows 原始结果为 14 项中 8 项失败，不能记为整体通过：其中前端测试问题已修复并完成整套复测，其余 7 项涉及 POSIX 权限、Shell、SQLite 文件占用和 Flock。Linux 后端全包执行后发现的旧断言及隔离配置缺项已逐项修复复测；更新器、离线素材工具与 PI 运行时 18 项在 Linux 通过。Docker 支付插件双架构运行门禁、golangci-lint 及当前 PostgreSQL/Redis 依赖用例未覆盖，详见冲突决策记录。
+
+上述整合阶段未进行真实支付、收费模型请求、浏览器业务验收、生产部署、现有业务库升级、推送、发布或版本标签创建。后续专项及待验收项目见 [待测试](../progress/pending-test)。独立 PostgreSQL 测试服务只承载合成夹具，不连接现有业务数据库。

@@ -13,7 +13,7 @@ import { canvasConnectionError, connectionInputSummary } from "@/lib/canvas/canv
 import { resolveCanvasConnectionTarget, type CanvasConnectionDropTarget as ConnectionDropTarget } from "@/lib/canvas/canvas-connection-hit";
 import { CANVAS_WHEEL_POPUP_SELECTOR } from "@/lib/canvas/canvas-wheel-intent";
 import { audioModelForConnectionInput } from "@/lib/model-selection";
-import { attachNodeToStoryboardRow, createCanvasNode, normalizeConnection, storyboardPromptTemplateMetadata, storyboardRowFromHandle, storyboardRowVideoPrompt } from "@/lib/canvas/canvas-project-domain";
+import { attachNodeToStoryboardRow, createCanvasNode, normalizeConnection, storyboardRowMediaDraft } from "@/lib/canvas/canvas-project-domain";
 import { canvasImageNodeDimensions } from "@/lib/canvas/canvas-reference-image-size";
 import { imageNodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 import { createCanvasDrawingFromImage } from "@/lib/canvas/canvas-drawing-storage";
@@ -280,8 +280,10 @@ export function useCanvasConnectionController({
             }
             const batchSourceNodeIds = pending.batchSourceNodeIds?.length ? Array.from(new Set(pending.batchSourceNodeIds)) : [];
             const batchSourceNodes = batchSourceNodeIds.map((nodeId) => nodesRef.current.find((node) => node.id === nodeId)).filter((node): node is CanvasNodeData => Boolean(node));
-            const storyboardRow = batchSourceNodeIds.length ? undefined : nodeType === CanvasNodeType.Video ? storyboardRowFromHandle(nodesRef.current, pending.connection.nodeId, pending.connection.handleId) : undefined;
-            const videoPrompt = storyboardRow ? storyboardRowVideoPrompt(storyboardRow) : "";
+            const connectionNode = nodesRef.current.find((node) => node.id === pending.connection.nodeId);
+            const storyboardRows = connectionNode?.type === CanvasNodeType.Script ? connectionNode.metadata?.storyboard?.rows || [] : [];
+            const storyboardRow = !batchSourceNodeIds.length && nodeType === CanvasNodeType.Video ? storyboardRows.find((row) => `row:${row.id}` === pending.connection.handleId) : undefined;
+            const videoDraft = storyboardRow ? storyboardRowMediaDraft(storyboardRow, storyboardRows, "video") : undefined;
             const sourceNode = pending.connection.handleType === "source" ? nodesRef.current.find((node) => node.id === pending.connection.nodeId) : undefined;
             const batchScriptPrompt = batchSourceNodes
                 .filter((node) => node.type === CanvasNodeType.Text)
@@ -315,11 +317,10 @@ export function useCanvasConnectionController({
                       ? { drawingEngine: defaultDrawingEngine }
                       : nodeType === CanvasNodeType.Script && scriptPrompt
                         ? { prompt: scriptPrompt, composerContent: scriptPrompt }
-                        : nodeType === CanvasNodeType.Video && storyboardRow
+                        : storyboardRow && videoDraft
                           ? {
-                                prompt: videoPrompt,
-                                composerContent: videoPrompt,
-                                ...storyboardPromptTemplateMetadata(storyboardRow, "video"),
+                                ...videoDraft,
+                                composerContent: videoDraft.prompt,
                                 generationMode: "video" as const,
                                 videoEditOperation: "text_to_video" as const,
                                 workflowKind: "shot" as const,

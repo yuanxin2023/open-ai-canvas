@@ -134,7 +134,7 @@ test("local covers render without a confirmation", async () => {
     expect(host.querySelector("img")?.getAttribute("src")).toBe("/inspiration-thumbs/local.webp");
 });
 test("external covers use native lazy loading without a click", async () => {
-    await render(<InspirationCover image="https://images.example/one.webp" />);
+    await render(<InspirationCover image="https://images.example/one.webp" defer />);
     expect(host.querySelector("img")?.getAttribute("src")).toBe("https://images.example/one.webp");
     expect(host.querySelector("img")?.getAttribute("loading")).toBe("lazy");
     expect(host.querySelector("img")?.getAttribute("decoding")).toBe("async");
@@ -142,7 +142,7 @@ test("external covers use native lazy loading without a click", async () => {
     expect(host.querySelector("button")).toBeNull();
 });
 test("a new external address remains lazy without another action", async () => {
-    await render(<InspirationCover image="https://images.example/two.webp" />);
+    await render(<InspirationCover image="https://images.example/two.webp" defer />);
     expect(host.querySelector("img")?.getAttribute("src")).toBe("https://images.example/two.webp");
     expect(host.querySelector("img")?.getAttribute("loading")).toBe("lazy");
     expect(host.querySelector("button")).toBeNull();

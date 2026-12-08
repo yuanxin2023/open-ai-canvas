@@ -1,13 +1,15 @@
 import type { ModelCapabilityChoice } from "@/components/model-protocol-picker";
 import type { FormInstance } from "antd";
-import { defaultModelCapabilityConfig, normalizeLegacyImageResolutionConfig, normalizeModelCapabilityConfig, type ModelCapabilityConfig } from "@/lib/model-capabilities";
-import { imagePresetForRatio, imageSizePresets } from "@/lib/image-size-presets";
-import { modelProtocolSupportsTokenBilling, type ModelProtocolDefinition } from "@/lib/model-protocols";
+import { defaultModelCapabilityConfig, normalizeLegacyImageResolutionConfig, normalizeModelCapabilityConfig, officialVideoCapabilityPreset, type ModelCapabilityConfig } from "@/lib/model-capabilities";
+import { imagePresetForRatio, imageSizePresets, imageResolutionTiers } from "@/lib/image-size-presets";
+import { definitionForRelease, modelProtocolSupportsTokenBilling, type ModelProtocolDefinition } from "@/lib/model-protocols";
 import type { ChannelModel } from "@/services/api/wallet";
 import type { ModelTag } from "@/lib/model-tags";
-import { initializeImageRatioDefaults, resolveImageParameters } from "@/lib/image-parameters";
+import { imageParameterAppliesTo, initializeImageRatioDefaults, resolveImageParameters, standardImageSizeEncoding } from "@/lib/image-parameters";
 import { findProtocolWorkflow, resolveWorkflowVideoScreenSpec } from "@/lib/video-screen-specs";
-import { defaultPriceTier, legacyPriceTierToForm, normalizeUpstreamModelKey, priceTierToForm, tokenRuleClockMinutes, type PriceTierFormValues, type TokenPriceRuleFormValues } from "./channel-model-price-tier-form";
+import { defaultPriceTier, legacyPriceTierToForm, normalizeUpstreamModelKey, priceTierToForm, skuSelectorFromForm, tokenRuleClockMinutes, type PriceTierFormValues, type TokenPriceRuleFormValues } from "./channel-model-price-tier-form";
+import { validImagePricingForm } from "@/lib/image-usage-pricing";
+import { priceSelectorProblems } from "./channel-model-templates";
 
 export type ChannelModelFormValues = {
     modelKey: string;
@@ -19,6 +21,7 @@ export type ChannelModelFormValues = {
     icon?: string;
     capability: ModelCapabilityChoice;
     protocol?: string;
+    protocolRelease?: string;
     priceTiers: PriceTierFormValues[];
     /** 仅视频模型：挂参考视频的请求是否按带参考视频价格另计费；新模型默认关闭。 */
     referenceVideoBilling: boolean;
@@ -28,6 +31,10 @@ export type ChannelModelFormValues = {
 };
 
 export type EditorSection = "identity" | "capabilities" | "pricing";
+
+export function opensModelParameters(model: Pick<ChannelModel, "capability" | "protocol"> | null) {
+    return Boolean(model?.protocol && (model.capability === "image" || model.capability === "video"));
+}
 
 export function replaceChannelModelFormValues(form: Pick<FormInstance<ChannelModelFormValues>, "setFieldsValue" | "setFieldValue">, values: ChannelModelFormValues) {
     const { capabilityConfig, ...fields } = values;
@@ -52,10 +59,24 @@ export function initialChannelModelValues(item: ChannelModel | null, protocols: 
                   const normalized = normalizeModelCapabilityConfig(rawCapabilityConfig);
                   return normalized.image ? { ...normalized, image: normalizeLegacyImageResolutionConfig(protocol, normalized.image) } : normalized;
               })();
-    const definitions = protocols.find((p) => p.value === protocol)?.imageParameters;
+    const family = protocols.find((p) => p.value === protocol);
+    const protocolRelease = item?.protocolRelease || family?.releases?.find((release) => release.current)?.sha256;
+    const target = definitionForRelease(family, protocolRelease);
+    if (capability === "video" && capabilityConfig?.video && target) {
+        const preset = !item?.capabilityConfig && officialVideoCapabilityPreset(protocol, upstreamModel, target);
+        capabilityConfig = { ...capabilityConfig, video: { ...(preset || capabilityConfig.video), modeLimits: target.videoModes?.[upstreamModel] } };
+    }
+    const definitions = target?.imageParameters;
     let capabilityMigrationError: string | undefined;
     try {
-        if (capabilityConfig?.image && capability === "image" && definitions) capabilityConfig = { ...capabilityConfig, image: resolveImageParameters(capabilityConfig.image, definitions, upstreamModel, protocol) };
+        if (capabilityConfig?.image && capability === "image" && (definitions || capabilityConfig.image.parameters || standardImageSizeEncoding(target?.create))) {
+            const image = capabilityConfig.image;
+            if (!item?.capabilityConfig?.image && protocol === "openai-image" && image.size.presets?.length) {
+                image.size.defaultTier = "1k";
+                image.size.values = ["auto", ...new Set(image.size.presets.map((preset) => preset.ratio))];
+            }
+            capabilityConfig = { ...capabilityConfig, image: resolveImageParameters(image, definitions || [], upstreamModel, protocol, target?.create) };
+        }
     } catch (error) {
         capabilityMigrationError = error instanceof Error ? error.message : "旧图片配置需要核对";
     }
@@ -76,6 +97,7 @@ export function initialChannelModelValues(item: ChannelModel | null, protocols: 
         icon: item?.icon || "",
         capability,
         protocol,
+        protocolRelease,
         priceTiers,
         capabilityMigrationError,
         referenceVideoBilling: capability === "video" && item?.referenceVideoBilling === true,
@@ -99,15 +121,18 @@ export function duplicateChannelModelValues(item: ChannelModel, protocols: Model
 export function changeChannelModelCapability(values: ChannelModelFormValues, protocols: ModelProtocolDefinition[]): ChannelModelFormValues {
     const capability = values.capability;
     const protocol = protocols.find((p) => p.value === values.protocol && p.capability === capability && p.enabled !== false)?.value || protocols.find((p) => p.capability === capability && p.enabled !== false)?.value;
-    const capabilityConfig = capability === "audio" ? undefined : defaultModelCapabilityConfig(protocol, values.providerModelKey?.trim() || values.modelKey.trim());
-    if (capabilityConfig?.image && protocols.find((p) => p.value === protocol)?.imageParameters) {
+    const upstreamModel = values.providerModelKey?.trim() || values.modelKey.trim();
+    const capabilityConfig = capability === "audio" ? undefined : defaultModelCapabilityConfig(protocol, upstreamModel);
+    const definitions = protocols.find((p) => p.value === protocol)?.imageParameters;
+    if (capabilityConfig?.image && definitions && (!definitions.length || definitions.some((field) => imageParameterAppliesTo(field, upstreamModel)))) {
         capabilityConfig.image.parameters = [];
-        if (!capabilityConfig.image.resolution.supported || !protocols.find((p) => p.value === protocol)?.imageParameters?.some((p) => p.name === "size" && p.encoding === "pixels" && !p.values?.length)) capabilityConfig.image.size.presets = undefined;
+        if (!capabilityConfig.image.resolution.supported || !definitions.some((p) => imageParameterAppliesTo(p, upstreamModel) && p.name === "size" && p.encoding === "pixels" && !p.values?.length)) capabilityConfig.image.size.presets = undefined;
     }
     return updateChannelModelUpstreamCapabilities(
         {
             ...values,
             protocol,
+            protocolRelease: values.protocol === protocol ? values.protocolRelease : protocols.find((p) => p.value === protocol)?.releases?.find((release) => release.current)?.sha256,
             capabilityConfig,
             priceTiers: values.priceTiers.map((tier) => ({
                 ...tier,
@@ -127,22 +152,31 @@ export function changeChannelModelCapability(values: ChannelModelFormValues, pro
 }
 
 export function changeChannelModelProtocol(values: ChannelModelFormValues, protocol: string, protocols: ModelProtocolDefinition[] = []): ChannelModelFormValues {
-    const capabilityConfig = values.capability === "audio" ? undefined : defaultModelCapabilityConfig(protocol, values.providerModelKey?.trim() || values.modelKey.trim());
-    if (capabilityConfig?.image && protocols.find((p) => p.value === protocol)?.imageParameters) {
-        capabilityConfig.image.parameters = [];
-        if (!capabilityConfig.image.resolution.supported || !protocols.find((p) => p.value === protocol)?.imageParameters?.some((p) => p.name === "size" && p.encoding === "pixels" && !p.values?.length)) capabilityConfig.image.size.presets = undefined;
-    }
     const next: ChannelModelFormValues = {
         ...values,
         protocol,
-        capabilityConfig,
-        priceTiers: values.capability === "image" ? values.priceTiers.map((tier) => ({ ...tier, imageResolution: "*", quality: "*", imageSelector: {} })) : values.priceTiers,
+        protocolRelease: protocols.find((p) => p.value === protocol)?.releases?.find((release) => release.current)?.sha256,
+        capabilityConfig: values.capabilityConfig || (values.capability === "audio" ? undefined : defaultModelCapabilityConfig(protocol, values.providerModelKey?.trim() || values.modelKey.trim())),
     };
-    return updateChannelModelUpstreamCapabilities(next, protocols);
+    const resolved = updateChannelModelUpstreamCapabilities(next, protocols);
+    if (values.capability === "image" && resolved.capabilityConfig?.image?.parameters && !values.capabilityConfig?.image?.parameters) {
+        return {
+            ...resolved,
+            priceTiers: values.priceTiers.map((tier) => {
+                const { operation: _operation, ...selector } = skuSelectorFromForm("image", tier, values.capabilityConfig);
+                return { ...tier, imageSelector: { ...selector, ...tier.imageSelector } };
+            }),
+        };
+    }
+    return resolved;
 }
 
 export function updateChannelModelUpstreamCapabilities(values: ChannelModelFormValues, protocols: ModelProtocolDefinition[] = []): ChannelModelFormValues {
-    const workflows = protocols.find((p) => p.value === values.protocol)?.workflows;
+    const target = definitionForRelease(
+        protocols.find((p) => p.value === values.protocol),
+        values.protocolRelease,
+    );
+    const workflows = target?.workflows;
     if (values.capability === "video" && workflows?.length) {
         // 工作流协议的画面规格必须写回表单；只在界面上投影会让保存提交旧协议的分辨率。
         const profile = values.capabilityConfig || defaultModelCapabilityConfig(values.protocol, values.providerModelKey || values.modelKey);
@@ -152,14 +186,19 @@ export function updateChannelModelUpstreamCapabilities(values: ChannelModelFormV
         if (JSON.stringify(video) === JSON.stringify(profile.video)) return values;
         return { ...values, capabilityConfig: { ...profile, video } };
     }
-    const definitions = protocols.find((p) => p.value === values.protocol)?.imageParameters;
-    if (values.capability === "image" && definitions) {
+    if (values.capability === "video" && values.capabilityConfig?.video && target) {
+        const video = values.capabilityConfig.video;
+        const modeLimits = target.videoModes?.[values.providerModelKey?.trim() || values.modelKey.trim()];
+        if (modeLimits !== video.modeLimits) return { ...values, capabilityConfig: { ...values.capabilityConfig, video: { ...video, modeLimits } } };
+    }
+    const definitions = target?.imageParameters;
+    if (values.capability === "image" && (definitions || values.capabilityConfig?.image?.parameters || standardImageSizeEncoding(target?.create))) {
         const profile = values.capabilityConfig || defaultModelCapabilityConfig(values.protocol, values.providerModelKey || values.modelKey);
         if (profile.image) {
             const fresh = profile.image.parameters?.length === 0;
             try {
-                const resolved = resolveImageParameters(profile.image, definitions, values.providerModelKey?.trim() || values.modelKey.trim(), values.protocol);
-                return { ...values, capabilityMigrationError: undefined, capabilityConfig: { ...profile, image: fresh ? initializeImageRatioDefaults(resolved, resolved.parameters!) : resolved } };
+                const resolved = resolveImageParameters(profile.image, definitions || [], values.providerModelKey?.trim() || values.modelKey.trim(), values.protocol, target?.create);
+                return { ...values, capabilityMigrationError: undefined, capabilityConfig: { ...profile, image: fresh ? initializeImageRatioDefaults(resolved, resolved.parameters!, undefined, undefined, values.protocol) : resolved } };
             } catch (error) {
                 return { ...values, capabilityMigrationError: error instanceof Error ? error.message : "旧图片配置需要核对" };
             }
@@ -189,28 +228,50 @@ export function validateChannelModelProtocol(capability: string, protocol: strin
     }
 }
 
-export function validateChannelModelPrices(values: Pick<ChannelModelFormValues, "capability" | "protocol" | "priceTiers" | "capabilityConfig"> & { referenceVideoBilling?: boolean }) {
+export class PriceTierIssue extends Error {
+    constructor(
+        readonly row: number,
+        message: string,
+    ) {
+        super(message);
+    }
+}
+
+export function validateChannelModelPrices(values: Pick<ChannelModelFormValues, "capability" | "protocol" | "priceTiers" | "capabilityConfig"> & { referenceVideoBilling?: boolean; protocols?: ModelProtocolDefinition[] }) {
     const { capability, protocol, priceTiers } = values;
     const referenceVideoBilling = capability === "video" && values.referenceVideoBilling === true;
     if (!priceTiers?.length) throw new Error("请至少配置一个价格档");
-    if (priceTiers.filter((tier) => tier.matchMode === "default").length > 1) throw new Error("只能配置一个所有规格统一价格");
+    const firstDefault = priceTiers.findIndex((tier) => tier.matchMode === "default");
+    const nextDefault = priceTiers.findIndex((tier, index) => index > firstDefault && tier.matchMode === "default");
+    if (nextDefault >= 0) throw new PriceTierIssue(nextDefault, "只能配置一个所有规格统一价格");
+    const selectorIssues = priceSelectorProblems(values);
+    if (selectorIssues.length) throw new PriceTierIssue(selectorIssues[0].row, selectorIssues.map((issue) => issue.message).join("；"));
     const operations: Record<string, string[]> = {
         text: ["text_generation"],
         image: ["text_to_image", "image_to_image"],
-        video: ["text_to_video", "image_to_video", "video_to_video"],
+        video: ["text_to_video", "image_to_video", "video_to_video", ...(values.capabilityConfig?.video?.processing ? ["enhance", "depth"] : [])],
         audio: [],
     };
     priceTiers.forEach((tier, index) => {
         const fail = (text: string) => {
-            throw new Error(`价格档 ${index + 1}：${text}`);
+            throw new PriceTierIssue(index, `价格档 ${index + 1}：${text}`);
         };
-        if (!["fixed_request", "per_second", "token"].includes(tier.billingMode)) fail("请选择计费方式");
+        if (!tier.matchMode) fail("请选择价格规则适用范围");
+        if (!["fixed_request", "per_second", "token", "image_usage"].includes(tier.billingMode)) fail("请选择计费方式");
+        if (tier.billingMode === "image_usage" && (capability !== "image" || !validImagePricingForm(tier.imagePricing))) fail("请配置完整有效的图片用量价格");
+        if (tier.billingMode === "image_usage" && tier.costConfigured && !validImagePricingForm(tier.costImagePricing)) fail("请配置完整有效的图片用量成本价");
         if (tier.billingMode === "per_second" && capability !== "video" && capability !== "audio") fail("按秒计费仅支持视频或音频，请重新选择计费方式并核对价格");
         if (tier.billingMode === "token" && !modelProtocolSupportsTokenBilling(capability, protocol)) fail("当前模型能力不支持 Token 计费，请重新选择计费方式并核对价格");
         if (tier.matchMode === "advanced") {
             if (tier.operation && tier.operation !== "*" && !operations[capability]?.includes(tier.operation)) fail("生成方式与模型能力不匹配");
             const specific = (value: string | undefined) => Boolean(value && value !== "*");
             const image = values.capabilityConfig?.image;
+            if (!tier.operation) fail("请选择生成方式");
+            if (capability === "video" && !tier.resolution) fail("请选择分辨率");
+            if (capability === "image" && image && !image.parameters) {
+                if ((image.resolution.supported || imageResolutionTiers(image).length) && !tier.imageResolution) fail("请选择上游分辨率");
+                if (image.quality.supported && !tier.quality) fail("请选择画质");
+            }
             const imageCondition =
                 Object.values(tier.imageSelector || {}).some(specific) ||
                 (image?.resolution.supported !== false && specific(tier.imageResolution)) ||
@@ -224,17 +285,33 @@ export function validateChannelModelPrices(values: Pick<ChannelModelFormValues, 
             ))
                 fail("规格价格至少需要一个匹配条件；统一价格请选择默认价格");
         }
-        const prices = tier.billingMode !== "token" ? [tier.unitPrice] : capability === "video" ? [tier.outputTokenPrice] : [tier.inputTokenPrice, tier.outputTokenPrice, tier.cachedTokenPrice, tier.cacheWriteTokenPrice ?? 0];
-        if (prices.some((price) => typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1_000_000)) fail("积分价格必须是 0 到 1000000 之间的有效数值");
-        if (tier.billingMode === "token" && capability === "video" && tier.outputTokenPrice < 0.01) fail("视频 Token 价格必须至少为 0.01");
+        const prices =
+            tier.billingMode === "image_usage"
+                ? []
+                : tier.billingMode !== "token"
+                  ? [tier.unitPrice]
+                  : capability === "video"
+                    ? [tier.outputTokenPrice]
+                    : [tier.inputTokenPrice, tier.outputTokenPrice, tier.cachedTokenPrice, tier.cacheWriteTokenPrice === undefined ? 0 : tier.cacheWriteTokenPrice];
+        const unconfigured = tier.priceConfigured === false && tier.enabled === false;
+        if (prices.some((price) => !(unconfigured && (price === null || price === undefined)) && (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1_000_000)))
+            fail("积分价格必须是 0 到 1000000 之间的有效数值；空金额未配置，不能启用");
+        if (!unconfigured && tier.billingMode === "token" && capability === "video" && (typeof tier.outputTokenPrice !== "number" || tier.outputTokenPrice < 0.01)) fail("视频 Token 价格必须至少为 0.01");
         if (referenceVideoBilling && tier.priceConfigured !== false && tier.enabled !== false && (tier.billingMode === "per_second" || tier.billingMode === "token")) {
             const [base, reference] = tier.billingMode === "per_second" ? [tier.unitPrice, tier.referenceVideoUnitPrice] : [tier.outputTokenPrice, tier.referenceVideoOutputTokenPrice];
             if (typeof reference !== "number" || !Number.isFinite(reference) || reference < 0 || reference > 1_000_000) fail("带参考视频的价格必须是 0 到 1000000 之间的有效数值");
             // 与后端一致：基础价收费时带参考视频价不能为 0，避免挂参考视频反而免费。
-            if (base > 0 && reference === 0) fail("已开启参考视频计费，请填写带参考视频的价格");
+            if (typeof base === "number" && base > 0 && reference === 0) fail("已开启参考视频计费，请填写带参考视频的价格");
         }
         if (tier.costConfigured) {
-            const costs = tier.billingMode !== "token" ? [tier.costUnitPrice] : capability === "video" ? [tier.costOutputTokenPrice] : [tier.costInputTokenPrice, tier.costOutputTokenPrice, tier.costCachedTokenPrice, tier.costCacheWriteTokenPrice ?? 0];
+            const costs =
+                tier.billingMode === "image_usage"
+                    ? []
+                    : tier.billingMode !== "token"
+                      ? [tier.costUnitPrice]
+                      : capability === "video"
+                        ? [tier.costOutputTokenPrice]
+                        : [tier.costInputTokenPrice, tier.costOutputTokenPrice, tier.costCachedTokenPrice, tier.costCacheWriteTokenPrice ?? 0];
             if (costs.some((price) => typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1_000_000)) fail("积分成本价必须是 0 到 1000000 之间的有效数值");
             if (referenceVideoBilling && tier.priceConfigured !== false && tier.enabled !== false && (tier.billingMode === "per_second" || tier.billingMode === "token")) {
                 const [baseCost, referenceCost] = tier.billingMode === "per_second" ? [tier.costUnitPrice, tier.costReferenceVideoUnitPrice] : [tier.costOutputTokenPrice, tier.costReferenceVideoOutputTokenPrice];

@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Configure the development environment first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure the development environment first}
+      POSTGRES_DB: ${POSTGRES_DB:?Configure the development environment first}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 600s
+    restart: unless-stopped
+    stop_grace_period: 10m
+  redis:
+    image: redis:7.4-alpine
+    command: [redis-server, --appendonly, 'yes', --appendfsync, everysec]
+    ports:
+      - "127.0.0.1:${CANVAS_REDIS_HOST_PORT:-56379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    stop_grace_period: 2m
+volumes:
+  postgres-data:
+    external: true
+    name: open-ai-canvas-dev-postgres-data
+  redis-data:
+    external: true
+    name: open-ai-canvas-dev-redis-data

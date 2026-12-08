@@ -41,6 +41,7 @@ function fieldLabel(key: string, nodeType: string): string {
 }
 
 function operation(value: unknown): AgentApprovalPreviewOperation | null {
+    if (value === "update_drama_shot" || value === "update_drama_settings" || value === "update_channel" || value === "create_canvas" || value === "page_control") return value;
     return value === "add_node" ||
         value === "update_node" ||
         value === "connect_nodes" ||
@@ -52,9 +53,16 @@ function operation(value: unknown): AgentApprovalPreviewOperation | null {
         value === "edit_storyboard" ||
         value === "create_character" ||
         value === "plan_step" ||
-        value === "adopt_drama_media"
+        value === "adopt_drama_media" ||
+        value === "previs_scene_create" ||
+        value === "previs_apply_patch"
         ? value
         : null;
+}
+
+/** 世界引擎审批项的 nodeId 是场景 ID，不是画布节点：不能当成「定位到画布节点」的目标。 */
+function isPrevisOperation(value: AgentApprovalPreviewOperation) {
+    return value === "previs_scene_create" || value === "previs_apply_patch";
 }
 
 function normalizeServerPreview(value: unknown): AgentApprovalPresentation | null {
@@ -69,7 +77,7 @@ function normalizeServerPreview(value: unknown): AgentApprovalPresentation | nul
         if (!item || !op || !summary) continue;
         items.push({
             operation: op,
-            nodeId: text(item.nodeId, 120) || undefined,
+            nodeId: isPrevisOperation(op) ? undefined : text(item.nodeId, 120) || undefined,
             nodeTitle: text(item.nodeTitle, 120) || undefined,
             resultTitle: text(item.resultTitle, 120) || undefined,
             nodeType: text(item.nodeType, 32) || undefined,
@@ -83,9 +91,10 @@ function normalizeServerPreview(value: unknown): AgentApprovalPresentation | nul
                       .filter(Boolean)
                       .slice(0, 12)
                 : undefined,
+            // 分镜预览包含最长 2000 字的修改前后值，审批必须能看完实际将保存的内容。
             details: Array.isArray(item.details)
                 ? item.details
-                      .map((detail) => text(detail, 180))
+                      .map((detail) => text(detail, op === "update_drama_shot" ? 8400 : 180))
                       .filter(Boolean)
                       .slice(0, 12)
                 : undefined,

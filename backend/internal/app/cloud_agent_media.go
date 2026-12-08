@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,7 +38,7 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 			if !cloudAgentVideoCatalogMatches(intent, m.CapabilitySpec.Operations, "") {
 				continue
 			}
-			items = append(items, map[string]any{"name": m.Name, "capability": m.Capability, "selection": map[string]any{"logicalModelId": m.ID}, "priceLabel": m.PriceLabel, "priceTiers": m.PriceTiers, "options": m.CapabilitySpec, "profiles": m.CapabilityProfiles, "defaults": m.DefaultOptions})
+			items = append(items, map[string]any{"name": m.Name, "capability": m.Capability, "selection": map[string]any{"logicalModelId": m.ID}, "priceLabel": m.PriceLabel, "priceTiers": cloudAgentPriceTiersWithCredits(m.PriceTiers), "options": m.CapabilitySpec, "profiles": m.CapabilityProfiles, "defaults": m.DefaultOptions})
 		}
 	}
 	for _, channel := range catalog.Channels {
@@ -48,7 +50,7 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 						continue
 					}
 				}
-				items = append(items, map[string]any{"name": m.DisplayName, "capability": m.Capability, "selection": map[string]any{"channelId": channel.ID, "channelModelKey": m.ModelKey}, "priceLabel": m.PriceLabel, "priceTiers": m.PriceTiers, "options": m.CapabilityConfig, "defaults": m.DefaultOptions})
+				items = append(items, map[string]any{"name": m.DisplayName, "capability": m.Capability, "selection": map[string]any{"channelId": channel.ID, "channelModelKey": m.ModelKey}, "priceLabel": m.PriceLabel, "priceTiers": cloudAgentChannelPriceTiersWithCredits(m.PriceTiers), "options": m.CapabilityConfig, "defaults": m.DefaultOptions})
 			}
 		}
 	}
@@ -62,16 +64,47 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 	}
 	return map[string]any{
 		"source": catalog.Source, "models": items, "intent": intent,
+		"pricingUnit":        "credits",
+		"pricingScale":       CreditScale,
+		"pricingGuidance":    "所有价格字段 unitPriceMicrocredits 和 Token 单价均为微积分；1 积分 = 1,000,000 微积分。优先使用每个价格档的 priceCredits，不要自行猜测或移动小数点。报价、预算和用户回复统一使用 priceCredits / 积分。",
 		"generationGuidance": "复制 generationArguments，补 prompt 和 referenceNodeIds 即可；续用草稿传 nodeId，新节点 ID/标题/连线交执行器。规格默认省略；用户本轮要求改变时传支持值与 configurationChange，其他已有配置继承。不要传 parameters、binding、count 或 image_to_image。",
 	}, nil
+}
+
+func cloudAgentPriceTiersWithCredits(tiers []PublicLogicalModelPriceTier) []PublicLogicalModelPriceTier {
+	result := make([]PublicLogicalModelPriceTier, len(tiers))
+	copy(result, tiers)
+	for i := range result {
+		result[i].UnitPriceCredits = formatCreditAmount(result[i].UnitPriceMicrocredits)
+		result[i].InputTokenPriceCredits = formatCreditAmount(result[i].InputTokenPriceMicrocredits)
+		result[i].OutputTokenPriceCredits = formatCreditAmount(result[i].OutputTokenPriceMicrocredits)
+		result[i].CachedTokenPriceCredits = formatCreditAmount(result[i].CachedTokenPriceMicrocredits)
+		result[i].CacheWriteTokenPriceCredits = formatCreditAmount(result[i].CacheWriteTokenPriceMicrocredits)
+	}
+	return result
+}
+
+func cloudAgentChannelPriceTiersWithCredits(tiers []PublicChannelModelPriceTier) []PublicChannelModelPriceTier {
+	result := make([]PublicChannelModelPriceTier, len(tiers))
+	copy(result, tiers)
+	for i := range result {
+		result[i].UnitPriceCredits = formatCreditAmount(result[i].UnitPriceMicrocredits)
+		result[i].InputTokenPriceCredits = formatCreditAmount(result[i].InputTokenPriceMicrocredits)
+		result[i].OutputTokenPriceCredits = formatCreditAmount(result[i].OutputTokenPriceMicrocredits)
+		result[i].CachedTokenPriceCredits = formatCreditAmount(result[i].CachedTokenPriceMicrocredits)
+		result[i].CacheWriteTokenPriceCredits = formatCreditAmount(result[i].CacheWriteTokenPriceMicrocredits)
+	}
+	return result
 }
 
 // Resolve actual canvas resources before filtering the shared catalog. Counts
 // supplied by the model must not replace resource ownership/readiness checks.
 func (s *Service) cloudAgentModelIntent(userID, canvasID, arguments string) (*ModelRequestIntent, error) {
 	var a struct {
-		Mode             string   `json:"mode"`
-		ReferenceNodeIDs []string `json:"referenceNodeIds"`
+		Mode               string                        `json:"mode"`
+		AudioMode          string                        `json:"audioMode"`
+		AudioVoiceBindings []cloudAgentAudioVoiceBinding `json:"audioVoiceBindings"`
+		ReferenceNodeIDs   []string                      `json:"referenceNodeIds"`
 	}
 	if err := decodeCloudAgentJSONObject(arguments, &a); err != nil {
 		return nil, BadAuthRequest("模型查询参数无效")
@@ -101,23 +134,36 @@ func (s *Service) cloudAgentModelIntent(userID, canvasID, arguments string) (*Mo
 			return nil, BadAuthRequest("参考节点不存在或重复")
 		}
 		seen[id] = true
-		ref, field, err := cloudAgentMediaReference(s.repo, userID, canvas.ProjectID, nodes[id])
+		ref, field, err := cloudAgentMediaReference(s.repo, userID, canvas.ProjectID, nodes[id], a.Mode)
 		if err != nil {
 			return nil, err
 		}
 		list, _ := refs[field].([]any)
 		refs[field] = append(list, ref)
 	}
-	if err := validateCloudAgentMediaReferences(a.Mode, refs); err != nil {
+	if err := validateCloudAgentMediaReferences(a.Mode, refs, a.AudioMode, a.AudioVoiceBindings); err != nil {
 		return nil, err
 	}
 	refs["mode"] = a.Mode
 	operation := cloudAgentMediaOperation(a.Mode, refs)
+	if a.Mode == "audio" && lenAnySlice(refs["referenceAudios"]) > 0 && a.AudioMode != "tts" {
+		operation = "unified_edit"
+	}
 	if a.Mode == "video" {
 		// 查询目录时尚未选择模型；先按真实输入筛选，再按各模型的操作合同匹配。
 		operation = ""
 	}
 	intent := ModelRequestIntentFromTaskInput(refs, "canvas_"+a.Mode, operation)
+	if a.Mode == "audio" {
+		mode := a.AudioMode
+		if mode == "" && lenAnySlice(refs["referenceAudios"]) > 0 {
+			mode = "unified_edit"
+		}
+		if mode == "" {
+			mode = "tts"
+		}
+		intent.Options["audioMode"] = mode
+	}
 	return &intent, nil
 }
 
@@ -128,6 +174,8 @@ type cloudAgentMediaArgs struct {
 	CharacterVersions          map[string]string                   `json:"-"`
 	CharacterLabels            []string                            `json:"-"`
 	Mode                       string                              `json:"mode"`
+	AudioMode                  string                              `json:"audioMode"`
+	AudioVoiceBindings         []cloudAgentAudioVoiceBinding       `json:"audioVoiceBindings"`
 	Prompt                     string                              `json:"prompt"`
 	LogicalModelID             string                              `json:"logicalModelId"`
 	ChannelID                  string                              `json:"channelId"`
@@ -148,6 +196,14 @@ type cloudAgentMediaArgs struct {
 	SourceNodeID               string                              `json:"sourceNodeId"`
 	ReferenceNodeIDs           []string                            `json:"referenceNodeIds"`
 	ReferenceTransientIDs      []string                            `json:"referenceTransientIds"`
+	VideoTarget                *cloudAgentDramaVideoTarget         `json:"videoTarget,omitempty"`
+	dramaVideo                 *cloudAgentDramaVideoBasis
+	dramaService               *Service
+}
+
+type cloudAgentAudioVoiceBinding struct {
+	CharacterNodeID string `json:"characterNodeId"`
+	AudioNodeID     string `json:"audioNodeId"`
 }
 
 type cloudAgentMediaPlan struct {
@@ -159,23 +215,102 @@ type cloudAgentMediaPlan struct {
 	Prepared *cloudAgentPreparedMedia `json:"-"`
 }
 
-// A resumed draft's incoming edges must describe the new approved inputs,
-// rather than retaining references removed from the generation request.
-func cloudAgentMediaConnections(edges []map[string]any, a cloudAgentMediaArgs) []map[string]any {
-	incoming := map[string]map[string]any{}
-	result := make([]map[string]any, 0, len(edges))
-	for _, edge := range edges {
-		if stringValue(edge["toNodeId"]) != a.NodeID {
-			result = append(result, edge)
-		} else {
-			incoming[stringValue(edge["fromNodeId"])] = edge
+type cloudAgentStoryboardOutput struct {
+	scriptID string
+	rowID    string
+}
+
+func cloudAgentBoundStoryboardOutputs(doc map[string]any, a cloudAgentMediaArgs) []cloudAgentStoryboardOutput {
+	if a.Mode != "image" && a.Mode != "video" {
+		return nil
+	}
+	var outputs []cloudAgentStoryboardOutput
+	for _, node := range creationMaps(doc["nodes"]) {
+		if node["type"] != "script" {
+			continue
+		}
+		metadata, _ := node["metadata"].(map[string]any)
+		storyboard, _ := metadata["storyboard"].(map[string]any)
+		for _, row := range creationMaps(storyboard["rows"]) {
+			if rowID := stringValue(row["id"]); rowID != "" && row[a.Mode+"NodeId"] == a.NodeID {
+				outputs = append(outputs, cloudAgentStoryboardOutput{stringValue(node["id"]), rowID})
+			}
 		}
 	}
-	for _, id := range append(append([]string{}, a.ReferenceNodeIDs...), a.SourceNodeID) {
-		if edge := incoming[id]; edge != nil {
+	return outputs
+}
+
+func cloudAgentMediaConnections(doc map[string]any, a cloudAgentMediaArgs) []map[string]any {
+	type inputEdge struct {
+		edge     map[string]any
+		position int
+	}
+	edges := creationMaps(doc["connections"])
+	incoming := map[string]inputEdge{}
+	outputs := map[cloudAgentStoryboardOutput]bool{}
+	linked := map[string]bool{}
+	result := make([]map[string]any, 0, len(edges))
+	for position, edge := range edges {
+		if stringValue(edge["toNodeId"]) != a.NodeID {
 			result = append(result, edge)
-			delete(incoming, id)
+			continue
 		}
+		from := stringValue(edge["fromNodeId"])
+		handle := stringValue(edge["fromHandleId"])
+		rowID, rowHandle := strings.CutPrefix(handle, "row:")
+		switch {
+		case rowHandle || edge["relation"] == "storyboard-output":
+			if rowHandle && rowID != "" {
+				edge = maps.Clone(edge)
+				edge["relation"], edge["storyboardRowId"] = "storyboard-output", rowID
+			} else {
+				rowID = stringValue(edge["storyboardRowId"])
+			}
+			outputs[cloudAgentStoryboardOutput{from, rowID}] = true
+		case handle == "storyboard:context" || edge["relation"] == "batch-output":
+		default:
+			incoming[from] = inputEdge{edge, position}
+			continue
+		}
+		linked[from] = true
+		result = append(result, edge)
+	}
+	for _, output := range cloudAgentBoundStoryboardOutputs(doc, a) {
+		if !outputs[output] {
+			result = append(result, map[string]any{"fromNodeId": output.scriptID, "toNodeId": a.NodeID, "fromHandleId": "row:" + output.rowID, "relation": "storyboard-output", "storyboardRowId": output.rowID})
+			outputs[output], linked[output.scriptID] = true, true
+		}
+	}
+	var rowID string
+	if len(outputs) == 1 {
+		for key := range outputs {
+			rowID = key.rowID
+		}
+	}
+	lastPosition := -1
+	for index, from := range append(slices.Clone(a.ReferenceNodeIDs), a.SourceNodeID) {
+		if from == "" || linked[from] {
+			continue
+		}
+		linked[from] = true
+		input := incoming[from]
+		edge := maps.Clone(input.edge)
+		isReference := index < len(a.ReferenceNodeIDs)
+		if edge == nil || (!isReference && edge["relation"] == "storyboard-asset-reference") {
+			edge = map[string]any{"fromNodeId": from, "toNodeId": a.NodeID}
+		}
+		if isReference && rowID != "" && edge["relation"] == nil {
+			edge["relation"], edge["storyboardRowId"] = "storyboard-asset-reference", rowID
+		}
+		if edge["id"] == nil {
+			lastPosition = len(edges)
+		} else if input.position < lastPosition {
+			edge["id"] = "agent-" + newID()
+			lastPosition = len(edges)
+		} else {
+			lastPosition = input.position
+		}
+		result = append(result, edge)
 	}
 	return result
 }
@@ -351,7 +486,7 @@ func cloudAgentWrapMediaAdmissionError(err error) error {
 	}
 }
 
-func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID string, args cloudAgentMediaArgs, transient ...map[string]cloudAgentTransientReference) (*model.CanvasProject, map[string]any, map[string]any, error) {
+func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID string, args *cloudAgentMediaArgs, transient ...map[string]cloudAgentTransientReference) (*model.CanvasProject, map[string]any, map[string]any, error) {
 	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -360,9 +495,16 @@ func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID strin
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	nodes, err := creationObjects(doc["nodes"])
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := cloudAgentResolveDramaVideo(repo, canvas, nodes, args); err != nil {
+		return nil, nil, nil, err
+	}
 	unchanged := args.SnapshotHash != "" && (cloudAgentCanvasHash(doc) == args.SnapshotHash || cloudAgentMediaContentHash(doc) == args.SnapshotHash)
 	if args.Prepared != nil {
-		dependency, err := cloudAgentMediaDependencyHash(doc, args)
+		dependency, err := cloudAgentMediaDependencyHash(doc, *args)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -374,10 +516,6 @@ func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID strin
 			Reason: "snapshot_conflict",
 			NodeID: args.NodeID,
 		}
-	}
-	nodes, err := creationObjects(doc["nodes"])
-	if err != nil {
-		return nil, nil, nil, err
 	}
 	existing := nodes[args.NodeID]
 	existingMeta, _ := existing["metadata"].(map[string]any)
@@ -424,50 +562,32 @@ func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID strin
 	// canvas_apply_ops. The old implementation only checked that references
 	// existed, which allowed invalid edges (for example frame -> image) to be
 	// smuggled in through generate_media.
-	prospectiveConnections := cloudAgentMediaConnections(creationMaps(doc["connections"]), args)
-	target := existing
-	if target == nil {
-		target = map[string]any{"id": args.NodeID, "type": targetDescriptor.Type}
-	}
-	prospectiveNodes := make([]map[string]any, 0, len(nodes)+1)
-	for _, node := range nodes {
-		prospectiveNodes = append(prospectiveNodes, node)
-	}
+	plannedConnections := cloudAgentMediaConnections(doc, *args)
+	prospectiveNodes := creationMaps(doc["nodes"])
 	if existing == nil {
-		prospectiveNodes = append(prospectiveNodes, target)
+		prospectiveNodes = append(prospectiveNodes, map[string]any{"id": args.NodeID, "type": targetDescriptor.Type})
 	}
-	type prospectiveSource struct {
-		id    string
-		field string
+	prospectiveConnections := make([]map[string]any, 0, len(plannedConnections))
+	for _, edge := range plannedConnections {
+		if edge["id"] != nil {
+			prospectiveConnections = append(prospectiveConnections, edge)
+		}
 	}
-	prospectiveSources := make([]prospectiveSource, 0, len(args.ReferenceNodeIDs)+1)
-	for i, id := range args.ReferenceNodeIDs {
-		prospectiveSources = append(prospectiveSources, prospectiveSource{id: id, field: fmt.Sprintf("referenceNodeIds[%d]", i)})
-	}
-	if args.SourceNodeID != "" {
-		prospectiveSources = append(prospectiveSources, prospectiveSource{id: args.SourceNodeID, field: "sourceNodeId"})
-	}
-	prospectiveSeen := map[string]bool{}
-	for _, source := range prospectiveSources {
-		sourceID := source.id
-		if sourceID == "" || prospectiveSeen[sourceID] {
+	for _, edge := range plannedConnections {
+		if edge["id"] != nil {
 			continue
 		}
-		prospectiveSeen[sourceID] = true
-		alreadyConnected := false
-		for _, edge := range prospectiveConnections {
-			if stringValue(edge["fromNodeId"]) == sourceID && stringValue(edge["toNodeId"]) == args.NodeID {
-				alreadyConnected = true
-				break
+		sourceID := stringValue(edge["fromNodeId"])
+		if err := validateCloudAgentConnectionWithHandles(prospectiveNodes, sourceID, args.NodeID, stringValue(edge["fromHandleId"]), stringValue(edge["toHandleId"]), prospectiveConnections); err != nil {
+			field := "nodeId"
+			if index := slices.Index(args.ReferenceNodeIDs, sourceID); index >= 0 {
+				field = fmt.Sprintf("referenceNodeIds[%d]", index)
+			} else if sourceID == args.SourceNodeID {
+				field = "sourceNodeId"
 			}
+			return nil, nil, nil, cloudAgentFieldError(field, "invalid_connection", cloudAgentSafeToolError(err))
 		}
-		if alreadyConnected {
-			continue
-		}
-		if err := validateCloudAgentConnection(prospectiveNodes, sourceID, args.NodeID, prospectiveConnections); err != nil {
-			return nil, nil, nil, cloudAgentFieldError(source.field, "invalid_connection", cloudAgentSafeToolError(err))
-		}
-		prospectiveConnections = append(prospectiveConnections, map[string]any{"fromNodeId": sourceID, "toNodeId": args.NodeID})
+		prospectiveConnections = append(prospectiveConnections, edge)
 	}
 	if args.Prepared != nil {
 		refs, err := cloudAgentPreparedReferences(repo, userID, args.Prepared)
@@ -485,7 +605,7 @@ func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID strin
 				return nil, nil, nil, cloudAgentFieldError(fmt.Sprintf("referenceNodeIds[%d]", i), "invalid_value", "referenceNodeIds 仅接受受支持的媒体参考节点；文本来源请改用 sourceNodeId")
 			}
 		}
-		ref, payloadField, e := cloudAgentMediaReference(repo, userID, canvas.ProjectID, nodes[id])
+		ref, payloadField, e := cloudAgentMediaReference(repo, userID, canvas.ProjectID, nodes[id], args.Mode)
 		if e != nil {
 			return nil, nil, nil, e
 		}
@@ -615,7 +735,7 @@ func validateCloudAgentMediaBudget(a cloudAgentMediaArgs, state *cloudAgentRunti
 	return nil
 }
 
-func validateCloudAgentMediaReferences(mode string, refs map[string]any) error {
+func validateCloudAgentMediaReferences(mode string, refs map[string]any, audioMode string, bindings []cloudAgentAudioVoiceBinding) error {
 	imageCount := lenAnySlice(refs["referenceImages"])
 	videoCount := lenAnySlice(refs["referenceVideos"])
 	audioCount := lenAnySlice(refs["referenceAudios"])
@@ -625,6 +745,18 @@ func validateCloudAgentMediaReferences(mode string, refs map[string]any) error {
 			return cloudAgentFieldError("referenceNodeIds", "invalid_combination", "图片生成仅支持图片参考资产；请移除视频或音频引用")
 		}
 	case "audio":
+		if audioMode != "" && audioMode != "tts" && audioMode != "unified_edit" {
+			return cloudAgentFieldError("audioMode", "invalid_value", "音频模式仅支持 tts 或 unified_edit")
+		}
+		if audioMode == "tts" && audioCount > 0 {
+			return cloudAgentFieldError("audioMode", "invalid_combination", "文本朗读不使用参考音频；请移除音频引用或改用全能配音，避免参考关系不明确")
+		}
+		if audioMode == "unified_edit" && audioCount == 0 {
+			return cloudAgentFieldError("referenceNodeIds", "required", "全能配音必须连接参考音频；请先选择音频节点")
+		}
+		if audioMode != "unified_edit" && len(bindings) > 0 {
+			return cloudAgentFieldError("audioVoiceBindings", "invalid_combination", "角色音色对应仅在明确的全能配音模式下使用")
+		}
 		if videoCount > 0 {
 			return cloudAgentFieldError("referenceNodeIds", "invalid_combination", "音频生成不能使用参考视频；请移除视频引用")
 		}
@@ -734,11 +866,12 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 	if err := s.fillCloudAgentMediaSnapshotHash(run.UserID, state.Request.CanvasID, &a); err != nil {
 		return CreateTaskRequest{}, nil, err
 	}
-	if err := validateCloudAgentMediaShape(a, state); err != nil {
+	a.dramaService = s
+	canvas, doc, refs, err := cloudAgentMediaDocument(s.repo, run.UserID, state.Request.CanvasID, &a, state.TransientReferences)
+	if err != nil {
 		return CreateTaskRequest{}, nil, err
 	}
-	canvas, doc, refs, err := cloudAgentMediaDocument(s.repo, run.UserID, state.Request.CanvasID, a, state.TransientReferences)
-	if err != nil {
+	if err := validateCloudAgentMediaShape(a, state); err != nil {
 		return CreateTaskRequest{}, nil, err
 	}
 	if a.Prepared == nil && state.Approval == nil {
@@ -773,6 +906,16 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 	}
 	if a.Prepared != nil {
 		a.Prompt = stringValue(a.Prepared.Input["prompt"])
+		if preparedConfig, ok := a.Prepared.Input["config"].(map[string]any); ok && a.AudioMode == "" {
+			a.AudioMode = stringValue(preparedConfig["audioMode"])
+		}
+		if len(a.AudioVoiceBindings) == 0 {
+			if encoded, marshalErr := json.Marshal(a.Prepared.Input["audioVoiceBindings"]); marshalErr == nil {
+				if unmarshalErr := json.Unmarshal(encoded, &a.AudioVoiceBindings); unmarshalErr != nil {
+					return CreateTaskRequest{}, nil, cloudAgentFieldError("audioVoiceBindings", "invalid_value", "已批准的角色音色对应无法恢复，请重新审批")
+				}
+			}
+		}
 	} else {
 		for _, id := range append(append([]string{}, a.ReferenceNodeIDs...), a.SourceNodeID) {
 			if character := characters[id]; character != nil {
@@ -788,6 +931,12 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 		if err != nil {
 			return CreateTaskRequest{}, nil, err
 		}
+		if a.Mode == "audio" {
+			a.Prompt, err = compileCloudAgentAudioVoiceBindings(a.Prompt, a.AudioVoiceBindings, refs)
+			if err != nil {
+				return CreateTaskRequest{}, nil, err
+			}
+		}
 	}
 	spec, err := cloudAgentGenerationSpec(a, refs, nil)
 	if err != nil {
@@ -801,6 +950,9 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 		config["videoArkPrivateAssetUpload"] = strconv.FormatBool(*a.VideoArkPrivateAssetUpload)
 	}
 	metadata := map[string]any{"nodeId": a.NodeID, "source": "cloud_agent"}
+	if a.Mode == "audio" && len(a.AudioVoiceBindings) > 0 {
+		metadata["audioVoiceBindings"] = a.AudioVoiceBindings
+	}
 	// 首尾帧是结构化输入，不能只写进提示词；复用画布提交任务时的字段。
 	if a.VideoStartFrameNodeID != "" {
 		metadata["videoStartFrameNodeId"] = a.VideoStartFrameNodeID
@@ -826,7 +978,7 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 			if voiceKey == "" {
 				continue
 			}
-			if strings.TrimSpace(stringValue(config["audioVoice"])) == "" {
+			if a.AudioMode != "unified_edit" && strings.TrimSpace(stringValue(config["audioVoice"])) == "" {
 				config["audioVoice"] = voiceKey
 			}
 			if strings.TrimSpace(stringValue(config["audioInstructions"])) == "" && strings.TrimSpace(voice.Instructions) != "" {
@@ -838,7 +990,10 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 	}
 	input := refs
 	input["mode"], input["prompt"], input["config"] = a.Mode, a.Prompt, config
-	if err := validateCloudAgentMediaReferences(a.Mode, refs); err != nil {
+	if a.Mode == "audio" && len(a.AudioVoiceBindings) > 0 {
+		input["audioVoiceBindings"] = a.AudioVoiceBindings
+	}
+	if err := validateCloudAgentMediaReferences(a.Mode, refs, a.AudioMode, a.AudioVoiceBindings); err != nil {
 		return CreateTaskRequest{}, nil, err
 	}
 	operation, err := s.resolveCloudAgentMediaOperation(a, refs)
@@ -933,9 +1088,6 @@ func saveCloudAgentDocument(repo *repository.Repository, project *model.CanvasPr
 	raw, err := json.Marshal(doc)
 	if err != nil {
 		return err
-	}
-	if len(raw) > 8<<20 {
-		return BadAuthRequest("画布大小超限")
 	}
 	usage, err := repo.UserStorageUsage(project.UserID)
 	if err != nil {
@@ -1036,7 +1188,7 @@ func jsonValuesEqual(left, right any) bool {
 // 返回保存错误；提交生成时由调用方放在任务、计费和 Agent 检查点的同一个事务中执行。
 func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID string, plan *cloudAgentMediaPlan, task *model.Task, policy RuntimePolicySetting, recorder ...cloudAgentMutationRecorder) error {
 	a := plan.Args
-	canvas, doc, refs, err := cloudAgentMediaDocument(repo, userID, canvasID, a, plan.TransientReferences)
+	canvas, doc, refs, err := cloudAgentMediaDocument(repo, userID, canvasID, &a, plan.TransientReferences)
 	if err != nil {
 		return err
 	}
@@ -1074,9 +1226,15 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 	meta["status"], meta["agentDraftRunId"], meta["referenceNodeIds"] = "idle", a.DraftRunID, a.ReferenceNodeIDs
 	if a.Mode == "video" {
 		meta["videoStartFrameNodeId"], meta["videoEndFrameNodeId"] = a.VideoStartFrameNodeID, a.VideoEndFrameNodeID
+		if a.dramaVideo != nil {
+			meta["dramaRef"] = a.dramaVideo.Binding
+		}
 	}
 	meta["prompt"] = cloudAgentMediaComposerPrompt(a.Prompt, refs)
 	meta["composerContent"] = meta["prompt"]
+	if a.Mode == "audio" && len(a.AudioVoiceBindings) > 0 {
+		meta["audioVoiceBindings"] = a.AudioVoiceBindings
+	}
 	if task != nil {
 		meta["status"], meta["taskId"], meta["taskStatus"] = "loading", task.ID, "queued"
 		delete(meta, "agentDraftRunId")
@@ -1104,23 +1262,13 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 		nodes = append(nodes, node)
 	}
 	doc["nodes"] = nodes
-	edges := cloudAgentMediaConnections(creationMaps(doc["connections"]), a)
-	seen := map[string]bool{}
+	edges := cloudAgentMediaConnections(doc, a)
 	for _, edge := range edges {
-		if stringValue(edge["toNodeId"]) == a.NodeID {
-			seen[stringValue(edge["fromNodeId"])] = true
+		if edge["id"] == nil {
+			edge["id"] = "agent-" + newID()
 		}
 	}
-	for _, id := range append(append([]string{}, a.ReferenceNodeIDs...), a.SourceNodeID) {
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		edges = append(edges, map[string]any{"id": "agent-" + newID(), "fromNodeId": id, "toNodeId": a.NodeID})
-	}
-	// Reused drafts may already contain only a subset of the new references.
-	// Reorder after adding missing edges so chip numbers match submitted arrays.
-	doc["connections"] = cloudAgentMediaConnections(edges, a)
+	doc["connections"] = edges
 	if err := saveCloudAgentDocument(repo, canvas, doc, policy); err != nil {
 		return err
 	}

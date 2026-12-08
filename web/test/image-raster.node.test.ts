@@ -108,6 +108,15 @@ test("cached resource bytes use a Blob URL and release it", async () => {
     await assert.rejects(fetch(source.url));
 });
 
+test("storage-only images can be prepared without a display URL", async () => {
+    const source = await prepareRasterSource("", async () => new Blob(["pixels"], { type: "image/png" }));
+    try {
+        assert.equal(await (await fetch(source.url)).text(), "pixels");
+    } finally {
+        source.release();
+    }
+});
+
 test("resource read failures propagate without falling back to the display URL", async () => {
     const originalFetch = globalThis.fetch;
     let fetched = false;
@@ -138,7 +147,7 @@ test("uncached sources fetch with CORS and create a readable Blob URL", async ()
             return new Response(new Blob(["pixels"], { type: "image/png" }));
         };
         const source = await prepareRasterSource("/api/resources/image/file", async () => null);
-        assert.deepEqual(requests, [{ url: "/api/resources/image/file", options: { mode: "cors", credentials: "same-origin" } }]);
+        assert.deepEqual(requests, [{ url: "/api/resources/image/file", options: { mode: "cors", credentials: "same-origin", cache: "no-store" } }]);
         assert.match(source.url, /^blob:/);
         source.release();
     } finally {

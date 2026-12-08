@@ -32,7 +32,8 @@ func RegisterModelCatalogRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.GET("/model-catalog", func(c *gin.Context) {
 		var catalog *service.ModelCatalogResponse
 		var err error
-		if sessionCookie(c) == "" {
+		expectedUser := c.GetHeader("X-Canvas-Expected-User")
+		if sessionCookie(c) == "" && (expectedUser == "" || expectedUser == "guest") {
 			catalog, err = svc.GuestModelCatalog(nil)
 		} else {
 			user, authErr := currentUser(c, svc)

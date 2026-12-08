@@ -11,7 +11,7 @@ func TestCopySchemaHasNoBootstrapRowsOrLedger(t *testing.T) {
 	if err := InitializeSchemaForCopy(db); err != nil {
 		t.Fatal(err)
 	}
-	for _, entity := range append(Models(), &MigrationLedgerRecord{}) {
+	for _, entity := range append(Models(), &MigrationLedgerRecord{}, &CatalogMigrationLedgerRecord{}) {
 		var count int64
 		if err := db.Unscoped().Model(entity).Count(&count).Error; err != nil || count != 0 {
 			t.Fatalf("bootstrap rows remain in %T: %d %v", entity, count, err)

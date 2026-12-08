@@ -11,8 +11,36 @@ import (
 	"strings"
 	"time"
 
+	"infinite-canvas/backend/internal/assets"
 	"infinite-canvas/backend/internal/protocol"
 )
+
+type protocolPollParser func(context.Context, protocol.PollContext, []byte) (protocol.PollResult, error)
+
+func parseProtocolPoll(ctx context.Context, poll protocol.PollContext, body []byte, original protocol.Adapter, videoResultParser protocolPollParser) (protocol.PollResult, error) {
+	parse := func(parser protocolPollParser) (protocol.PollResult, error) {
+		state, err := parser(ctx, poll, body)
+		if err == nil && state.TaskID != "" && state.TaskID != poll.TaskID {
+			return protocol.PollResult{}, errors.New("上游回查返回了不匹配的任务 ID，请核对原任务")
+		}
+		return state, err
+	}
+	state, err := parse(original.ParsePoll)
+	if err != nil || videoResultParser == nil || state.Status != protocol.StatusSucceeded || protocolResultReady("video", state.Result, original) {
+		return state, err
+	}
+	reparsed, err := parse(videoResultParser)
+	if err != nil {
+		return protocol.PollResult{}, err
+	}
+	if reparsed.TaskID == poll.TaskID && reparsed.Status == protocol.StatusSucceeded && protocolResultHasOutput("video", reparsed.Result) {
+		if state.Result == nil {
+			state.Result = &protocol.Result{}
+		}
+		state.Result.Videos = reparsed.Result.Videos
+	}
+	return state, nil
+}
 
 func appendProtocolQuery(rawURL string, values map[string][]string) (string, error) {
 	if len(values) == 0 {
@@ -79,6 +107,12 @@ func finishProtocolResult(ctx context.Context, config providerConfig, mode strin
 			return nil, err
 		}
 		item := map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}
+		if len(reference.Metadata) > 0 {
+			item["metadata"] = reference.Metadata
+		}
+		if reference.Name != "" {
+			item["name"] = reference.Name
+		}
 		items = append(items, item)
 	}
 	var output map[string]interface{}
@@ -97,7 +131,7 @@ func finishProtocolResult(ctx context.Context, config providerConfig, mode strin
 // attachProtocolUsage 把视频结果的上游 usage（如输出时长、帧率）写入任务结果，
 // 供按实际输出时长结算时在资源未探测到时长时兜底。
 func attachProtocolUsage(output map[string]interface{}, mode string, result *protocol.Result) {
-	if output == nil || result == nil || mode != "video" || len(result.Usage) == 0 {
+	if output == nil || result == nil || (mode != "video" && mode != "image") || len(result.Usage) == 0 {
 		return
 	}
 	output["usage"] = result.Usage
@@ -108,6 +142,9 @@ func attachProtocolUsage(output map[string]interface{}, mode string, result *pro
 // 不会把未知内容伪装成具体图片、视频或音频 MIME。
 func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, request protocol.GenerationRequest, taskID string, result *protocol.Result, pollPolicy videoPollPolicy) (map[string]interface{}, error) {
 	if protocolResultHasOutput(input.Mode, result) {
+		if err := recordProtocolImageUsage(ctx, input, request, result); err != nil {
+			return nil, err
+		}
 		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, result, pollPolicy)
 	}
 	resultAdapter, ok := protocolResultEndpoint(adapter)
@@ -166,6 +203,9 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 				media[index].URL = base.ResolveReference(reference).String()
 			}
 		}
+		if err := recordProtocolImageUsage(ctx, input, request, state.Result); err != nil {
+			return nil, err
+		}
 		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, state.Result, pollPolicy)
 	}
 	if mimeType == "" {
@@ -173,6 +213,9 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 	}
 	reference := protocol.MediaReference{DataURL: dataURL(mimeType, data), MIMEType: mimeType}
 	downloaded := &protocol.Result{}
+	if result != nil {
+		downloaded.Usage = result.Usage
+	}
 	switch input.Mode {
 	case "image":
 		downloaded.Images = []protocol.MediaReference{reference}
@@ -182,6 +225,9 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 		downloaded.Audios = []protocol.MediaReference{reference}
 	default:
 		return nil, fmt.Errorf("声明式协议结果下载不支持生成模式 %s", input.Mode)
+	}
+	if err := recordProtocolImageUsage(ctx, input, request, downloaded); err != nil {
+		return nil, err
 	}
 	return finishProtocolResult(ctx, input.Config, input.Mode, taskID, downloaded, pollPolicy)
 }
@@ -272,14 +318,62 @@ func protocolMediaBytes(ctx context.Context, config providerConfig, reference pr
 func protocolMediaBytesOnce(ctx context.Context, config providerConfig, reference protocol.MediaReference) ([]byte, string, error) {
 	if strings.TrimSpace(reference.DataURL) != "" {
 		mimeType, data, err := decodeProviderDataURL(reference.DataURL)
+		if err == nil {
+			err = validateProtocolSVG(reference, mimeType, data)
+		}
 		return data, mimeType, err
 	}
 	value := strings.TrimSpace(reference.URL)
 	if value == "" {
 		return nil, "", errors.New("声明式协议媒体结果地址为空")
 	}
+	value, err := resolveProtocolMediaURL(config.BaseURL, value)
+	if err != nil {
+		return nil, "", err
+	}
 	data, mimeType, err := getProviderExternalBinary(withProviderRequestKind(ctx, "download"), config, value)
-	return data, normalizedMediaMimeType(mimeType, data), err
+	mimeType = normalizedMediaMimeType(mimeType, data)
+	if err == nil {
+		err = validateProtocolSVG(reference, mimeType, data)
+	}
+	return data, mimeType, err
+}
+
+func validateProtocolSVG(reference protocol.MediaReference, mimeType string, data []byte) error {
+	if reference.MIMEType == assets.SVGMIME && mimeType != assets.SVGMIME {
+		return errors.New("上游未返回 SVG，请确认该模型及渠道已启用 SVG 输出")
+	}
+	if mimeType == assets.SVGMIME {
+		_, _, err := assets.InspectStaticSVG(data)
+		return err
+	}
+	return nil
+}
+
+func resolveProtocolMediaURL(baseURL, rawURL string) (string, error) {
+	reference, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return "", fmt.Errorf("解析声明式协议媒体结果地址失败：%w", err)
+	}
+	if reference.IsAbs() {
+		if (reference.Scheme != "http" && reference.Scheme != "https") || reference.Host == "" {
+			return "", errors.New("声明式协议媒体结果地址只支持完整的 HTTP 或 HTTPS URL")
+		}
+		return reference.String(), nil
+	}
+	if reference.Host != "" {
+		return "", errors.New("声明式协议媒体结果地址不能使用 scheme-relative URL")
+	}
+
+	base, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || !base.IsAbs() || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
+		return "", errors.New("解析声明式协议媒体结果地址失败：渠道 Base URL 无效")
+	}
+	resolved := base.ResolveReference(reference)
+	if !sameProviderOrigin(baseURL, resolved.String()) {
+		return "", errors.New("声明式协议媒体结果地址超出渠道来源")
+	}
+	return resolved.String(), nil
 }
 
 func retryableProtocolMediaDownload(err error) bool {

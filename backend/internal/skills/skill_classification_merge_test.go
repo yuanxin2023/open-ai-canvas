@@ -70,6 +70,7 @@ func TestSkillClassificationRequiresCurrentModulePermission(t *testing.T) {
 
 func TestSkillClassificationUsesOfficialDisabledStatus(t *testing.T) {
 	svc, db, _ := newCurationTest(t)
+	createSkillTestUser(t, db, "reader", model.UserRoleUser, model.UserStatusActive)
 	if err := db.Model(&model.SkillCurationSetting{}).Where("id = 1").Update("enabled", true).Error; err != nil {
 		t.Fatal(err)
 	}

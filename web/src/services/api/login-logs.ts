@@ -7,7 +7,7 @@ export type LoginLog = {
     displayName: string;
     account: string;
     event: "login" | "logout";
-    method: "password" | "email" | "sms" | "linuxdo" | "verification" | "unknown" | "email_register";
+    method: "password" | "email" | "sms" | "linuxdo" | "wechat" | "oidc" | "verification" | "unknown" | "email_register";
     source: "login" | "registration" | "logout" | "legacy";
     result: "success" | "failed";
     ip: string;

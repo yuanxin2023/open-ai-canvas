@@ -25,7 +25,9 @@ const app = {
         },
     },
 };
+const antd = await import("antd");
 mock.module("antd", () => ({
+    ...antd,
     App: { useApp: () => app },
     Button: ({ children, onClick, disabled }: any) => (
         <button onClick={onClick} disabled={disabled}>
@@ -54,7 +56,7 @@ mock.module("@/components/layout/workspace-state", () => ({
 mock.module("@/stores/use-appearance-store", () => ({ useAppearanceStore: () => ({ brandName: "local" }) }));
 mock.module("@/hooks/use-workspace-logout", () => ({ useWorkspaceLogout: () => ({ handleLogout() {} }) }));
 mock.module("@/components/brand/brand-logo", () => ({ BrandLogoFrame: () => null }));
-mock.module("@/lib/workspace-route-modules", () => ({ preloadWorkspaceRoute() {} }));
+mock.module("@/lib/workspace-route-modules", () => ({ preloadWorkspaceRoute() {}, loadCanvasProjectPage: async () => ({ default: () => null }) }));
 mock.module("@/services/api/customer-service", () => ({ CUSTOMER_SERVICE_OPEN_EVENT: "customer-service", getPublicCustomerService: async () => null }));
 mock.module("@/pages/admin/ui/controls", () => ({ Switch: ({ checked, disabled, onChange, ...props }: any) => <button {...props} role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)} /> }));
 mock.module("@/pages/admin/components/admin-ui", () => ({ AdminStatusBadge: ({ label }: any) => <span>{label}</span> }));
@@ -79,12 +81,12 @@ async function render(ui: React.ReactNode) {
     });
 }
 
-test("closed entries preserve local home, canvas, prompts and skill visibility rules", () => {
+test("closed entries preserve home and canvas while hiding prompts and unavailable skills", () => {
     const { groups } = buildNav({ ...defaultFeatureAvailability, skillLibraryEnabled: false });
     const items = groups.flatMap((group) => group.items);
     expect(items.find((item) => item.id === "home")?.to).toBe("/?home=1");
     expect(items.find((item) => item.id === "canvas")?.to).toBe("/canvas");
-    expect(items.find((item) => item.id === "prompts")?.to).toBe("/prompts");
+    expect(items.some((item) => item.id === "prompts")).toBe(false);
     expect(items.some((item) => item.id === "skills")).toBe(false);
     expect(items.some((item) => item.id.startsWith("toolbox-"))).toBe(false);
 });

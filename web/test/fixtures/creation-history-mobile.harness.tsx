@@ -2,6 +2,8 @@ import { afterAll, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
 
 const dom = new Window({ url: "http://localhost/create", width: 390, height: 844 });
+Object.defineProperty(globalThis, "Event", { configurable: true, value: dom.Event });
+Object.defineProperty(globalThis, "CustomEvent", { configurable: true, value: dom.CustomEvent });
 for (const name of ["HTMLAnchorElement", "HTMLButtonElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "MutationObserver", "KeyboardEvent", "FocusEvent"]) {
     Object.defineProperty(globalThis, name, { configurable: true, value: (dom as any)[name] });
 }

@@ -17,7 +17,8 @@ import "./workspace-account-card.css";
 export function WorkspaceAccountCard({ onWallet, onNavigate }: { onWallet: () => void; onNavigate: () => void }) {
     const user = useUserStore((state) => state.user);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
-    const { availableMicrocredits, refreshing, refresh } = useWalletBalance(user?.id, creditsEnabled);
+    const referralAvailable = useUserStore((state) => state.features.creditsEnabled);
+    const { availableMicrocredits, account, refreshing, refresh } = useWalletBalance(user?.id, creditsEnabled);
     const storageQuery = useAccountFileStorageUsage(Boolean(user));
     const meter = accountStorageMeter(storageQuery.data);
     const { handleLogout, loggingOut } = useWorkspaceLogout();
@@ -58,6 +59,12 @@ export function WorkspaceAccountCard({ onWallet, onNavigate }: { onWallet: () =>
                         </button>
                     )}
                 </div>
+            ) : null}
+            {account && ((account.imageAvailableMicrocredits || 0) > 0 || (account.videoAvailableMicrocredits || 0) > 0) ? (
+                <p className="text-xs text-foreground/60" role="status">
+                    通用 {(account.availableMicrocredits / 1_000_000).toLocaleString(currentLocale())} · 图片 {((account.imageAvailableMicrocredits || 0) / 1_000_000).toLocaleString(currentLocale())} · 视频{" "}
+                    {((account.videoAvailableMicrocredits || 0) / 1_000_000).toLocaleString(currentLocale())}
+                </p>
             ) : null}
             <details className={`workspace-account-card-storage is-${meter.tone}`}>
                 <summary>
@@ -110,7 +117,7 @@ export function WorkspaceAccountCard({ onWallet, onNavigate }: { onWallet: () =>
                     <span>{t("shell.account.settings")}</span>
                     <ArrowUpRight />
                 </Link>
-                {creditsEnabled ? (
+                {referralAvailable ? (
                     <Link to="/referrals" onClick={onNavigate}>
                         <Gift />
                         <span>{t("shell.account.referral")}</span>

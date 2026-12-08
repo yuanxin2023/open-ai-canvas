@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space } from "antd";
+import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Switch } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { Ban, Copy, Eye, KeyRound, RefreshCw, Search, TicketCheck } from "lucide-react";
 
@@ -11,6 +11,8 @@ import { ApiError } from "@/services/api/request";
 import { listAdministrators, type AdminUser } from "@/services/api/auth";
 import {
     createAdminRedeemBatch,
+    redeemCapabilityLabel,
+    type RedeemAllowedCapability,
     disableAdminRedeemBatch,
     disableAdminRedeemCode,
     listAdminRedeemBatchCodes,
@@ -25,22 +27,25 @@ import {
     type RedeemFundingSource,
 } from "@/services/api/wallet";
 import { AdminDataTable, AdminExportButton, AdminRowActions, AdminStatusBadge, AdminTableEmpty, type AdminStatusTone } from "./admin-ui";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 
-type RedeemFormValues = { amount?: number | null; count?: number | null; note?: string; expiresAt?: string };
-type PendingRedeemBatch = {
+export type RedeemFormValues = { amount?: number | null; count?: number | null; note?: string; onePerUser?: boolean; allowedCapability?: RedeemAllowedCapability; expiresAt?: string };
+export type PendingRedeemBatch = {
     amountMicrocredits: number;
     count: number;
     totalMicrocredits: number;
     note?: string;
+    onePerUser: boolean;
+    allowedCapability: RedeemAllowedCapability;
     expiresAt?: string;
 };
 type BatchValidity = "all" | "active" | "expired";
-type DetailStatus = "all" | "available" | "redeemed" | "expired" | "disabled";
+export type DetailStatus = "all" | "available" | "redeemed" | "expired" | "disabled";
 
-const MICRO_CREDITS_PER_CREDIT = 1_000_000;
-const DEFAULT_CREATE_VALUES: RedeemFormValues = { amount: 10, count: 10 };
-const GENERATED_PREVIEW_LIMIT = 200;
-const DETAIL_STATUS_LABELS: Record<DetailStatus, string> = {
+export const MICRO_CREDITS_PER_CREDIT = 1_000_000;
+export const DEFAULT_CREATE_VALUES: RedeemFormValues = { amount: 10, count: 10, onePerUser: false, allowedCapability: "" };
+export const GENERATED_PREVIEW_LIMIT = 200;
+export const DETAIL_STATUS_LABELS: Record<DetailStatus, string> = {
     all: "全部状态",
     available: "可用",
     redeemed: "已核销",
@@ -243,7 +248,15 @@ export default function RedemptionCodesPanel({
             }
             expiresAt = timestamp.toISOString();
         }
-        setPendingCreate({ amountMicrocredits, count, totalMicrocredits, note: values.note?.trim() || undefined, expiresAt });
+        setPendingCreate({
+            amountMicrocredits,
+            count,
+            totalMicrocredits,
+            note: values.note?.trim() || undefined,
+            onePerUser: Boolean(values.onePerUser),
+            allowedCapability: values.allowedCapability || "",
+            expiresAt,
+        });
     };
 
     const createBatch = async () => {
@@ -255,6 +268,8 @@ export default function RedemptionCodesPanel({
                 amountMicrocredits: pendingCreate.amountMicrocredits,
                 count: pendingCreate.count,
                 note: pendingCreate.note,
+                onePerUser: pendingCreate.onePerUser,
+                allowedCapability: pendingCreate.allowedCapability,
                 expiresAt: pendingCreate.expiresAt,
             });
             setPendingCreate(null);
@@ -315,21 +330,30 @@ export default function RedemptionCodesPanel({
     };
 
     const columns: ColumnsType<RedeemBatch> = [
+        { title: "创建时间", dataIndex: "createdAt", width: 120, render: (value: string) => <AdminRecordTime value={value} /> },
         {
             title: "批次",
-            width: 240,
+            width: 210,
             render: (_, batch) => (
-                <div className="min-w-0">
-                    <div className="truncate font-medium">{batch.note || "未备注批次"}</div>
-                    <div className="mt-0.5 text-xs text-foreground/45">{formatTime(batch.createdAt)}</div>
-                </div>
+                <AdminRecordCell
+                    primary={
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <button type="button" className="admin-table-primary-link" onClick={() => setSelectedBatch(batch)}>
+                                {batch.note || "未备注批次"}
+                            </button>
+                            {batch.allowedCapability ? <AdminStatusBadge label={redeemCapabilityLabel(batch.allowedCapability)} tone={batch.allowedCapability === "image" ? "warning" : "info"} /> : null}
+                            {batch.onePerUser ? <AdminStatusBadge label="限兑 1 次" tone="info" /> : null}
+                        </div>
+                    }
+                    secondary={batch.id}
+                />
             ),
         },
         ...(isFullAdmin && fundingSource === "module_admin" ? [{ title: "创建管理员", dataIndex: "creatorUsername", width: 140, render: (value: string | undefined, batch: RedeemBatch) => (value ? `@${value}` : batch.createdBy || "已注销") }] : []),
         { title: "单码积分", dataIndex: "amountMicrocredits", width: 120, align: "center", render: (value) => <span className="font-medium tabular-nums">{formatCredits(value)}</span> },
         { title: "总数", dataIndex: "count", width: 80, align: "center", render: (value) => <span className="tabular-nums">{value}</span> },
         { title: "状态分布", width: 300, align: "center", render: (_, batch) => <BatchStatusDistribution batch={batch} /> },
-        { title: "过期时间", dataIndex: "expiresAt", width: 180, align: "center", render: (value) => (value ? formatTime(value) : <AdminStatusBadge label="永久有效" tone="info" />) },
+        { title: "过期时间", dataIndex: "expiresAt", width: 125, render: (value?: string) => (value ? <AdminRecordTime value={value} /> : <AdminFieldTag>永久有效</AdminFieldTag>) },
         {
             title: "操作",
             width: 220,
@@ -470,7 +494,7 @@ export default function RedemptionCodesPanel({
                             刷新
                         </Button>
                     }
-                    table={{ className: "app-data-table", rowKey: "id", size: "small", loading, pagination: false, columns, dataSource: batches }}
+                    table={{ className: "app-data-table", rowKey: "id", size: "small", loading, pagination: false, columns, dataSource: batches, tableLayout: "fixed", scroll: { x: 1152 } }}
                     empty={
                         <AdminTableEmpty
                             filtered={hasFilters}
@@ -671,6 +695,18 @@ function CreateRedeemBatchModal({
                     </div>
                 </div>
                 <Form form={form} layout="vertical" requiredMark={false} initialValues={DEFAULT_CREATE_VALUES} onFinish={onPreview}>
+                    <Form.Item name="onePerUser" label="每人仅兑换一次" valuePropName="checked">
+                        <Switch />
+                    </Form.Item>
+                    <Form.Item name="allowedCapability" label="积分用途">
+                        <Select
+                            options={[
+                                { label: "通用积分", value: "" },
+                                { label: "仅限图片", value: "image" },
+                                { label: "仅限视频", value: "video" },
+                            ]}
+                        />
+                    </Form.Item>
                     <section className="admin-redemption-create-section">
                         <div className="admin-redemption-create-section-heading">
                             <h3>批次参数</h3>
@@ -1187,6 +1223,8 @@ function RedeemBatchCodesModal({ batch, onClose, onBatchChanged }: { batch: Rede
                 <BatchStatusDistribution batch={batchSummary || batch || emptyBatchSummary} />
                 <span>单码 {formatCredits(batchSummary?.amountMicrocredits ?? batch?.amountMicrocredits ?? 0)} 积分</span>
                 <span>总数 {batchSummary?.count ?? batch?.count ?? 0}</span>
+                <span>{redeemCapabilityLabel(batchSummary?.allowedCapability ?? batch?.allowedCapability)}</span>
+                <span>{batchSummary?.onePerUser || batch?.onePerUser ? "每人限兑一次" : "不限核销次数"}</span>
                 <span>{batchSummary?.expiresAt || batch?.expiresAt ? `到期 ${formatTime(batchSummary?.expiresAt || batch?.expiresAt)}` : "永久有效"}</span>
                 <span>创建 {formatTime(batchSummary?.createdAt || batch?.createdAt)}</span>
                 <code>批次 {String(batchSummary?.id || batch?.id || "").slice(0, 8)}</code>
@@ -1246,7 +1284,7 @@ const emptyBatchSummary: RedeemBatch = {
     expiredCount: 0,
 };
 
-function renderCodeStatus(status: AdminRedeemCode["status"]) {
+export function renderCodeStatus(status: AdminRedeemCode["status"]) {
     const config: Record<AdminRedeemCode["status"], { label: string; tone: AdminStatusTone }> = {
         unused: { label: "可用", tone: "success" },
         redeemed: { label: "已核销", tone: "info" },
@@ -1266,7 +1304,7 @@ function formatCodeStatusLabel(status: AdminRedeemCode["status"]) {
     }[status];
 }
 
-function isMutationResultUncertain(error: unknown) {
+export function isMutationResultUncertain(error: unknown) {
     if (!(error instanceof ApiError)) return true;
     return error.status === undefined || error.retryable || error.status >= 500;
 }
@@ -1283,6 +1321,6 @@ function formatBatchDisableImpact(batch: RedeemBatch) {
     return `将禁用当前 ${availableCount} 个可用兑换码（单码 ${formatCredits(batch.amountMicrocredits)} 积分${total}）`;
 }
 
-function formatTime(value?: string | null) {
+export function formatTime(value?: string | null) {
     return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "--";
 }

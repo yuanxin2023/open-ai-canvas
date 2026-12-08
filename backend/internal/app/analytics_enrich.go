@@ -3,13 +3,13 @@
 package app
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
 
 	"gorm.io/gorm"
+	"infinite-canvas/backend/internal/eventstream"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/protocol"
 )
@@ -127,10 +127,13 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 		}
 		log.CachedTokens = firstInt64(usageMetadata, "cachedContentTokenCount")
 	}
-	if extracted, err := firstJSONString(payload, "task_id", "id", "request_id", "name"); err == nil {
-		log.ProviderRequestID = firstNonEmpty(nestedTaskID, extracted, log.ProviderRequestID)
-	} else {
-		log.ProviderRequestID = firstNonEmpty(nestedTaskID, log.ProviderRequestID)
+	if log.ProviderRequestID == "" && log.RequestKind != "poll" && log.RequestKind != "cancel" {
+		keys := []string{"task_id", "taskId", "id", "name"}
+		if log.Capability == "text" {
+			keys = append(keys, "request_id")
+		}
+		extracted, _ := firstJSONString(payload, keys...)
+		log.ProviderRequestID = firstNonEmpty(nestedTaskID, extracted)
 	}
 	log.ProviderStatus = strings.ToLower(firstNonEmpty(stringField(payload, "status"), log.ProviderStatus))
 	if providerStatus := protocol.NormalizeStatus(log.ProviderStatus); providerStatus == protocol.StatusFailed || providerStatus == protocol.StatusCancelled {
@@ -232,30 +235,12 @@ func providerResponsePayloads(responseBody []byte) []map[string]any {
 
 	// 流式文本的用量只出现在最后一个 SSE data 事件中，不能把整段响应当作 JSON。
 	result := make([]map[string]any, 0)
-	scanner := bufio.NewScanner(bytes.NewReader(responseBody))
-	scanner.Buffer(make([]byte, 64<<10), max(len(responseBody)+1, 64<<10))
-	dataLines := make([]string, 0, 1)
-	flush := func() {
-		raw := strings.TrimSpace(strings.Join(dataLines, "\n"))
-		dataLines = dataLines[:0]
-		if raw == "" || raw == "[DONE]" {
-			return
-		}
+	var decoder eventstream.Decoder
+	decoder.Feed(responseBody, func(_, raw string) {
 		if event, ok := decodeProviderResponsePayload([]byte(raw)); ok {
 			result = append(result, event)
 		}
-	}
-	for scanner.Scan() {
-		line := strings.TrimSuffix(scanner.Text(), "\r")
-		if line == "" {
-			flush()
-			continue
-		}
-		if strings.HasPrefix(line, "data:") {
-			dataLines = append(dataLines, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
-		}
-	}
-	flush()
+	})
 	return result
 }
 

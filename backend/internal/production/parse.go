@@ -1,8 +1,11 @@
 package production
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -107,7 +110,7 @@ func (l *LookChoices) UnmarshalJSON(data []byte) error {
 // IsBaseLookName 判断造型名是否指角色本身的基础造型（模型常写“基础造型”“默认”）。
 func IsBaseLookName(name string) bool {
 	switch NormalizeName(name) {
-	case "", "基础", "基础造型", "默认", "默认造型", "原始造型", "本体", "无":
+	case "", "基础", "基础造型", "默认", "默认造型", "初始造型", "初始", "原始造型", "基础形象", "默认形象", "本体", "无":
 		return true
 	}
 	return false
@@ -125,7 +128,28 @@ type BibleScene struct {
 	Appearance  string `json:"appearance"`
 }
 
+type WorldAnchor struct {
+	EraAnchor         string   `json:"eraAnchor,omitempty"`
+	ForbiddenElements []string `json:"forbiddenElements,omitempty"`
+	AllowedExceptions []string `json:"allowedExceptions,omitempty"`
+}
+
+func (anchor WorldAnchor) Direction() string {
+	var lines []string
+	if era := strings.TrimSpace(anchor.EraAnchor); era != "" {
+		lines = append(lines, "年代、地域与器物："+era)
+	}
+	if len(anchor.ForbiddenElements) > 0 {
+		lines = append(lines, "避开与设定冲突的元素："+strings.Join(anchor.ForbiddenElements, "、"))
+	}
+	if len(anchor.AllowedExceptions) > 0 {
+		lines = append(lines, "原作明确允许的例外（仅在相应情节出现）："+strings.Join(anchor.AllowedExceptions, "、"))
+	}
+	return strings.Join(lines, "\n")
+}
+
 type Bible struct {
+	WorldAnchor
 	Logline     string           `json:"logline"`
 	Tone        string           `json:"tone"`
 	VisualRules string           `json:"visualRules"`
@@ -135,27 +159,32 @@ type Bible struct {
 }
 
 type PlannedEpisode struct {
-	Title       string `json:"title"`
-	Chapters    []int  `json:"chapters"`
-	Synopsis    string `json:"synopsis"`
-	Hook        string `json:"hook"`
-	Cliffhanger string `json:"cliffhanger"`
+	SourceWindows map[int]SourceWindow `json:"sourceWindows,omitempty"`
+	Title         string               `json:"title"`
+	Chapters      []int                `json:"chapters"`
+	Synopsis      string               `json:"synopsis"`
+	Hook          string               `json:"hook"`
+	Cliffhanger   string               `json:"cliffhanger"`
 }
 
 type ScriptShot struct {
+	SourceNumber    string   `json:"sourceNumber,omitempty"`
+	SourceSegment   string   `json:"segment,omitempty"`
 	Scene           string   `json:"scene"`
+	SceneCastID     string   `json:"-"`
 	Characters      []string `json:"characters"`
 	Props           []string `json:"props"`
 	Speaker         string   `json:"speaker"`
-	Dialogue        string   `json:"dialogue"`
-	Action          string   `json:"action"`
-	ShotSize        string   `json:"shotSize"`
-	Camera          string   `json:"camera"`
-	DurationSeconds float64  `json:"durationSeconds"`
-	ImagePrompt     string   `json:"imagePrompt"`
-	VideoPrompt     string   `json:"videoPrompt"`
-	SourceQuote     string   `json:"sourceQuote"`
-	Transition      string   `json:"transition"`
+	speakerInferred bool
+	Dialogue        string  `json:"dialogue"`
+	Action          string  `json:"action"`
+	ShotSize        string  `json:"shotSize"`
+	Camera          string  `json:"camera"`
+	DurationSeconds float64 `json:"durationSeconds"`
+	ImagePrompt     string  `json:"imagePrompt"`
+	VideoPrompt     string  `json:"videoPrompt"`
+	SourceQuote     string  `json:"sourceQuote"`
+	Transition      string  `json:"transition"`
 	// Looks 是本镜出镜角色选用的造型（角色名 → 造型名）；没写的角色用本集默认造型。
 	Looks LookChoices `json:"looks"`
 }
@@ -184,10 +213,30 @@ func ExtractJSONObject(raw string) (string, error) {
 }
 
 func ParseBible(raw string) (Bible, error) {
+	bible, err := parseBibleDocument(raw)
+	if err != nil {
+		return bible, err
+	}
+	if len(bible.Characters)+len(bible.Scenes) == 0 {
+		return bible, errors.New("作品圣经没有识别到角色或场景")
+	}
+	return bible, nil
+}
+
+// ParseAssetBible 解析与作品圣经相同结构的角色、道具与场景；允许只有道具或场景，供后续集补全新设定。
+func ParseAssetBible(raw string) (Bible, error) {
+	return parseBibleDocument(raw)
+}
+
+func parseBibleDocument(raw string) (Bible, error) {
 	var bible Bible
 	text, err := ExtractJSONObject(raw)
 	if err != nil {
-		return bible, err
+		var recovered bool
+		text, recovered = repairBibleJSON(raw)
+		if !recovered {
+			return bible, err
+		}
 	}
 	if err := json.Unmarshal([]byte(text), &bible); err != nil {
 		return bible, err
@@ -201,7 +250,7 @@ func ParseBible(raw string) (Bible, error) {
 			continue
 		}
 		seen[key] = true
-		character.Looks = normalizeBibleLooks(character.Looks)
+		character.Looks = normalizeBibleLooks(character)
 		characters = append(characters, character)
 		if len(characters) >= 24 {
 			break
@@ -238,23 +287,28 @@ func ParseBible(raw string) (Bible, error) {
 		}
 	}
 	bible.Props = props
-	if len(bible.Characters) == 0 {
-		return bible, errors.New("作品圣经没有识别到角色")
-	}
 	return bible, nil
 }
 
-// normalizeBibleLooks 去掉没有名称或外观、与基础造型同名或重复的造型，章节序号不为负、起止颠倒时交换，最多保留 MaxCharacterLooks 套。
-func normalizeBibleLooks(looks BibleLooks) BibleLooks {
+// normalizeBibleLooks 排除基础造型的重复副本；性别、年龄前缀不算换装差异。
+func normalizeBibleLooks(character BibleCharacter) BibleLooks {
 	result := BibleLooks{}
 	seen := map[string]bool{}
-	for _, look := range looks {
+	appearances := map[string]bool{}
+	for _, prefix := range []string{"", character.Gender, character.Age, character.Gender + character.Age} {
+		if strings.TrimSpace(character.Appearance) != "" {
+			appearances[NormalizeName(prefix+character.Appearance)] = true
+		}
+	}
+	for _, look := range character.Looks {
 		look.Name, look.Appearance = strings.TrimSpace(look.Name), strings.TrimSpace(look.Appearance)
 		key := NormalizeName(look.Name)
-		if look.Name == "" || look.Appearance == "" || IsBaseLookName(look.Name) || seen[key] {
+		appearanceKey := NormalizeName(look.Appearance)
+		if look.Name == "" || look.Appearance == "" || IsBaseLookName(look.Name) || seen[key] || appearances[appearanceKey] {
 			continue
 		}
 		seen[key] = true
+		appearances[appearanceKey] = true
 		look.FromChapter, look.ToChapter = max(look.FromChapter, 0), max(look.ToChapter, 0)
 		if look.FromChapter > 0 && look.ToChapter > 0 && look.FromChapter > look.ToChapter {
 			look.FromChapter, look.ToChapter = look.ToChapter, look.FromChapter
@@ -275,34 +329,39 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 	}
 	var payload struct {
 		Episodes []struct {
-			Title       string `json:"title"`
-			Chapters    []any  `json:"chapters"`
-			Synopsis    string `json:"synopsis"`
-			Hook        string `json:"hook"`
-			Cliffhanger string `json:"cliffhanger"`
+			SourceWindows map[int]SourceWindow `json:"sourceWindows"`
+			Title         string               `json:"title"`
+			Chapters      []any                `json:"chapters"`
+			Synopsis      string               `json:"synopsis"`
+			Hook          string               `json:"hook"`
+			Cliffhanger   string               `json:"cliffhanger"`
 		} `json:"episodes"`
 	}
 	if err := json.Unmarshal([]byte(text), &payload); err != nil {
 		return nil, err
 	}
-	allowed := map[int]bool{}
+	allowed := make(map[int]bool, len(batch))
 	for _, chapter := range batch {
 		allowed[chapter.Index] = true
 	}
 	covered := map[int]bool{}
 	episodes := make([]PlannedEpisode, 0, len(payload.Episodes))
 	for _, item := range payload.Episodes {
-		episode := PlannedEpisode{Title: strings.TrimSpace(item.Title), Synopsis: strings.TrimSpace(item.Synopsis), Hook: strings.TrimSpace(item.Hook), Cliffhanger: strings.TrimSpace(item.Cliffhanger)}
+		episode := PlannedEpisode{Title: strings.TrimSpace(item.Title), Synopsis: strings.TrimSpace(item.Synopsis), Hook: strings.TrimSpace(item.Hook), Cliffhanger: strings.TrimSpace(item.Cliffhanger), SourceWindows: item.SourceWindows}
+		if episode.Synopsis == "" {
+			continue
+		}
 		for _, value := range item.Chapters {
 			index, ok := anyInt(value)
-			if ok && allowed[index] && !containsInt(episode.Chapters, index) {
+			if ok && allowed[index] && !slices.Contains(episode.Chapters, index) {
 				episode.Chapters = append(episode.Chapters, index)
 				covered[index] = true
 			}
 		}
-		if len(episode.Chapters) == 0 || episode.Synopsis == "" {
+		if len(episode.Chapters) == 0 {
 			continue
 		}
+		slices.Sort(episode.Chapters)
 		if episode.Title == "" {
 			episode.Title = truncateRunes(episode.Synopsis, 10)
 		}
@@ -312,10 +371,25 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 		if covered[chapter.Index] {
 			continue
 		}
+		span := slices.IndexFunc(episodes, func(episode PlannedEpisode) bool {
+			return episode.Chapters[0] < chapter.Index && chapter.Index < episode.Chapters[len(episode.Chapters)-1]
+		})
+		if span >= 0 {
+			chapters := episodes[span].Chapters
+			position, _ := slices.BinarySearch(chapters, chapter.Index)
+			episodes[span].Chapters = slices.Insert(chapters, position, chapter.Index)
+			continue
+		}
 		episodes = append(episodes, PlannedEpisode{Title: chapter.Title, Chapters: []int{chapter.Index}, Synopsis: truncateRunes(strings.TrimSpace(chapter.Text), 120)})
 	}
 	if len(episodes) == 0 {
 		return nil, errors.New("分集规划为空")
+	}
+	slices.SortStableFunc(episodes, func(left, right PlannedEpisode) int {
+		return cmp.Compare(left.Chapters[0], right.Chapters[0])
+	})
+	if err := validatePlanWindows(episodes, batch); err != nil {
+		return nil, err
 	}
 	return episodes, nil
 }
@@ -354,10 +428,10 @@ func normalizeScriptShots(items []ScriptShot) ([]ScriptShot, error) {
 		if shot.Dialogue == "" {
 			shot.Speaker = ""
 		}
-		shots = append(shots, shot)
-		if len(shots) >= MaxScriptShots {
-			break
+		if len(shots) == MaxScriptShots {
+			return nil, fmt.Errorf("单集最多 %d 个镜头，请从第 %d 镜起拆到下一集", MaxScriptShots, MaxScriptShots+1)
 		}
+		shots = append(shots, shot)
 	}
 	if len(shots) == 0 {
 		return nil, errors.New("分镜脚本没有可用镜头")
@@ -432,13 +506,4 @@ func anyInt(value any) (int, bool) {
 		return n, err == nil
 	}
 	return 0, false
-}
-
-func containsInt(values []int, target int) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }

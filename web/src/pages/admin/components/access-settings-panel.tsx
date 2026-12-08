@@ -1,8 +1,13 @@
-import { App, Button, Form, Input, Skeleton } from "antd";
+import { TurnstileProtectionPanel } from "./turnstile-protection-panel";
+import { App, Button, Form, Input, Skeleton, Tabs } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
 import { AlertTriangle, AppWindow, BadgeCheck, Check, ChevronDown, FileText, Globe2, KeyRound, LockKeyhole, PanelsTopLeft, RefreshCw, RotateCcw, Save, ShieldCheck, UserPlus, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useBlocker } from "react-router";
+import { Link } from "react-router";
+import { AppModal } from "@/components/ui/product/app-modal";
+import { AccessSettingsDrawer } from "./access-settings-drawer";
+import "./access-settings-panel.css";
 
 import { cn } from "@/lib/utils";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
@@ -12,10 +17,12 @@ import { useAuthSettingsStore } from "@/stores/use-auth-settings-store";
 import { AdminStatusBadge, configuredSecretText, SettingsSectionCard } from "./admin-ui";
 import { Select } from "@/components/ui/base/select";
 import { AuthVerificationSettings } from "./auth-verification-settings";
+import { getAdminWechatSetting, type WechatSetting } from "@/services/api/wechat";
+import { WechatSettingsSection } from "./wechat-settings-section";
 
 const LOGIN_MODES: Array<{ mode: AuthLoginMode; label: string; description: string; short: string }> = [
-    { mode: "modal", label: "弹窗登录（默认）", description: "在当前页面弹出登录框，登录后留在原页面继续操作；直达 /login 的链接也会改为弹窗。", short: "左侧品牌介绍 + 右侧登录表单" },
-    { mode: "page", label: "独立页面", description: "跳转到 /login 独立页面完成登录与注册，左侧展示外观设置中的登录页影片。", short: "整页品牌影片 + 登录卡片" },
+    { mode: "modal", label: "弹窗登录（默认）", description: "在当前页面完成登录，继续原有操作。", short: "左侧品牌介绍 + 右侧登录表单" },
+    { mode: "page", label: "独立页面", description: "跳转登录页，展示品牌文案与影片。", short: "整页品牌影片 + 登录卡片" },
 ];
 
 const DEFAULT_AGREEMENT_TEMPLATE = `一、服务说明与接受
@@ -42,6 +49,9 @@ export default function AccessSettingsPanel() {
     const { message, modal } = App.useApp();
     const brandName = useAppearanceStore((state) => state.appearance.brandName) || "平台";
     const [linuxdo, setLinuxdo] = useState<LinuxDOSetting | null>(null);
+    const [wechat, setWechat] = useState<WechatSetting | null>(null);
+    const [wechatDirty, setWechatDirty] = useState(false);
+    const [wechatSaving, setWechatSaving] = useState(false);
     const [registration, setRegistration] = useState<RegistrationSetting | null>(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -57,12 +67,18 @@ export default function AccessSettingsPanel() {
     const [verificationDirty, setVerificationDirty] = useState(false);
     const [verificationBusy, setVerificationBusy] = useState(false);
     const [verificationRefreshKey, setVerificationRefreshKey] = useState(0);
+    const [activeTab, setActiveTab] = useState("basic");
+    const [linuxDOOpen, setLinuxDOOpen] = useState(false);
+    const [agreementPreviewOpen, setAgreementPreviewOpen] = useState(false);
+    const [turnstileDirty, setTurnstileDirty] = useState(false);
+    const [turnstileBusy, setTurnstileBusy] = useState(false);
     const [loadError, setLoadError] = useState("");
     const [saveError, setSaveError] = useState("");
     const [form] = Form.useForm<LinuxDOFormValues>();
     const requestVersionRef = useRef(0);
     const navigationConfirmOpenRef = useRef(false);
     const navigationTriggerRef = useRef<HTMLElement | null>(null);
+    const advancedRef = useRef<HTMLDetailsElement>(null);
 
     const load = useCallback(
         async (initial = false, announce = false) => {
@@ -71,9 +87,10 @@ export default function AccessSettingsPanel() {
             else setRefreshing(true);
             setLoadError("");
             try {
-                const [linuxdoData, registrationData] = await Promise.all([getAdminLinuxDOSetting(), getAdminRegistrationSetting()]);
+                const [linuxdoData, registrationData, wechatData] = await Promise.all([getAdminLinuxDOSetting(), getAdminRegistrationSetting(), getAdminWechatSetting()]);
                 if (requestVersion !== requestVersionRef.current) return;
                 setLinuxdo(linuxdoData.setting);
+                setWechat(wechatData.setting);
                 setRegistration(registrationData.setting);
                 setAgreementTitle(registrationData.setting.agreementTitle || "");
                 setAgreementContent(registrationData.setting.agreementContent || "");
@@ -94,7 +111,7 @@ export default function AccessSettingsPanel() {
                 }
             }
         },
-        [form, message],
+        [message],
     );
 
     useEffect(() => {
@@ -105,13 +122,14 @@ export default function AccessSettingsPanel() {
     }, [load]);
 
     useEffect(() => {
-        if (loading || !linuxdo || !registration) return;
+        if (loading || !linuxdo) return;
         form.setFieldsValue(toLinuxDOFormValues(linuxdo));
         setDraftLinuxDOEnabled(linuxdo.enabled);
-    }, [form, linuxdo, loading, registration]);
+    }, [form, linuxdo, loading]);
 
-    const unsaved = (dirty && !savingLinuxDO) || (agreementDirty && !savingAgreement) || verificationDirty;
-    const blocker = useBlocker(unsaved);
+    const unsaved = dirty || agreementDirty || verificationDirty || wechatDirty || turnstileDirty;
+    const busy = savingLinuxDO || savingAgreement || savingRegistration || savingLoginMode || wechatSaving || verificationBusy || turnstileBusy;
+    const blocker = useBlocker(unsaved || busy);
 
     // 条款编辑区下方的字数与段落提示：与注册页的分段规则保持一致（按空行分段），
     // 让管理员在保存前就能看到条款会被拆成几段。
@@ -119,15 +137,20 @@ export default function AccessSettingsPanel() {
 
     useEffect(() => {
         const beforeUnload = (event: BeforeUnloadEvent) => {
-            if (!unsaved) return;
+            if (!unsaved && !busy) return;
             event.preventDefault();
         };
         window.addEventListener("beforeunload", beforeUnload);
         return () => window.removeEventListener("beforeunload", beforeUnload);
-    }, [unsaved]);
+    }, [unsaved, busy]);
 
     useEffect(() => {
         if (blocker.state !== "blocked" || navigationConfirmOpenRef.current) return;
+        if (busy) {
+            message.info("配置正在保存，请完成后再离开。");
+            blocker.reset();
+            return;
+        }
         navigationConfirmOpenRef.current = true;
         navigationTriggerRef.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
         modal.confirm({
@@ -152,7 +175,7 @@ export default function AccessSettingsPanel() {
                 });
             },
         });
-    }, [blocker, modal]);
+    }, [blocker, modal, busy, message]);
 
     const resetLinuxDODraft = () => {
         if (!linuxdo || savingLinuxDO) return;
@@ -165,7 +188,7 @@ export default function AccessSettingsPanel() {
     };
 
     const saveAgreement = async () => {
-        if (!registration || savingAgreement) return;
+        if (!registration || savingAgreement || savingRegistration || savingLoginMode || refreshing) return;
         setSavingAgreement(true);
         setSaveError("");
         try {
@@ -197,7 +220,8 @@ export default function AccessSettingsPanel() {
     };
 
     const requestRefresh = () => {
-        if (!dirty && !agreementDirty && !verificationDirty) {
+        if (busy) return;
+        if (!unsaved) {
             void load(false, true);
             return;
         }
@@ -227,13 +251,13 @@ export default function AccessSettingsPanel() {
     };
 
     const requestRegistrationChange = (enabled: boolean) => {
-        if (!registration || enabled === registration.enabled || savingRegistration) return;
+        if (!registration || enabled === registration.enabled || savingRegistration || savingLoginMode || savingAgreement) return;
         void toggleRegistration(enabled).catch(() => undefined);
     };
 
     // 打开方式与注册开关同属 registration 配置：只提交 enabled 与 loginMode，协议正文由服务端保留。
     const changeLoginMode = async (loginMode: AuthLoginMode) => {
-        if (!registration || savingLoginMode || loginMode === (registration.loginMode ?? "modal")) return;
+        if (!registration || savingLoginMode || savingRegistration || savingAgreement || loginMode === (registration.loginMode ?? "modal")) return;
         setSavingLoginMode(true);
         try {
             const data = await updateAdminRegistrationSetting({ enabled: registration.enabled, loginMode });
@@ -274,10 +298,12 @@ export default function AccessSettingsPanel() {
         try {
             values = await form.validateFields();
         } catch {
+            if (advancedRef.current) advancedRef.current.open = true;
             return;
         }
         const validationError = validateLinuxDODraft(values, linuxdo);
         if (validationError) {
+            if (advancedRef.current) advancedRef.current.open = true;
             message.error(validationError);
             return;
         }
@@ -306,7 +332,7 @@ export default function AccessSettingsPanel() {
         );
     }
 
-    if (!linuxdo || !registration) {
+    if (!linuxdo || !registration || !wechat) {
         return (
             <div className="admin-settings-stack admin-access-settings">
                 <div className="admin-access-load-error" role="alert">
@@ -327,32 +353,33 @@ export default function AccessSettingsPanel() {
 
     return (
         <div className="admin-settings-stack admin-access-settings">
-            <div className={cn("admin-access-command-bar", dirty && "is-dirty")}>
-                <div className="admin-access-command-copy" aria-live="polite">
-                    <span className="admin-access-command-icon">
-                        <ShieldCheck className="size-4" aria-hidden="true" />
-                    </span>
-                    <div>
-                        <strong>{dirty ? "Linux.do 有未保存的调整" : "登录与注册设置"}</strong>
-                        <p>
-                            {dirty
-                                ? "完成接入信息后保存生效。"
-                                : `新用户注册${registration.enabled ? "已开放" : "已关闭"} · Linux.do ${linuxdo.enabled ? "已启用" : "未启用"} · ${(registration.loginMode ?? "modal") === "page" ? "独立页面登录" : "弹窗登录"}`}
-                        </p>
-                    </div>
-                </div>
+            <div className="admin-access-summary">
+                <span>
+                    新用户注册 <strong>{registration.enabled ? "已开放" : "已关闭"}</strong>
+                </span>
+                <span>
+                    第三方登录{" "}
+                    <strong>
+                        Linux.do {linuxdo.enabled ? "已启用" : "未启用"} / 微信 {wechat.enabled ? "已启用" : "未启用"}
+                    </strong>
+                </span>
+                <span>
+                    打开方式 <strong>{(registration.loginMode ?? "modal") === "page" ? "独立页面" : "弹窗"}</strong>
+                </span>
+                <span>
+                    服务协议 <strong>{registration.agreementContent?.trim() ? "已填写" : "待补充"}</strong>
+                </span>
                 <div className="admin-access-command-actions">
-                    {dirty ? (
-                        <Button icon={<RotateCcw className="size-4" />} disabled={savingLinuxDO} onClick={resetLinuxDODraft}>
-                            撤销调整
-                        </Button>
-                    ) : null}
-                    <Button icon={<RefreshCw className="size-4" />} loading={refreshing} disabled={savingLinuxDO || savingRegistration || verificationBusy || savingLoginMode} onClick={requestRefresh}>
-                        刷新状态
+                    <Button icon={<RefreshCw className="size-4" />} loading={refreshing} disabled={busy} onClick={requestRefresh}>
+                        重新读取
                     </Button>
                 </div>
             </div>
-
+            {unsaved || busy ? (
+                <div className="admin-access-draft-status" role="status">
+                    {busy ? "正在保存配置，请稍候。" : "有修改待保存，请前往对应分组保存。切换页签会保留草稿。"}
+                </div>
+            ) : null}
             {loadError || saveError ? (
                 <div className="admin-access-inline-alert" role="alert">
                     <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
@@ -360,298 +387,417 @@ export default function AccessSettingsPanel() {
                 </div>
             ) : null}
 
-            <div id="admin-access-registration" className="admin-settings-anchor">
-                <SettingsSectionCard
-                    className="admin-access-section admin-access-registration-section"
-                    icon={<UserPlus className="size-4" aria-hidden="true" />}
-                    title="1. 是否允许创建新账号"
-                    description="先决定是否开放注册。关闭后已有账号仍可登录，已有数据不会删除。"
-                    status={<AdminStatusBadge label={registration.enabled ? "已开放" : "已关闭"} tone={registration.enabled ? "success" : "neutral"} />}
-                >
-                    <div className="admin-access-registration-policy">
-                        <span className="admin-access-policy-icon">
-                            <UsersRound className="size-5" aria-hidden="true" />
-                        </span>
-                        <div className="admin-access-policy-copy">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <strong>允许创建新账号</strong>
-                                <AdminStatusBadge label="切换即保存" tone="info" />
-                            </div>
-                            <p>关闭后，本地注册和未绑定账号的 Linux.do 首次登录都会被拒绝；已有账号及已绑定身份仍可继续登录。</p>
-                            <span>{formatSettingTime(registration.updatedAt, "当前来自部署环境默认值")}</span>
-                        </div>
-                        <Switch checked={registration.enabled} loading={savingRegistration} disabled={loading || refreshing || savingLinuxDO} onChange={requestRegistrationChange} aria-label="允许创建新账号，切换后立即生效" />
-                    </div>
-                </SettingsSectionCard>
-            </div>
-
-            <div id="admin-access-linuxdo" className="admin-settings-anchor">
-                <SettingsSectionCard
-                    className="admin-access-section admin-access-linuxdo-section"
-                    icon={<KeyRound className="size-4" aria-hidden="true" />}
-                    title="2. 是否开放 Linux.do 登录"
-                    description="先决定是否在登录与注册页展示 Linux.do。开启后再填写 OAuth 接入信息。"
-                    status={<AdminStatusBadge label={draftLinuxDOEnabled ? (dirty ? "待启用" : "运行中") : dirty && linuxdo.enabled ? "待停用" : "未启用"} tone={dirty ? "warning" : draftLinuxDOEnabled ? "success" : "neutral"} />}
-                    footer={
-                        <>
-                            <div className="admin-access-footer-note">
-                                <BadgeCheck className="size-4" aria-hidden="true" />
-                                <span>{draftLinuxDOEnabled ? "完整填写 OAuth 接入信息后保存" : "关闭后隐藏入口，已有账号绑定不受影响"}</span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                {dirty ? (
-                                    <Button icon={<RotateCcw className="size-4" />} disabled={savingLinuxDO} onClick={resetLinuxDODraft}>
-                                        撤销
-                                    </Button>
-                                ) : null}
-                                <Button type="primary" icon={<Save className="size-4" />} loading={savingLinuxDO} disabled={!dirty || loading || refreshing} onClick={() => void submitLinuxDOSave()}>
-                                    {draftLinuxDOEnabled ? "保存并启用" : "保存并关闭"}
-                                </Button>
-                            </div>
-                        </>
-                    }
-                >
-                    <Form
-                        form={form}
-                        layout="vertical"
-                        requiredMark={false}
-                        disabled={loading || refreshing || savingLinuxDO}
-                        onValuesChange={() => {
-                            const values = form.getFieldsValue(true);
-                            setDraftLinuxDOEnabled(Boolean(values.enabled));
-                            setDirty(hasLinuxDOChanges(values, linuxdo));
-                            setSaveError("");
-                        }}
-                    >
-                        <div className="admin-access-provider-toggle">
-                            <span className="admin-access-policy-icon">
-                                <ShieldCheck className="size-5" aria-hidden="true" />
-                            </span>
-                            <div className="admin-access-policy-copy">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <strong>在登录与注册页显示 Linux.do</strong>
-                                    <AdminStatusBadge label="保存后生效" tone="info" />
+            <Tabs
+                className="admin-access-tabs"
+                activeKey={activeTab}
+                onChange={setActiveTab}
+                destroyOnHidden={false}
+                items={[
+                    {
+                        key: "basic",
+                        label: "基础设置",
+                        forceRender: true,
+                        children: (
+                            <div className="admin-access-tab-content">
+                                <div id="admin-access-registration" className="admin-settings-anchor">
+                                    <SettingsSectionCard
+                                        className="admin-access-section admin-access-registration-section"
+                                        icon={<UserPlus className="size-4" aria-hidden="true" />}
+                                        title="注册策略"
+                                        description="决定是否接受新账号。已有账号不受注册开关影响。"
+                                        status={<AdminStatusBadge label="切换后立即生效" tone="neutral" />}
+                                    >
+                                        <div className="admin-access-registration-policy">
+                                            <span className="admin-access-policy-icon">
+                                                <UsersRound className="size-5" aria-hidden="true" />
+                                            </span>
+                                            <div className="admin-access-policy-copy">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <strong>允许创建新账号</strong>
+                                                </div>
+                                                <p>关闭后，本地注册和未绑定账号的第三方首次登录都会被拒绝；已有账号及已绑定身份仍可继续登录。</p>
+                                                <span>{formatSettingTime(registration.updatedAt, "当前来自部署环境默认值")}</span>
+                                            </div>
+                                            <Switch
+                                                checked={registration.enabled}
+                                                loading={savingRegistration}
+                                                disabled={loading || refreshing || savingRegistration || savingLoginMode || savingAgreement}
+                                                onChange={requestRegistrationChange}
+                                                aria-label="允许创建新账号，切换后立即生效"
+                                            />
+                                        </div>
+                                        <div className="admin-access-registration-policy">
+                                            <div className="admin-access-policy-copy">
+                                                <strong>注册验证要求</strong>
+                                                <p>统一管理邮箱、短信与双重验证方式。</p>
+                                            </div>
+                                            <Button type="link" onClick={() => setActiveTab("security")}>
+                                                管理验证方式 →
+                                            </Button>
+                                        </div>
+                                    </SettingsSectionCard>
                                 </div>
-                                <p>开启后显示第三方登录入口；首次登录是否能创建账号仍受上方注册开关控制。</p>
-                                {!draftLinuxDOEnabled ? <span>当前关闭，因此 OAuth 凭据和端点配置已收起。</span> : null}
+                                <div id="admin-access-login-mode" className="admin-settings-anchor">
+                                    <SettingsSectionCard
+                                        className="admin-access-section admin-access-login-mode-section"
+                                        icon={<AppWindow className="size-4" aria-hidden="true" />}
+                                        title="登录打开方式"
+                                        description="决定用户点击「登录」或访问需要登录的页面时，登录与注册界面以弹窗还是独立页面呈现。"
+                                        status={<AdminStatusBadge label="选择后立即生效" tone="neutral" />}
+                                    >
+                                        <div className="admin-storage-mode-content">
+                                            <div className="admin-storage-mode-grid" role="radiogroup" aria-label="登录与注册的打开方式">
+                                                {LOGIN_MODES.map((item) => {
+                                                    const selected = (registration.loginMode ?? "modal") === item.mode;
+                                                    return (
+                                                        <button
+                                                            key={item.mode}
+                                                            type="button"
+                                                            role="radio"
+                                                            aria-checked={selected}
+                                                            className={cn("admin-storage-mode-choice", selected && "is-selected")}
+                                                            disabled={loading || refreshing || savingLoginMode || savingRegistration || savingAgreement}
+                                                            onClick={() => void changeLoginMode(item.mode)}
+                                                        >
+                                                            <span className="admin-storage-mode-icon">{item.mode === "modal" ? <AppWindow className="size-4" aria-hidden="true" /> : <PanelsTopLeft className="size-4" aria-hidden="true" />}</span>
+                                                            <span className="admin-storage-mode-copy">
+                                                                <strong>{item.label}</strong>
+                                                                <small>{item.description}</small>
+                                                            </span>
+                                                            {selected ? (
+                                                                <span className="admin-storage-mode-selected">
+                                                                    <Check className="size-3.5" aria-hidden="true" />
+                                                                    当前方式
+                                                                </span>
+                                                            ) : null}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                            <div className="admin-storage-history-note">
+                                                <ShieldCheck className="size-4" aria-hidden="true" />
+                                                <span>保留未发送内容的创作入口仍使用弹窗。品牌文案、影片在「站点及外观」管理。</span>
+                                            </div>
+                                        </div>
+                                    </SettingsSectionCard>
+                                </div>
+                                <div className="admin-access-tab-note">
+                                    <span>本页设置即时生效，无需额外保存。</span>
+                                    <Link to="/admin/settings/appearance">品牌与登录页外观 →</Link>
+                                </div>
                             </div>
-                            <Form.Item noStyle name="enabled" valuePropName="checked">
-                                <Switch aria-label="在登录与注册页显示 Linux.do" onChange={toggleLinuxDO} />
-                            </Form.Item>
-                        </div>
+                        ),
+                    },
+                    {
+                        key: "providers",
+                        label: <>第三方登录{dirty || wechatDirty ? <span className="admin-access-tab-dirty"> · 待保存</span> : null}</>,
+                        forceRender: true,
+                        children: (
+                            <div className="admin-access-tab-content">
+                                <div className="admin-access-group-heading">
+                                    <h2>第三方登录渠道</h2>
+                                    <p>查看渠道状态，按需配置接入信息。</p>
+                                </div>
+                                <div className="admin-access-channel-row">
+                                    <span className="admin-access-channel-icon">
+                                        <KeyRound className="size-5" aria-hidden="true" />
+                                    </span>
+                                    <div className="admin-access-channel-copy">
+                                        <h3>Linux.do</h3>
+                                        <p>OAuth 登录 · {linuxdo.hasClientSecret ? "应用密钥已配置" : "接入信息待填写"}</p>
+                                    </div>
+                                    <AdminStatusBadge label={dirty ? "待保存" : linuxdo.enabled ? "已启用" : "未启用"} tone={dirty ? "warning" : linuxdo.enabled ? "success" : "neutral"} />
+                                    <Button onClick={() => setLinuxDOOpen(true)} disabled={refreshing}>
+                                        配置<span className="sr-only"> Linux.do</span>
+                                    </Button>
+                                </div>
+                                <AccessSettingsDrawer
+                                    title=" Linux.do 登录"
+                                    open={linuxDOOpen}
+                                    dirty={dirty}
+                                    busy={savingLinuxDO || refreshing}
+                                    onClose={() => setLinuxDOOpen(false)}
+                                    onDiscard={resetLinuxDODraft}
+                                    footer={
+                                        <>
+                                            <div className="admin-access-footer-note">
+                                                <BadgeCheck className="size-4" aria-hidden="true" />
+                                                <span>{draftLinuxDOEnabled ? "完整填写 OAuth 接入信息后保存" : "关闭后隐藏入口，已有账号绑定不受影响"}</span>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {dirty ? (
+                                                    <Button icon={<RotateCcw className="size-4" />} disabled={savingLinuxDO} onClick={resetLinuxDODraft}>
+                                                        撤销
+                                                    </Button>
+                                                ) : null}
+                                                <Button type="primary" icon={<Save className="size-4" />} loading={savingLinuxDO} disabled={!dirty || loading || refreshing} onClick={() => void submitLinuxDOSave()}>
+                                                    {draftLinuxDOEnabled ? "保存并启用" : "保存并关闭"}
+                                                </Button>
+                                            </div>
+                                        </>
+                                    }
+                                >
+                                    <div id="admin-access-linuxdo" className="admin-settings-anchor">
+                                        <SettingsSectionCard
+                                            className="admin-access-section admin-access-linuxdo-section"
+                                            icon={<KeyRound className="size-4" aria-hidden="true" />}
+                                            title="Linux.do 登录"
+                                            description="配置应用凭据和本站回调地址，保存后生效。"
+                                            status={<AdminStatusBadge label={dirty ? "待保存" : linuxdo.enabled ? "已启用" : "未启用"} tone={dirty ? "warning" : linuxdo.enabled ? "success" : "neutral"} />}
+                                        >
+                                            <Form
+                                                form={form}
+                                                layout="vertical"
+                                                requiredMark={false}
+                                                disabled={loading || refreshing || savingLinuxDO}
+                                                onValuesChange={() => {
+                                                    const values = form.getFieldsValue(true);
+                                                    setDraftLinuxDOEnabled(Boolean(values.enabled));
+                                                    setDirty(hasLinuxDOChanges(values, linuxdo));
+                                                    setSaveError("");
+                                                }}
+                                            >
+                                                <div className="admin-access-provider-toggle">
+                                                    <span className="admin-access-policy-icon">
+                                                        <ShieldCheck className="size-5" aria-hidden="true" />
+                                                    </span>
+                                                    <div className="admin-access-policy-copy">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <strong>在登录与注册页显示 Linux.do</strong>
+                                                            <AdminStatusBadge label="保存后生效" tone="info" />
+                                                        </div>
+                                                        <p>开启后显示第三方登录入口；首次登录是否能创建账号仍受上方注册开关控制。</p>
+                                                        {!draftLinuxDOEnabled ? <span>当前关闭，因此 OAuth 凭据和端点配置已收起。</span> : null}
+                                                    </div>
+                                                    <Form.Item noStyle name="enabled" valuePropName="checked">
+                                                        <Switch aria-label="在登录与注册页显示 Linux.do" onChange={toggleLinuxDO} />
+                                                    </Form.Item>
+                                                </div>
 
-                        {draftLinuxDOEnabled ? (
-                            <>
-                                <div className="admin-access-form-section">
-                                    <FormSectionTitle icon={<KeyRound className="size-4" />} title="应用凭据" description="填写 Linux.do OAuth 应用的客户端信息；密钥只保存在服务端。" />
-                                    <div className="admin-access-form-grid is-credentials">
-                                        <Form.Item name="clientAuthMethod" label="Token 请求鉴权方式" rules={[{ required: true, message: "请选择鉴权方式" }]} extra="应用未特别要求时使用 Client Secret Post。">
-                                            <Select
-                                                options={[
-                                                    { label: "Client Secret Post（推荐）", value: "client_secret_post" },
-                                                    { label: "Client Secret Basic", value: "client_secret_basic" },
-                                                ]}
+                                                {draftLinuxDOEnabled ? (
+                                                    <>
+                                                        <div className="admin-access-form-section">
+                                                            <FormSectionTitle icon={<KeyRound className="size-4" />} title="应用凭据" description="填写 Linux.do OAuth 应用的客户端信息；密钥只保存在服务端。" />
+                                                            <div className="admin-access-form-grid is-credentials">
+                                                                <Form.Item name="clientId" label="Client ID">
+                                                                    <Input autoComplete="off" placeholder="Linux.do OAuth 应用的 Client ID" />
+                                                                </Form.Item>
+                                                                <Form.Item name="clientSecret" label={linuxdo.hasClientSecret ? `Client Secret（${configuredSecretText}）` : "Client Secret"}>
+                                                                    <Input.Password autoComplete="new-password" placeholder={linuxdo.hasClientSecret ? "留空保留原密钥" : "Linux.do OAuth 应用的 Client Secret"} />
+                                                                </Form.Item>
+                                                                <Form.Item name="redirectUrl" label="本站回调地址" extra="必须与 Linux.do OAuth 应用登记值完全一致；推荐使用 /oauth/linuxdo/callback。">
+                                                                    <Input inputMode="url" placeholder="https://你的域名/oauth/linuxdo/callback" />
+                                                                </Form.Item>
+                                                            </div>
+                                                        </div>
+
+                                                        <details ref={advancedRef} className="admin-access-advanced group">
+                                                            <summary>
+                                                                <span className="admin-access-advanced-icon">
+                                                                    <LockKeyhole className="size-4" aria-hidden="true" />
+                                                                </span>
+                                                                <span>
+                                                                    <strong>高级连接与字段映射</strong>
+                                                                    <small>按需修改连接端点、授权范围与用户资料字段。</small>
+                                                                </span>
+                                                                <AdminStatusBadge label="通常无需修改" tone="neutral" />
+                                                                <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+                                                            </summary>
+                                                            <div className="admin-access-form-section">
+                                                                <Form.Item name="clientAuthMethod" label="Token 请求鉴权方式" rules={[{ required: true, message: "请选择鉴权方式" }]} extra="应用未特别要求时使用 Client Secret Post。">
+                                                                    <Select
+                                                                        options={[
+                                                                            { label: "Client Secret Post（推荐）", value: "client_secret_post" },
+                                                                            { label: "Client Secret Basic", value: "client_secret_basic" },
+                                                                        ]}
+                                                                    />
+                                                                </Form.Item>
+                                                            </div>
+                                                            <div className="admin-access-form-section">
+                                                                <FormSectionTitle icon={<Globe2 className="size-4" />} title="OAuth 连接地址" description="授权、Token 和用户资料端点必须使用 HTTPS；本地回环回调可使用 HTTP。" />
+                                                                <div className="admin-access-form-grid">
+                                                                    <Form.Item name="authorizationUrl" label="授权地址">
+                                                                        <Input inputMode="url" placeholder="https://connect.linux.do/oauth2/authorize" />
+                                                                    </Form.Item>
+                                                                    <Form.Item name="tokenUrl" label="Token 地址">
+                                                                        <Input inputMode="url" placeholder="https://connect.linux.do/oauth2/token" />
+                                                                    </Form.Item>
+                                                                    <Form.Item name="userInfoUrl" label="用户资料地址">
+                                                                        <Input inputMode="url" placeholder="https://connect.linux.do/api/user" />
+                                                                    </Form.Item>
+
+                                                                    <Form.Item name="scopes" label="授权范围（Scopes）" className="admin-access-form-span-full" extra="通常使用 openid、profile、email；按 Linux.do 应用实际授权范围填写。">
+                                                                        <Select mode="tags" tokenSeparators={[",", " "]} placeholder="输入后按回车添加" />
+                                                                    </Form.Item>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="admin-access-form-grid is-mapping">
+                                                                <Form.Item name="subjectField" label="唯一用户 ID 字段" extra="账号绑定的唯一依据，必须长期稳定。">
+                                                                    <Input placeholder="id" />
+                                                                </Form.Item>
+                                                                <Form.Item name="usernameField" label="用户名字段" extra="用于生成本站用户名。">
+                                                                    <Input placeholder="username" />
+                                                                </Form.Item>
+                                                                <Form.Item name="displayNameField" label="显示名称字段" extra="显示在用户菜单中的名称。">
+                                                                    <Input placeholder="name" />
+                                                                </Form.Item>
+                                                                <Form.Item name="emailField" label="邮箱字段" extra="没有或无效时允许留空。">
+                                                                    <Input placeholder="email" />
+                                                                </Form.Item>
+                                                                <Form.Item name="avatarField" label="头像地址字段" extra="支持 data.user.avatar_url 这类嵌套路径。">
+                                                                    <Input placeholder="avatar_url" />
+                                                                </Form.Item>
+                                                            </div>
+                                                        </details>
+                                                    </>
+                                                ) : null}
+                                            </Form>
+                                        </SettingsSectionCard>
+                                    </div>
+                                </AccessSettingsDrawer>
+                                <WechatSettingsSection setting={wechat} refreshing={refreshing} onSaved={setWechat} onDirtyChange={setWechatDirty} onSavingChange={setWechatSaving} />
+                                <div className="admin-access-tab-note">
+                                    <span>第三方首次登录能否创建账号，统一由注册开关控制。</span>
+                                    <Button type="link" onClick={() => setActiveTab("basic")}>
+                                        查看注册策略 →
+                                    </Button>
+                                </div>
+                            </div>
+                        ),
+                    },
+                    {
+                        key: "security",
+                        label: <>验证与安全{verificationDirty || turnstileDirty ? <span className="admin-access-tab-dirty"> · 待保存</span> : null}</>,
+                        forceRender: true,
+                        children: (
+                            <div className="admin-access-tab-content">
+                                <AuthVerificationSettings refreshKey={verificationRefreshKey} disabled={refreshing} onDirtyChange={setVerificationDirty} onBusyChange={setVerificationBusy} />
+                                <TurnstileProtectionPanel refreshKey={verificationRefreshKey} disabled={refreshing} onDirtyChange={setTurnstileDirty} onBusyChange={setTurnstileBusy} />
+                            </div>
+                        ),
+                    },
+                    {
+                        key: "agreement",
+                        label: <>服务协议{agreementDirty ? <span className="admin-access-tab-dirty"> · 待保存</span> : null}</>,
+                        forceRender: true,
+                        children: (
+                            <div id="admin-access-agreement" className="admin-settings-anchor">
+                                <SettingsSectionCard
+                                    className="admin-access-section admin-access-agreement-section"
+                                    icon={<FileText className="size-4" aria-hidden="true" />}
+                                    title="服务协议名称与条款"
+                                    description="注册页勾选框与弹窗展示的内容。协议名称留空时自动跟随品牌名生成，条款留空时注册页给出待补充提示。"
+                                    status={<AdminStatusBadge label={agreementDirty ? "待保存" : agreementContent.trim() ? "已自定义" : "待补充"} tone={agreementDirty ? "warning" : agreementContent.trim() ? "success" : "neutral"} />}
+                                    footer={
+                                        <>
+                                            <div className="admin-access-footer-note">
+                                                <BadgeCheck className="size-4" aria-hidden="true" />
+                                                <span>保存后注册页立即生效，无需重启服务</span>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {agreementDirty ? (
+                                                    <Button icon={<RotateCcw className="size-4" />} disabled={savingAgreement} onClick={resetAgreementDraft}>
+                                                        撤销
+                                                    </Button>
+                                                ) : null}
+                                                <Button
+                                                    type="primary"
+                                                    icon={<Save className="size-4" />}
+                                                    loading={savingAgreement}
+                                                    disabled={!agreementDirty || loading || refreshing || savingRegistration || savingLoginMode}
+                                                    onClick={() => void saveAgreement()}
+                                                >
+                                                    保存服务协议
+                                                </Button>
+                                            </div>
+                                        </>
+                                    }
+                                >
+                                    <Form layout="vertical" requiredMark={false} disabled={loading || refreshing || savingAgreement || savingRegistration || savingLoginMode}>
+                                        <Form.Item label="协议名称" extra={`留空时自动跟随品牌名生成，即《${brandName}服务协议》。此处只需填名称本身，书名号由注册页补充。`} className="admin-access-agreement-title-field">
+                                            <Input
+                                                value={agreementTitle}
+                                                maxLength={60}
+                                                placeholder={`${brandName}服务协议`}
+                                                onChange={(event) => {
+                                                    setAgreementTitle(event.target.value);
+                                                    setAgreementDirty(true);
+                                                }}
                                             />
                                         </Form.Item>
-                                        <Form.Item name="clientId" label="Client ID">
-                                            <Input autoComplete="off" placeholder="Linux.do OAuth 应用的 Client ID" />
+                                        <Form.Item label="协议条款内容" extra="支持多段落文本，按空行分段展示；留空时注册页弹窗显示“服务协议内容待补充”。" className="admin-access-agreement-content-field">
+                                            <Input.TextArea
+                                                value={agreementContent}
+                                                maxLength={20000}
+                                                autoSize={{ minRows: 8, maxRows: 20 }}
+                                                placeholder="输入服务协议条款正文"
+                                                onChange={(event) => {
+                                                    setAgreementContent(event.target.value);
+                                                    setAgreementDirty(true);
+                                                }}
+                                            />
                                         </Form.Item>
-                                        <Form.Item name="clientSecret" label={linuxdo.hasClientSecret ? `Client Secret（${configuredSecretText}）` : "Client Secret"}>
-                                            <Input.Password autoComplete="new-password" placeholder={linuxdo.hasClientSecret ? "留空保留原密钥" : "Linux.do OAuth 应用的 Client Secret"} />
-                                        </Form.Item>
-                                    </div>
-                                </div>
-
-                                <div className="admin-access-form-section">
-                                    <FormSectionTitle icon={<Globe2 className="size-4" />} title="OAuth 连接地址" description="授权、Token 和用户资料端点必须使用 HTTPS；本地回环回调可使用 HTTP。" />
-                                    <div className="admin-access-form-grid">
-                                        <Form.Item name="authorizationUrl" label="授权地址">
-                                            <Input inputMode="url" placeholder="https://connect.linux.do/oauth2/authorize" />
-                                        </Form.Item>
-                                        <Form.Item name="tokenUrl" label="Token 地址">
-                                            <Input inputMode="url" placeholder="https://connect.linux.do/oauth2/token" />
-                                        </Form.Item>
-                                        <Form.Item name="userInfoUrl" label="用户资料地址">
-                                            <Input inputMode="url" placeholder="https://connect.linux.do/api/user" />
-                                        </Form.Item>
-                                        <Form.Item name="redirectUrl" label="本站回调地址" extra="必须与 Linux.do OAuth 应用登记值完全一致；推荐使用 /oauth/linuxdo/callback。">
-                                            <Input inputMode="url" placeholder="https://你的域名/oauth/linuxdo/callback" />
-                                        </Form.Item>
-                                        <Form.Item name="scopes" label="授权范围（Scopes）" className="admin-access-form-span-full" extra="通常使用 openid、profile、email；按 Linux.do 应用实际授权范围填写。">
-                                            <Select mode="tags" tokenSeparators={[",", " "]} placeholder="输入后按回车添加" />
-                                        </Form.Item>
-                                    </div>
-                                </div>
-
-                                <details className="admin-access-advanced group">
-                                    <summary>
-                                        <span className="admin-access-advanced-icon">
-                                            <LockKeyhole className="size-4" aria-hidden="true" />
-                                        </span>
-                                        <span>
-                                            <strong>高级：用户资料字段映射</strong>
-                                            <small>指定从 Linux.do 响应中读取本地账号信息的字段路径。</small>
-                                        </span>
-                                        <AdminStatusBadge label="通常无需修改" tone="neutral" />
-                                        <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
-                                    </summary>
-                                    <div className="admin-access-form-grid is-mapping">
-                                        <Form.Item name="subjectField" label="唯一用户 ID 字段" extra="账号绑定的唯一依据，必须长期稳定。">
-                                            <Input placeholder="id" />
-                                        </Form.Item>
-                                        <Form.Item name="usernameField" label="用户名字段" extra="用于生成本站用户名。">
-                                            <Input placeholder="username" />
-                                        </Form.Item>
-                                        <Form.Item name="displayNameField" label="显示名称字段" extra="显示在用户菜单中的名称。">
-                                            <Input placeholder="name" />
-                                        </Form.Item>
-                                        <Form.Item name="emailField" label="邮箱字段" extra="没有或无效时允许留空。">
-                                            <Input placeholder="email" />
-                                        </Form.Item>
-                                        <Form.Item name="avatarField" label="头像地址字段" extra="支持 data.user.avatar_url 这类嵌套路径。">
-                                            <Input placeholder="avatar_url" />
-                                        </Form.Item>
-                                    </div>
-                                </details>
-                            </>
-                        ) : null}
-                    </Form>
-                </SettingsSectionCard>
-            </div>
-
-            <div id="admin-access-agreement" className="admin-settings-anchor">
-                <SettingsSectionCard
-                    className="admin-access-section admin-access-agreement-section"
-                    icon={<FileText className="size-4" aria-hidden="true" />}
-                    title="3. 服务协议名称与条款"
-                    description="注册页勾选框与弹窗展示的内容。协议名称留空时自动跟随品牌名生成，条款留空时注册页给出待补充提示。"
-                    status={<AdminStatusBadge label={agreementDirty ? "待保存" : agreementContent.trim() ? "已自定义" : "待补充"} tone={agreementDirty ? "warning" : agreementContent.trim() ? "success" : "neutral"} />}
-                    footer={
-                        <>
-                            <div className="admin-access-footer-note">
-                                <BadgeCheck className="size-4" aria-hidden="true" />
-                                <span>保存后注册页立即生效，无需重启服务</span>
+                                        <div className="admin-access-agreement-toolbar">
+                                            <div className="admin-access-agreement-template-note">
+                                                <Button type="link" onClick={() => setAgreementPreviewOpen(true)}>
+                                                    预览用户看到的协议
+                                                </Button>
+                                                <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                                                <span>没有准备条款时，可先填入通用模板再按需修改。</span>
+                                            </div>
+                                            <div className="admin-access-agreement-template-actions">
+                                                <span className="admin-access-agreement-metric">{agreementContent.trim() ? `${agreementParagraphsCount} 段 · ${agreementContent.length} 字` : "尚未填写条款"}</span>
+                                                <Button
+                                                    size="small"
+                                                    disabled={savingAgreement || loading || refreshing}
+                                                    onClick={() => {
+                                                        setAgreementContent(DEFAULT_AGREEMENT_TEMPLATE);
+                                                        setAgreementDirty(true);
+                                                    }}
+                                                >
+                                                    填入通用模板
+                                                </Button>
+                                                {agreementContent.trim() ? (
+                                                    <Button
+                                                        size="small"
+                                                        type="text"
+                                                        danger
+                                                        disabled={savingAgreement || loading || refreshing}
+                                                        onClick={() => {
+                                                            setAgreementContent("");
+                                                            setAgreementDirty(true);
+                                                        }}
+                                                    >
+                                                        清空
+                                                    </Button>
+                                                ) : null}
+                                            </div>
+                                        </div>
+                                    </Form>
+                                </SettingsSectionCard>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                {agreementDirty ? (
-                                    <Button icon={<RotateCcw className="size-4" />} disabled={savingAgreement} onClick={resetAgreementDraft}>
-                                        撤销
-                                    </Button>
-                                ) : null}
-                                <Button type="primary" icon={<Save className="size-4" />} loading={savingAgreement} disabled={!agreementDirty || loading || refreshing} onClick={() => void saveAgreement()}>
-                                    保存服务协议
-                                </Button>
-                            </div>
-                        </>
-                    }
-                >
-                    <Form layout="vertical" requiredMark={false} disabled={loading || refreshing || savingAgreement}>
-                        <Form.Item label="协议名称" extra={`留空时自动跟随品牌名生成，即《${brandName}服务协议》。此处只需填名称本身，书名号由注册页补充。`} className="admin-access-agreement-title-field">
-                            <Input
-                                value={agreementTitle}
-                                maxLength={60}
-                                placeholder={`${brandName}服务协议`}
-                                onChange={(event) => {
-                                    setAgreementTitle(event.target.value);
-                                    setAgreementDirty(true);
-                                }}
-                            />
-                        </Form.Item>
-                        <Form.Item label="协议条款内容" extra="支持多段落文本，按空行分段展示；留空时注册页弹窗显示“服务协议内容待补充”。" className="admin-access-agreement-content-field">
-                            <Input.TextArea
-                                value={agreementContent}
-                                maxLength={20000}
-                                autoSize={{ minRows: 8, maxRows: 20 }}
-                                placeholder="输入服务协议条款正文"
-                                onChange={(event) => {
-                                    setAgreementContent(event.target.value);
-                                    setAgreementDirty(true);
-                                }}
-                            />
-                        </Form.Item>
-                        <div className="admin-access-agreement-toolbar">
-                            <div className="admin-access-agreement-template-note">
-                                <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-                                <span>没有准备条款时，可先填入通用模板再按需修改。</span>
-                            </div>
-                            <div className="admin-access-agreement-template-actions">
-                                <span className="admin-access-agreement-metric">{agreementContent.trim() ? `${agreementParagraphsCount} 段 · ${agreementContent.length} 字` : "尚未填写条款"}</span>
-                                <Button
-                                    size="small"
-                                    disabled={savingAgreement || loading || refreshing}
-                                    onClick={() => {
-                                        setAgreementContent(DEFAULT_AGREEMENT_TEMPLATE);
-                                        setAgreementDirty(true);
-                                    }}
-                                >
-                                    填入通用模板
-                                </Button>
-                                {agreementContent.trim() ? (
-                                    <Button
-                                        size="small"
-                                        type="text"
-                                        danger
-                                        disabled={savingAgreement || loading || refreshing}
-                                        onClick={() => {
-                                            setAgreementContent("");
-                                            setAgreementDirty(true);
-                                        }}
-                                    >
-                                        清空
-                                    </Button>
-                                ) : null}
-                            </div>
-                        </div>
-                    </Form>
-                </SettingsSectionCard>
-            </div>
-            <AuthVerificationSettings refreshKey={verificationRefreshKey} onDirtyChange={setVerificationDirty} onBusyChange={setVerificationBusy} />
-
-            <div id="admin-access-login-mode" className="admin-settings-anchor">
-                <SettingsSectionCard
-                    className="admin-access-section admin-access-login-mode-section"
-                    icon={<AppWindow className="size-4" aria-hidden="true" />}
-                    title="4. 登录与注册的打开方式"
-                    description="决定用户点击「登录」或访问需要登录的页面时，登录与注册界面以弹窗还是独立页面呈现。"
-                    status={<AdminStatusBadge label="切换即保存" tone="info" />}
-                >
-                    <div className="admin-storage-mode-content">
-                        <div className="admin-storage-mode-grid" role="radiogroup" aria-label="登录与注册的打开方式">
-                            {LOGIN_MODES.map((item) => {
-                                const selected = (registration.loginMode ?? "modal") === item.mode;
-                                return (
-                                    <button
-                                        key={item.mode}
-                                        type="button"
-                                        role="radio"
-                                        aria-checked={selected}
-                                        className={cn("admin-storage-mode-choice", selected && "is-selected")}
-                                        disabled={loading || refreshing || savingLoginMode}
-                                        onClick={() => void changeLoginMode(item.mode)}
-                                    >
-                                        <span className="admin-storage-mode-icon">{item.mode === "modal" ? <AppWindow className="size-4" aria-hidden="true" /> : <PanelsTopLeft className="size-4" aria-hidden="true" />}</span>
-                                        <span className="admin-storage-mode-copy">
-                                            <strong>{item.label}</strong>
-                                            <small>{item.description}</small>
-                                        </span>
-                                        <span className="admin-storage-mode-meta">{item.short}</span>
-                                        {selected ? (
-                                            <span className="admin-storage-mode-selected">
-                                                <Check className="size-3.5" aria-hidden="true" />
-                                                当前方式
-                                            </span>
-                                        ) : null}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <div className="admin-storage-history-note">
-                            <ShieldCheck className="size-4" aria-hidden="true" />
-                            <span>两种方式使用同一套登录、注册与找回密码流程，Linux.do 回跳和推广链接 /register?ref= 均可用。需要保留未发送内容的入口（如首页创作输入框）始终使用弹窗。</span>
-                        </div>
-                    </div>
-                </SettingsSectionCard>
-            </div>
+                        ),
+                    },
+                ]}
+            />
+            <AppModal
+                title={agreementTitle.trim() || `${brandName}服务协议`}
+                open={agreementPreviewOpen}
+                onCancel={() => setAgreementPreviewOpen(false)}
+                footer={<Button onClick={() => setAgreementPreviewOpen(false)}>关闭</Button>}
+                rootClassName="admin-modal-root"
+                className="admin-access-agreement-preview"
+            >
+                {agreementContent.trim() ? (
+                    agreementContent
+                        .trim()
+                        .split(/\n\s*\n/)
+                        .map((paragraph, index) => <p key={index}>{paragraph}</p>)
+                ) : (
+                    <p>服务协议内容待补充</p>
+                )}
+            </AppModal>
         </div>
     );
 }

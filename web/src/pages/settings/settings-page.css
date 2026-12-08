@@ -12,3 +12,181 @@
     font-weight: 500;
     letter-spacing: var(--ls-caps, 0.04em);
 }
+
+.settings-credit-ledger {
+    --ledger-muted: var(--user-ink-muted, var(--muted-foreground));
+    --ledger-soft-bg: var(--user-surface-muted, var(--muted));
+    --ledger-income: var(--status-success);
+    --ledger-income-bg: color-mix(in srgb, var(--status-success) 10%, var(--surface));
+    --ledger-pending: var(--status-warning);
+    --ledger-pending-bg: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+}
+
+.settings-credit-ledger .settings-pane-header {
+    margin-bottom: var(--space-5);
+}
+
+.settings-credit-ledger .settings-ledger-toolbar,
+.settings-credit-ledger .settings-ledger-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}
+
+.settings-credit-ledger .settings-ledger-toolbar {
+    justify-content: space-between;
+    margin-bottom: var(--space-4);
+}
+
+.settings-credit-ledger .settings-ledger-count {
+    color: var(--ledger-muted);
+    font-size: var(--fs-caption);
+}
+
+.settings-credit-ledger .settings-ledger-table {
+    margin-top: 0;
+}
+
+.settings-credit-ledger .settings-ledger-table .ant-table-cell {
+    padding: var(--space-4) var(--space-3);
+}
+
+.settings-credit-ledger .settings-ledger-table .ant-table-thead > tr > th {
+    padding-block: var(--space-3);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    color: var(--ledger-muted);
+    background: var(--ledger-soft-bg);
+}
+
+.settings-credit-ledger .settings-ledger-time {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-half);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.settings-credit-ledger .settings-ledger-time > span + span {
+    color: var(--ledger-muted);
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: var(--space-8);
+    height: var(--space-8);
+    border-radius: var(--radius-md);
+    background: var(--ledger-soft-bg);
+    color: var(--ledger-muted);
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-icon svg {
+    width: var(--space-4);
+    height: var(--space-4);
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-copy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--space-1);
+    overflow-wrap: anywhere;
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-copy strong {
+    font-size: var(--fs-ui);
+    font-weight: 500;
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-detail {
+    color: var(--ledger-muted);
+    font-size: var(--fs-caption);
+    line-height: 1.5;
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-amount {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    white-space: nowrap;
+    font-size: var(--fs-body);
+    font-variant-numeric: tabular-nums;
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-amount b {
+    font-weight: 600;
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-unit,
+.settings-credit-ledger .workspace-wallet-ledger-pending {
+    color: var(--ledger-muted);
+    font-size: var(--fs-caption);
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-status {
+    display: inline-block;
+    padding: var(--space-half) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--ledger-soft-bg);
+    color: var(--ledger-muted);
+    font-size: var(--fs-label);
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-amount.is-income {
+    color: var(--ledger-income);
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-icon.is-income,
+.settings-credit-ledger .workspace-wallet-ledger-status.is-income {
+    color: var(--ledger-income);
+    background: var(--ledger-income-bg);
+}
+
+.settings-credit-ledger .workspace-wallet-ledger-status.is-pending {
+    color: var(--ledger-pending);
+    background: var(--ledger-pending-bg);
+}
+
+.settings-credit-ledger .settings-ledger-mobile {
+    min-height: var(--space-24);
+}
+
+.settings-credit-ledger .settings-ledger-mobile-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-3) var(--space-2);
+    padding-block: var(--space-4);
+    border-bottom: var(--stroke-1) solid var(--border);
+}
+
+.settings-credit-ledger .settings-ledger-mobile-amount,
+.settings-credit-ledger .settings-ledger-mobile-status {
+    text-align: right;
+}
+
+@media (max-width: 767px) {
+    .settings-credit-ledger .workspace-wallet-ledger-icon {
+        display: none;
+    }
+
+    .settings-credit-ledger .settings-ledger-time {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: var(--space-1);
+        color: var(--ledger-muted);
+    }
+}

@@ -3,6 +3,7 @@ import { translate } from "@/i18n";
 
 import { conversationTimeFormatter, type CreationMessage } from "./creation-types";
 import { creationMessageNeedsResultSync } from "./creation-conversations";
+import { creationMessageMayHaveExternalVideoResult } from "@/lib/creation-message-recovery";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { AlertCircle, AlertTriangle, CircleStop, CloudOff, Copy, Download, FileText, Film, Image as ImageIcon, ImageOff, Maximize2, Music2, Pencil, RefreshCw, RotateCcw, UserRound, X, type LucideIcon, Blocks, Orbit } from "lucide-react";
@@ -16,7 +17,7 @@ import { generationErrorMessage } from "@/lib/generation-error";
 import { isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
 import { generationPhaseHint, generationPhaseLabel, generationPhaseStep, generationTaskPhase, generationTaskSavingState, generationTaskShowsProgress, type GenerationPhase } from "@/lib/generation-task-display";
 import { useTaskElapsed } from "@/hooks/use-task-elapsed";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type VideoHTMLAttributes } from "react";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { type CreationReference, displayCreationPrompt } from "./creation-references";
 import { useUserStore } from "@/stores/use-user-store";
@@ -28,10 +29,13 @@ import { useAssetStore, type Asset, type ImageAsset, type VideoAsset } from "@/s
 import { creationResultAssetIds, creationResultStorageKeys } from "@/lib/canvas/canvas-asset-handoff";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { resolveImageUrl } from "@/services/image-storage";
-import { Button } from "antd";
+import { App, Button } from "antd";
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { creationResultEntries } from "./creation-result-urls";
+import { creationResultDownload } from "./creation-result-download";
+import { downloadBrowserMedia } from "@/services/browser-download";
+import { CREATION_IMAGE_DRAG_TYPE, type CreationImageDrag } from "./creation-reference-drop";
 
 export function CreationMessageView({
     item,
@@ -42,6 +46,8 @@ export function CreationMessageView({
     refreshingResult = false,
     onCreateVariant,
     onEditUserMessage,
+    onUseImageReference,
+    imageReferenceBusy,
     onContinueCanvas,
     openingCanvas,
 }: {
@@ -53,6 +59,8 @@ export function CreationMessageView({
     refreshingResult?: boolean;
     onCreateVariant: () => void;
     onEditUserMessage: (text: string) => void;
+    onUseImageReference: (image: CreationImageDrag) => void;
+    imageReferenceBusy?: boolean;
     onContinueCanvas: (ids?: string[]) => void;
     openingCanvas: boolean;
 }) {
@@ -131,6 +139,8 @@ export function CreationMessageView({
                         onRecoverMedia={onRecoverMedia}
                         refreshingResult={refreshingResult}
                         onCreateVariant={onCreateVariant}
+                        onUseImageReference={onUseImageReference}
+                        imageReferenceBusy={imageReferenceBusy}
                         onContinueCanvas={onContinueCanvas}
                         openingCanvas={openingCanvas}
                     />
@@ -184,6 +194,7 @@ export function CreationSyncNotice({ refreshing, onRefresh, onRetry }: { refresh
 
 export function CreationUserMessage({ item, shotNumber, onEditUserMessage }: { item: CreationMessage; shotNumber: number; onEditUserMessage: (text: string) => void }) {
     const [previewUrl, setPreviewUrl] = useState("");
+    const [previewStorageKey, setPreviewStorageKey] = useState<string | undefined>(undefined);
     const [previewType, setPreviewType] = useState<"image" | "video">("image");
     const copyText = useCopyText();
     const visiblePrompt = displayCreationPrompt(item.content, item.references || []);
@@ -222,13 +233,14 @@ export function CreationUserMessage({ item, shotNumber, onEditUserMessage }: { i
                                 onClick={() => {
                                     if (!previewable) return;
                                     setPreviewType(kind === "video" ? "video" : "image");
+                                    setPreviewStorageKey(attachment.storageKey);
                                     setPreviewUrl(kind === "video" ? attachment.url || "" : previewUrl);
                                 }}
                                 aria-label={previewable ? `预览 ${attachment.name || "附件"}` : attachment.name || "附件"}
                                 disabled={previewable && !previewUrl}
                             >
                                 {kind === "video" ? (
-                                    <video src={attachment.url || ""} poster={url !== attachment.url ? url : undefined} muted playsInline preload="metadata" />
+                                    <CreationSignedVideo storageKey={attachment.storageKey} src={attachment.url || ""} poster={url !== attachment.url ? url : undefined} muted playsInline preload="metadata" />
                                 ) : kind === "image" ? (
                                     <CachedResourceImage storageKey={attachment.storageKey} src={imageUrl} alt={attachment.name || "附件"} width={44} height={44} loading="lazy" decoding="async" />
                                 ) : kind === "audio" ? (
@@ -258,7 +270,15 @@ export function CreationUserMessage({ item, shotNumber, onEditUserMessage }: { i
                     </button>
                 </Tooltip>
             </div>
-            <CreationMediaPreviewModal url={previewUrl} type={previewType} onClose={() => setPreviewUrl("")} />
+            <CreationMediaPreviewModal
+                url={previewUrl}
+                storageKey={previewStorageKey}
+                type={previewType}
+                onClose={() => {
+                    setPreviewUrl("");
+                    setPreviewStorageKey(undefined);
+                }}
+            />
         </article>
     );
 }
@@ -270,6 +290,8 @@ export function MediaResult({
     onRecoverMedia,
     refreshingResult = false,
     onCreateVariant,
+    onUseImageReference,
+    imageReferenceBusy,
     onContinueCanvas,
     openingCanvas,
 }: {
@@ -279,12 +301,18 @@ export function MediaResult({
     onRecoverMedia: () => void;
     refreshingResult?: boolean;
     onCreateVariant: () => void;
+    onUseImageReference: (image: CreationImageDrag) => void;
+    imageReferenceBusy?: boolean;
     onContinueCanvas: (ids?: string[]) => void;
     openingCanvas: boolean;
 }) {
     const [previewUrl, setPreviewUrl] = useState("");
+    const [previewStorageKey, setPreviewStorageKey] = useState<string | undefined>(undefined);
     const [previewType, setPreviewType] = useState<"image" | "video">("image");
     const assets = useAssetStore((state) => state.assets);
+    const { message } = App.useApp();
+    const downloadingKeys = useRef(new Set<string>());
+    const [downloads, setDownloads] = useState<Record<string, boolean>>({});
     const storedResultUrls = item.resultUrls || [];
     const resultStorageKeys = item.resultStorageKeys?.length ? item.resultStorageKeys : creationResultStorageKeys(assets, { messageId: item.id, taskIds: item.taskIds || [], resultUrls: storedResultUrls });
     // 展示地址按 storageKey 保存；effect 重跑（素材库更新、续签）时不回退到历史 hint。
@@ -357,6 +385,19 @@ export function MediaResult({
     const { entries: resultEntries, resolving } = creationResultEntries({ storageKeys: resultStorageKeys, storedUrls: storedResultUrls, resolvedByKey, failedByKey, isVideo, isRemoteKey: (storageKey) => Boolean(resourceIdFromStorageKey(storageKey)) });
     const alignedResultUrls = resultStorageKeys.length ? resultStorageKeys.map((storageKey) => resultEntries.find((entry) => entry.key === storageKey)?.url || "") : resultEntries.map((entry) => entry.url);
     const displayResultUrls = resultEntries.map((entry) => entry.url);
+    const downloadResult = async (entry: (typeof resultEntries)[number], index: number) => {
+        if (downloadingKeys.current.has(entry.key)) return;
+        downloadingKeys.current.add(entry.key);
+        setDownloads((current) => ({ ...current, [entry.key]: true }));
+        try {
+            await downloadBrowserMedia(creationResultDownload(entry, resultStorageKeys, assets, isVideo, index, window.location.origin));
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "下载失败，请重试");
+        } finally {
+            downloadingKeys.current.delete(entry.key);
+            setDownloads((current) => ({ ...current, [entry.key]: false }));
+        }
+    };
     const resultAssetIds = alignedResultUrls.length || resultStorageKeys.length ? creationResultAssetIds(assets, { messageId: item.id, taskIds: item.taskIds || [], resultUrls: alignedResultUrls, resultStorageKeys }) : [];
     const expectedResultCount = resultStorageKeys.length || alignedResultUrls.length;
     const canContinueWithResults = expectedResultCount > 0 && resultAssetIds.length === expectedResultCount;
@@ -438,6 +479,15 @@ export function MediaResult({
                                 key={`${key}:${mediaAttempts[key] || 0}`}
                                 src={url}
                                 alt={translate("library.tasks.detail.generated")}
+                                draggable={mediaStates[key] === "loaded"}
+                                onDragStart={(event) => {
+                                    if (mediaStates[key] !== "loaded") {
+                                        event.preventDefault();
+                                        return;
+                                    }
+                                    event.dataTransfer.effectAllowed = "copy";
+                                    event.dataTransfer.setData(CREATION_IMAGE_DRAG_TYPE, JSON.stringify({ messageId: item.id, resultKey: key }));
+                                }}
                                 decoding="async"
                                 onLoad={(event) => {
                                     const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -464,11 +514,18 @@ export function MediaResult({
                         部分图片因积分不足失败 · 购买积分
                     </Button>
                 ) : null}
+                {item.mode === "image" && item.status === "done"
+                    ? resultEntries.map(({ key }, index) => (
+                          <Button key={key} type="link" size="small" disabled={imageReferenceBusy} onClick={() => onUseImageReference({ messageId: item.id, resultKey: key })}>
+                              {displayResultUrls.length === 1 ? "用作参考图" : `用作参考图 ${index + 1}`}
+                          </Button>
+                      ))
+                    : null}
                 <Button type="link" size="small" loading={openingCanvas} disabled={!canContinueWithResults} title={canContinueWithResults ? undefined : "素材保存完成后才能转入画布"} onClick={() => onContinueCanvas(resultAssetIds)}>
                     添加到画布
                 </Button>
-                {displayResultUrls.map((url, index) => (
-                    <a key={`download-${index}`} href={url} download>
+                {resultEntries.map((entry, index) => (
+                    <Button key={`download-${entry.key}`} type="link" size="small" loading={downloads[entry.key]} disabled={downloads[entry.key]} onClick={() => void downloadResult(entry, index)}>
                         {displayResultUrls.length > 1 ? (
                             `下载 ${index + 1}`
                         ) : (
@@ -477,7 +534,7 @@ export function MediaResult({
                                 {translate("canvasA.assetView.download")}
                             </>
                         )}
-                    </a>
+                    </Button>
                 ))}
             </div>
             <CreationMediaPreviewModal url={previewUrl} type={previewType} onClose={() => setPreviewUrl("")} />
@@ -590,12 +647,13 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
         );
     }
     if (creationMessageNeedsResultSync(item)) {
+        const queryUpstream = creationMessageMayHaveExternalVideoResult(item);
         return (
             <CreationMediaNotice
                 tone="warning"
                 icon={CloudOff}
-                title="结果暂未同步"
-                description="作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"
+                title={queryUpstream ? "视频结果待取回" : "结果暂未同步"}
+                description={queryUpstream ? "重新获取会查询原视频任务，取回后保存作品并按原订单结算。" : "作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"}
                 detail={reason ? `原因：${reason}` : undefined}
                 actions={
                     <>
@@ -696,16 +754,17 @@ export function CreationMessageReferences({ references }: { references: Creation
             {references.map((reference) => {
                 const Icon = reference.kind === "skill" ? Blocks : reference.kind === "image" ? ImageIcon : reference.kind === "video" ? Film : reference.kind === "audio" ? Music2 : FileText;
                 const imageUrl = reference.kind === "image" ? resolveResourceUrl(reference.storageKey, reference.previewUrl) : reference.previewUrl;
+                const displayLabel = reference.displayLabel || reference.label;
                 return (
-                    <span key={reference.id} className="creation-user-message-reference">
+                    <span key={reference.id} className="creation-user-message-reference" title={displayLabel}>
                         {imageUrl && reference.kind === "video" ? (
-                            <video src={imageUrl} muted playsInline preload="metadata" aria-label={reference.label} />
+                            <CreationSignedVideo storageKey={reference.storageKey} src={imageUrl} muted playsInline preload="metadata" aria-label={displayLabel} />
                         ) : imageUrl && reference.kind === "image" ? (
                             <CachedResourceImage storageKey={reference.storageKey} src={imageUrl} alt="" loading="lazy" decoding="async" />
                         ) : (
                             <Icon />
                         )}
-                        <span>{reference.label}</span>
+                        <span>{displayLabel}</span>
                     </span>
                 );
             })}
@@ -713,17 +772,43 @@ export function CreationMessageReferences({ references }: { references: Creation
     );
 }
 
-export function CreationMediaPreviewModal({ url, type, onClose }: { url: string; type: "image" | "video"; onClose: () => void }) {
-    if (type === "image") return <CanvasImagePreview src={url} alt="媒体预览" onClose={onClose} />;
+function CreationSignedVideo({ storageKey, src = "", ...props }: Omit<VideoHTMLAttributes<HTMLVideoElement>, "src"> & { storageKey?: string; src?: string }) {
+    const resourceId = resourceIdFromStorageKey(storageKey);
+    const [resolvedSrc, setResolvedSrc] = useState(resourceId ? "" : src);
+
+    useEffect(() => {
+        if (!storageKey || !resourceId) {
+            setResolvedSrc(src);
+            return;
+        }
+        let cancelled = false;
+        void getResourceAccess(storageKey, "display", "playback")
+            .then((access) => {
+                if (!cancelled) setResolvedSrc(resolveResourceAccessURL(access.url) || src);
+            })
+            .catch(() => {
+                if (!cancelled) setResolvedSrc(src);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [storageKey, resourceId, src]);
+
+    const effectiveSrc = resolvedSrc || (!resourceId ? src : "");
+    return <video {...props} src={effectiveSrc || undefined} />;
+}
+
+export function CreationMediaPreviewModal({ url, storageKey, type, onClose }: { url: string; storageKey?: string; type: "image" | "video"; onClose: () => void }) {
+    if (type === "image") return <CanvasImagePreview storageKey={storageKey} src={url} alt="媒体预览" onClose={onClose} />;
 
     return (
         <AppModal flush open={Boolean(url)} title={null} footer={null} centered destroyOnHidden width="min(1160px, calc(100vw - 32px))" onCancel={onClose} className="creation-media-preview-modal">
-            {url ? <video controls autoPlay className="creation-media-preview-video" src={url} /> : null}
+            {url || storageKey ? <CreationSignedVideo controls autoPlay className="creation-media-preview-video" storageKey={storageKey} src={url} /> : null}
         </AppModal>
     );
 }
 
-export function CreationAttachmentThumbnail({ item, onPreview, onRemove }: { item: CreationAttachment; onPreview: (type: "image" | "video", url: string) => void; onRemove: (id: string) => void }) {
+export function CreationAttachmentThumbnail({ item, onPreview, onRemove }: { item: CreationAttachment; onPreview: (type: "image" | "video", url: string, storageKey?: string) => void; onRemove: (id: string) => void }) {
     const kind = creationAttachmentKind(item);
     const previewable = kind === "image" || kind === "video";
     const url = (kind === "video" ? item.url : item.previewUrl) || "";
@@ -731,7 +816,7 @@ export function CreationAttachmentThumbnail({ item, onPreview, onRemove }: { ite
     const previewUrl = kind === "image" ? imageUrl : url;
     const content =
         kind === "video" ? (
-            <video src={item.url} poster={item.previewUrl !== item.url ? item.previewUrl : undefined} muted playsInline preload="metadata" aria-label={item.name} />
+            <CreationSignedVideo storageKey={item.storageKey} src={item.url} poster={item.previewUrl !== item.url ? item.previewUrl : undefined} muted playsInline preload="metadata" aria-label={item.name} />
         ) : kind === "image" ? (
             <CachedResourceImage
                 storageKey={item.storageKey}
@@ -754,14 +839,14 @@ export function CreationAttachmentThumbnail({ item, onPreview, onRemove }: { ite
     return (
         <div className="creation-reference-card-content">
             {previewable ? (
-                <button type="button" className="creation-reference-card-preview" onClick={() => onPreview(kind === "video" ? "video" : "image", previewUrl)} aria-label={`放大预览 ${item.name}`} disabled={!previewUrl}>
+                <button type="button" className="creation-reference-card-preview" title={item.name} onClick={() => onPreview(kind === "video" ? "video" : "image", previewUrl, item.storageKey)} aria-label={`放大预览 ${item.name}`} disabled={!previewUrl}>
                     {content}
                     <span aria-hidden="true">
                         <Maximize2 />
                     </span>
                 </button>
             ) : (
-                <div className="creation-reference-card-preview is-file" aria-label={item.name}>
+                <div className="creation-reference-card-preview is-file" title={item.name} aria-label={item.name}>
                     {content}
                 </div>
             )}

@@ -1,10 +1,10 @@
 export async function prepareRasterSource(source: string, readBlob?: () => Promise<Blob | null>): Promise<{ url: string; release: () => void }> {
-    if (!source.trim()) throw new Error("图片地址为空");
     if (source.startsWith("data:") || source.startsWith("blob:")) return { url: source, release: () => {} };
     let blob = await readBlob?.();
     if (!blob) {
+        if (!source.trim()) throw new Error("图片地址为空");
         // fetch validates CORS across redirects; a display-only image URL must never be drawn as a fallback.
-        const response = await fetch(source, { mode: "cors", credentials: "same-origin" });
+        const response = await fetch(source, { mode: "cors", credentials: "same-origin", cache: "no-store" });
         if (!response.ok) throw new Error(`原图读取失败（${response.status}）`);
         blob = await response.blob();
     }

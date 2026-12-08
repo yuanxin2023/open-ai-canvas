@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/protocol"
 )
 
 type providerError struct {
@@ -76,23 +77,35 @@ func (e providerStatePendingError) Unwrap() error { return e.Cause }
 type providerAnalyticsKey struct{}
 
 type providerAnalyticsContext struct {
-	Service           *Service
-	Billing           taskBillingLifecycle
-	UserID            string
-	TaskID            string
-	TraceID           string
-	RequestID         string
-	BillingOrderID    string
-	BillingMode       string
-	Capability        string
-	Operation         string
-	ChannelID         string
-	ProxyURL          string
-	Model             string
-	VideoSeconds      int
-	RequestKind       string
-	ProviderRequestID string
-	ConcurrencyLimit  int
+	Protocol              model.APICallProtocol
+	Service               *Service
+	Billing               taskBillingLifecycle
+	UserID                string
+	TaskID                string
+	TraceID               string
+	RequestID             string
+	BillingOrderID        string
+	BillingMode           string
+	Capability            string
+	Operation             string
+	ChannelID             string
+	ProxyURL              string
+	Model                 string
+	VideoSeconds          int
+	RequestKind           string
+	ProviderRequestID     string
+	ProtocolReceipt       *protocolHTTPReceipt
+	ConcurrencyLimit      int
+	GenerationContentJSON string
+}
+
+func withProviderProtocol(ctx context.Context, metadata protocol.Metadata) context.Context {
+	analytics, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
+	if !ok {
+		return ctx
+	}
+	analytics.Protocol = apiCallProtocol(metadata)
+	return context.WithValue(ctx, providerAnalyticsKey{}, analytics)
 }
 
 func withProviderAnalytics(ctx context.Context, service *Service, task model.Task) context.Context {
@@ -132,10 +145,7 @@ func resumedProviderRequestID(ctx context.Context) string {
 }
 
 func withProviderRequestKind(ctx context.Context, requestKind string) context.Context {
-	metadata, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
-	if !ok {
-		return ctx
-	}
+	metadata, _ := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
 	metadata.RequestKind = requestKind
 	return context.WithValue(ctx, providerAnalyticsKey{}, metadata)
 }

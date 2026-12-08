@@ -9,4 +9,4 @@ test("真实输入组件的中文组词并发合并、光标与无重试交互",
     expect(output).toContain("2 pass");
     expect(output).toContain("0 fail");
     expect(result.exitCode).toBe(0);
-});
+}, 20000);

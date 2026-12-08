@@ -14,7 +14,7 @@ import (
 )
 
 func copySchemas(db *gorm.DB) ([]*schema.Schema, error) {
-	entities := append(database.Models(), &database.MigrationLedgerRecord{})
+	entities := append(database.Models(), &database.MigrationLedgerRecord{}, &database.CatalogMigrationLedgerRecord{})
 	result := make([]*schema.Schema, 0, len(entities))
 	for _, entity := range entities {
 		statement := &gorm.Statement{DB: db}

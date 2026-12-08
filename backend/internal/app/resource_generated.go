@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"infinite-canvas/backend/internal/assets"
 )
 
 func localObjectKey(userID string, kind string, fileName string, mimeType string, now time.Time) string {
@@ -76,10 +78,25 @@ func (s *Service) persistGeneratedMediaValueMode(userID string, value interface{
 				return nil, err
 			}
 			if err == nil {
+				if mimeType == assets.SVGMIME {
+					width, height, inspectErr := assets.InspectStaticSVG(data)
+					if inspectErr != nil {
+						return nil, inspectErr
+					}
+					item["width"], item["height"] = width, height
+				}
 				kind := normalizeResourceKind("", mimeType)
 				width, height := intValue(item["width"]), intValue(item["height"])
 				if kind == "image" && (width <= 0 || height <= 0) {
 					width, height = imageDimensions(data)
+				}
+				duration := int64(intValue(item["durationMs"]))
+				if kind == "audio" {
+					// Keep display metadata when measuring fails. Billing verifies the original independently.
+					if measured, err := measureAudioReader(bytes.NewReader(data), int64(len(data))); err == nil && measured > 0 {
+						duration = measured
+						item["durationMs"] = duration
+					}
 				}
 				quotaDay := ""
 				if enforceQuota {
@@ -88,7 +105,7 @@ func (s *Service) persistGeneratedMediaValueMode(userID string, value interface{
 						return nil, err
 					}
 				}
-				resource, _, err := s.storeResource(userID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, int64(len(data)), width, height, int64(intValue(item["durationMs"])), bytes.NewReader(data), nil, false)
+				resource, _, err := s.storeResource(userID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, int64(len(data)), width, height, duration, bytes.NewReader(data), nil, false)
 				if err != nil {
 					if enforceQuota {
 						s.releaseUserUploadQuota(userID, quotaDay, int64(len(data)))
@@ -248,6 +265,9 @@ func validateRemoteResourceURL(rawURL string) (*url.URL, error) {
 }
 
 func extensionFromMimeType(mimeType string) string {
+	if mimeType == assets.SVGMIME {
+		return "svg"
+	}
 	if strings.Contains(mimeType, "png") {
 		return "png"
 	}

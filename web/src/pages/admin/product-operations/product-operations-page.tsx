@@ -15,6 +15,7 @@ import { AdminModal } from "@/pages/admin/ui/overlays";
 import { createAdminTopupProduct, listAdminTopupProducts, updateAdminTopupProduct, type TopupProduct } from "@/services/api/payments";
 
 import "./product-operations-page.css";
+import { MembershipCardsPanel } from "../payments/membership-cards-panel";
 import { PaymentPromotionPanel } from "./payment-promotion-panel";
 
 type ProductFormValues = {
@@ -256,10 +257,15 @@ export default function ProductOperationsPage() {
                                         新增商品
                                     </Button>
                                 }
-                                table={{ rowKey: "id", loading, columns: productColumns, dataSource: products, pagination: false, scroll: { x: 1010 } }}
+                                table={{ rowKey: "id", loading, columns: productColumns, dataSource: products.filter((product) => product.kind !== "membership"), pagination: false, scroll: { x: 1010 } }}
                                 empty={<AdminTableEmpty title="还没有充值商品" />}
                             />
                         ),
+                    },
+                    {
+                        key: "membership",
+                        label: "会员卡",
+                        children: <MembershipCardsPanel products={products} loading={loading} defaultCurrency="CNY" reload={loadProducts} />,
                     },
                     {
                         key: "promotion",

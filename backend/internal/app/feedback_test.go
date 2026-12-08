@@ -18,6 +18,11 @@ func newTestFeedbackService(t *testing.T) (*Service, *model.User, *model.User) {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(&model.User{}, &model.UserFeedback{}, &model.SystemSetting{}, &model.AdminAuditEvent{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

@@ -260,16 +260,24 @@ func arkGroupSettleNote(kind string, name string) string {
 }
 
 func insufficientArkCredits(amount int64) error {
-	return BadAuthRequest(fmt.Sprintf("积分不足：创建该素材组需要 %s 积分，请充值后重试", formatArkCredits(amount)))
+	return BadAuthRequest(fmt.Sprintf("积分不足：创建该素材组需要 %s 积分，请充值后重试", formatCreditAmount(amount)))
 }
 
-func formatArkCredits(amount int64) string {
+func formatCreditAmount(amount int64) string {
+	if amount == 0 {
+		return "0"
+	}
+	sign := ""
+	if amount < 0 {
+		sign = "-"
+		amount = -amount
+	}
 	whole := amount / CreditScale
 	fraction := amount % CreditScale
 	if fraction == 0 {
-		return fmt.Sprintf("%d", whole)
+		return fmt.Sprintf("%s%d", sign, whole)
 	}
-	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%d.%06d", whole, fraction), "0"), ".")
+	return sign + strings.TrimRight(strings.TrimRight(fmt.Sprintf("%d.%06d", whole, fraction), "0"), ".")
 }
 
 func (s *Service) ArkPortraitOverview(ctx context.Context, actor *model.User) (*ArkPortraitOverview, error) {

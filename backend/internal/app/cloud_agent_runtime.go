@@ -61,9 +61,10 @@ type CloudAgentEvent struct {
 }
 
 type cloudAgentCall struct {
-	ID       string `json:"id"`
-	ItemID   string `json:"item_id,omitempty"`
-	Function struct {
+	ID               string `json:"id"`
+	ItemID           string `json:"item_id,omitempty"`
+	ThoughtSignature string `json:"thoughtSignature,omitempty"`
+	Function         struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
 	} `json:"function"`
@@ -126,7 +127,7 @@ type cloudAgentRuntime struct {
 	Skills         []cloudAgentSkill        `json:"skills"`
 	// SkillVersions 是本轮可读技能（自动发现 + 固定）的冻结版本；SkillHints / Memory 是每次
 	// 模型请求前重新插入的冻结数据消息。
-	SkillVersions      map[string]string                     `json:"skillVersions,omitempty"`
+	SkillVersions      map[string]string                     `json:"skillVersions,omitzero"`
 	SkillHints         string                                `json:"skillHints,omitempty"`
 	Memory             cloudAgentMemorySnapshot              `json:"memory,omitempty"`
 	Profile            cloudAgentProfileSnapshot             `json:"profile"`
@@ -157,15 +158,18 @@ type cloudAgentRuntime struct {
 	DecisionSettings               map[string]string                       `json:"decisionSettings,omitempty"`
 	DecisionPreparedHashes         map[string]string                       `json:"decisionPreparedHashes,omitempty"`
 	ActionNudged                   bool                                    `json:"actionNudged,omitempty"`
+	RequiredActionNudged           bool                                    `json:"requiredActionNudged,omitempty"`
 	EmptyOutputNudged              int                                     `json:"emptyOutputNudged,omitempty"`
 	InvalidArgumentSteps           int                                     `json:"invalidArgumentSteps,omitempty"`
 	StepSnapshotHash               string                                  `json:"stepSnapshotHash,omitempty"`
+	CatalogRevision                int64                                   `json:"catalogRevision,omitempty"`
 	StoryboardTaskID               string                                  `json:"storyboardTaskId,omitempty"`
 	Plan                           []cloudAgentPlanItem                    `json:"plan,omitempty"`
 	ConfirmationRounds             int                                     `json:"confirmationRounds,omitempty"`
 	ConfirmationFingerprints       []string                                `json:"confirmationFingerprints,omitempty"`
 	PendingConfirmationFingerprint string                                  `json:"pendingConfirmationFingerprint,omitempty"`
 	PendingInterjections           []cloudAgentInterjection                `json:"pendingInterjections,omitempty"`
+	PendingPageObservation         *cloudAgentPageObservation              `json:"pendingPageObservation,omitempty"`
 	PiResumePrompt                 string                                  `json:"piResumePrompt,omitempty"`
 	TransientReferences            map[string]cloudAgentTransientReference `json:"transientReferences,omitempty"`
 	InterjectionIDs                []string                                `json:"interjectionIds,omitempty"`
@@ -267,22 +271,17 @@ func (s *Service) ensureCloudAgentExecution(task *model.Task, initial cloudAgent
 	// not an active model task; validation and recovery use TaskIDs as the run's
 	// immutable task-history anchor. Leaving this nil makes every new Pi run
 	// fail its first checkpoint with "Agent runtime task history is invalid".
-	state := cloudAgentRuntime{Request: initial.Request, Policy: initial.Policy, ParentID: initial.ParentID, Fingerprint: initial.Fingerprint, CreativeAnchor: initial.CreativeAnchor, TextHistory: input.TextHistory, Skills: initial.Skills, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, Canonical: canonical, ActiveTaskID: "", TaskIDs: []string{task.ID}, Step: 0, Decisions: map[string]string{}, Plan: initial.Plan, ConfirmationRounds: initial.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), initial.ConfirmationFingerprints...), PendingConfirmationFingerprint: "", Events: []CloudAgentEvent{}, StepLimits: limits}
+	state := cloudAgentRuntime{Request: initial.Request, Policy: initial.Policy, ParentID: initial.ParentID, Fingerprint: initial.Fingerprint, CreativeAnchor: initial.CreativeAnchor, TextHistory: input.TextHistory, Skills: initial.Skills, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, Canonical: canonical, ActiveTaskID: "", TaskIDs: []string{task.ID}, Step: 0, Decisions: map[string]string{}, CatalogRevision: initial.CatalogRevision, Plan: initial.Plan, ConfirmationRounds: initial.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), initial.ConfirmationFingerprints...), PendingConfirmationFingerprint: "", Events: []CloudAgentEvent{}, StepLimits: limits}
 	if !carrier {
 		state.ActiveTaskID = task.ID
 		state.Step = 1
 	}
-	if len(initial.SkillVersions) > 0 {
-		// skillIds 只列用户固定的技能，便于使用统计归因；availableCount 是本轮可自动发现的技能总数。
+	if len(initial.Skills) > 0 {
 		skillIDs := make([]string, 0, len(initial.Skills))
 		for _, skill := range initial.Skills {
 			skillIDs = append(skillIDs, skill.ID)
 		}
-		text := fmt.Sprintf("可自动发现 %d 个已安装技能，正文按需读取", len(initial.SkillVersions))
-		if len(skillIDs) > 0 {
-			text = fmt.Sprintf("可自动发现 %d 个已安装技能（固定 %d 个），正文按需读取", len(initial.SkillVersions), len(skillIDs))
-		}
-		state.event(task.ID, "tool_completed", map[string]any{"toolName": "skills_load", "skillIds": skillIDs, "availableCount": len(initial.SkillVersions), "text": text})
+		state.event(task.ID, "tool_completed", map[string]any{"toolName": "skills_load", "skillIds": skillIDs, "text": fmt.Sprintf("本轮已指定 %d 个技能", len(skillIDs))})
 	}
 	if len(state.Plan) > 0 {
 		// 继承的待办清单必须挂到本轮：前端按 plan-<runId> 展示清单，不发这条事件时

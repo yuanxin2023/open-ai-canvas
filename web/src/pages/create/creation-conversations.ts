@@ -1,6 +1,7 @@
 import { translate } from "@/i18n";
 import { createClientId } from "@/lib/client-id";
 import { generationErrorMessage } from "@/lib/generation-error";
+import { creationMessageMayHaveExternalVideoResult } from "@/lib/creation-message-recovery";
 import type { BackendGenerationResult } from "@/services/api/generation-task";
 import type { GenerationTask } from "@/services/api/task-center";
 import { creationAttachmentKind, type CreationAttachment } from "./creation-assets";
@@ -143,8 +144,8 @@ export async function materializeCreationTaskResults(runtime: CreationRuntime, t
 }
 
 /** 失败但后端没有确认任务失败（含旧版本未分类的失败）：作品可能已生成，应提供“重新获取结果”。 */
-export function creationMessageNeedsResultSync(message: Pick<CreationMessage, "status" | "errorKind" | "taskIds">) {
-    return message.status === "error" && message.errorKind !== "task" && Boolean(message.taskIds?.length);
+export function creationMessageNeedsResultSync(message: Pick<CreationMessage, "status" | "errorKind" | "taskIds"> & Partial<Pick<CreationMessage, "mode" | "error">>) {
+    return message.status === "error" && Boolean(message.taskIds?.length) && (message.errorKind !== "task" || creationMessageMayHaveExternalVideoResult(message));
 }
 
 // 仍需用任务终态来收敛的媒体消息：生成中，或失败但后端没有确认失败。
@@ -206,7 +207,8 @@ export function reconcileCreationTaskMessages(runtime: CreationRuntime, conversa
                 changed = true;
                 return { ...message, ...recovery, syncInterrupted: undefined };
             }
-            if (!creationMediaMessageAwaitsTask(message, Boolean(options.reviveMessageIds?.has(message.id)))) return message;
+            const revive = Boolean(options.reviveMessageIds?.has(message.id));
+            if (!creationMediaMessageAwaitsTask(message, revive)) return message;
             const expectedTaskCount = Math.max(0, ...matches.map((task) => task.clientContext?.batchCount || 0));
             if (!matches.length || (expectedTaskCount > 0 && matches.length < expectedTaskCount)) return message;
             if (active.length) {
@@ -238,8 +240,8 @@ export function reconcileCreationTaskMessages(runtime: CreationRuntime, conversa
                     ...clearedCreationSyncState,
                     status: "done" as const,
                     content,
-                    ...(resultUrls.length ? { resultUrls } : {}),
-                    ...(resultStorageKeys.length ? { resultStorageKeys } : {}),
+                    ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(message.resultUrls || []), ...resultUrls])) } : {}),
+                    ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(message.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
                     error: undefined,
                     generationStatus: "succeeded" as const,
                     taskIds: nextTaskIds,

@@ -58,6 +58,11 @@ func conversionSource(t *testing.T, lineage string) string {
 		&model.FeedbackResourceReference{FeedbackID: "feedback", ResourceID: "resource", UserID: "owner"},
 		&model.WorkbenchSubmission{UserID: "owner", RequestKey: "fixture-request-01", RequestHash: "digest", Kind: "image", TaskID: "historic-task", QuoteJSON: `{"amountMicrocredits":12345}`},
 		&model.UserInspirationLibrary{UserID: "owner", Revision: 9, StateJSON: `{"favorites":["fixture"]}`},
+		&model.UserDataCleanupState{UserID: "owner", Revision: 4},
+		&model.UserDataCleanupEntry{UserID: "owner", Kind: "asset", EntityID: "deleted-asset", Revision: 4, Action: "delete", CreatedAt: stamp},
+		&model.OfficialAsset{ID: "official-asset", Title: "Keep official asset", ResourceID: "official-resource", Status: model.OfficialAssetStatusPublished},
+		&model.OfficialAssetRecommendation{ID: "official-recommendation", AssetID: "asset", SubmitterID: "owner", OfficialAssetID: "official-asset", Status: model.OfficialAssetRecommendationApproved},
+		&model.OfficialAssetImport{ID: "official-import", OfficialAssetID: "official-asset", OwnerID: "owner", Scope: model.OfficialAssetImportScopeLibrary, AssetID: "asset"},
 	} {
 		if err := db.Create(entity).Error; err != nil {
 			t.Fatalf("seed %T: %v", entity, err)
@@ -97,7 +102,7 @@ func fixtureTarget(t *testing.T) (string, *gorm.DB) {
 		t.Skip("CANVAS_TEST_POSTGRES_DSN is not configured")
 	}
 	parsed, err := url.Parse(dsn)
-	if err != nil || parsed.Host != "codex-canvas-merge-v1692-postgres:5432" || parsed.Path != "/canvas_merge_fixture" {
+	if err != nil || (parsed.Host != "codex-canvas-merge-v1692-postgres:5432" && parsed.Host != "codex-canvas-merge-v190-postgres:5432") || parsed.Path != "/canvas_merge_fixture" {
 		t.Fatal("conversion tests require the isolated merge fixture server")
 	}
 	base, err := database.Open(database.Config{Driver: "postgres", DSN: dsn})
@@ -187,6 +192,11 @@ func TestConversionPreservesBothHistoriesAndAllPersistedValues(t *testing.T) {
 			var fkCount int64
 			if err := target.Model(&model.FeedbackResourceReference{}).Count(&fkCount).Error; err != nil || fkCount != 1 {
 				t.Fatal("feedback reference lost", err)
+			}
+			for _, entity := range []any{&model.OfficialAsset{}, &model.OfficialAssetRecommendation{}, &model.OfficialAssetImport{}} {
+				if err := target.Model(entity).Count(&count).Error; err != nil || count != 1 {
+					t.Fatalf("official asset history lost for %T: count=%d err=%v", entity, count, err)
+				}
 			}
 			// Rechecking must succeed with a server-enforced read-only transaction.
 			parsed, _ := url.Parse(dsn)

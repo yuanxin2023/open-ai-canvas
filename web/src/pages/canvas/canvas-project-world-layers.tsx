@@ -9,6 +9,7 @@ import { CanvasFrameNode } from "@/components/canvas/canvas-frame-node";
 import { CanvasNode } from "@/components/canvas/canvas-node";
 import { useCanvasVisualNode } from "@/components/canvas/canvas-node-resize-motion";
 import type { CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
+import { CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
 import { batchCellAnchor, BATCH_COLUMN_HEADER_HEIGHT, BATCH_TABLE_HEADER_HEIGHT, parseBatchCellHandle, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
@@ -37,6 +38,7 @@ type CanvasProjectWorldLayersProps = {
     nodeById: Map<string, CanvasNodeData>;
     /** 视口内与缓冲区候选节点；屏外部分由本层分帧挂载。 */
     candidateNodes: CanvasNodeData[];
+    gestureNodes: CanvasNodeData[];
     immediateRenderNodeIds: Set<string>;
     renderViewBounds: CanvasSpatialBounds;
     nodeRenderLODById: Map<string, CanvasNodeRenderLOD>;
@@ -98,7 +100,13 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
     useEffect(() => {
         if (activeMediaNodeId && !props.nodeById.has(activeMediaNodeId)) setActiveMediaNodeId(null);
     }, [activeMediaNodeId, props.nodeById]);
-    const visibleNodes = useCanvasProgressiveNodeMount(props.candidateNodes, props.immediateRenderNodeIds, props.renderViewBounds);
+    const mountedNodes = useCanvasProgressiveNodeMount(props.candidateNodes, props.immediateRenderNodeIds, props.renderViewBounds);
+    const gestureIds = useMemo(() => new Set(props.gestureNodes.map((node) => node.id)), [props.gestureNodes]);
+    const visibleNodes = useMemo(() => {
+        if (!props.gestureNodes.length) return mountedNodes;
+        const mountedIds = new Set(mountedNodes.map((node) => node.id));
+        return [...mountedNodes, ...props.gestureNodes.filter((node) => !mountedIds.has(node.id))];
+    }, [mountedNodes, props.gestureNodes]);
     const orderedVisibleNodes = useMemo(
         () => [
             ...visibleNodes.filter(isFrameNode),
@@ -168,7 +176,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                     <CanvasFrameNode
                         key={node.id}
                         data={node}
-                        renderLOD={props.nodeRenderLODById.get(node.id) || "full"}
+                        renderLOD={gestureIds.has(node.id) ? "preview" : props.nodeRenderLODById.get(node.id) || "full"}
                         dragOffset={props.dragPreview?.nodeIds.has(node.id) ? props.dragPreview : undefined}
                         childNodes={framePreviewNodes(node)}
                         scale={viewportScale}
@@ -186,7 +194,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                     <CanvasNode
                         key={node.id}
                         data={node}
-                        renderLOD={props.nodeRenderLODById.get(node.id) || "full"}
+                        renderLOD={gestureIds.has(node.id) ? "preview" : props.nodeRenderLODById.get(node.id) || "full"}
                         dragOffset={props.dragPreview?.nodeIds.has(node.id) ? props.dragPreview : undefined}
                         scale={viewportScale}
                         isSelected={props.selectedNodeIds.has(node.id)}
@@ -249,7 +257,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                     }}
                 >
                     {props.batchSourceNodeIds.length > 0 ? (
-                        <BatchConnectionHandle scale={viewportScale} count={props.batchSourceNodeIds.length} active={Boolean(props.batchConnectionPreview)} onPointerDown={(event) => props.onStartBatchConnection(event, props.batchSourceNodeIds)} />
+                        <BatchConnectionHandle count={props.batchSourceNodeIds.length} active={Boolean(props.batchConnectionPreview)} onPointerDown={(event) => props.onStartBatchConnection(event, props.batchSourceNodeIds)} />
                     ) : null}
                 </div>
             ) : null}
@@ -322,20 +330,21 @@ function BatchConnectionTail({ item, top, scroll, fromScrollTop, fromBatchScroll
     );
 }
 
-function BatchConnectionHandle({ scale, count, active, onPointerDown }: { scale: number; count: number; active: boolean; onPointerDown: (event: ReactPointerEvent) => void }) {
+function BatchConnectionHandle({ count, active, onPointerDown }: { count: number; active: boolean; onPointerDown: (event: ReactPointerEvent) => void }) {
     const { t } = useTranslation();
-    const inverseScale = 1 / Math.max(scale, 0.05);
     const buttonStyle: CSSProperties = {
-        right: -18 * inverseScale,
+        right: 0,
         top: "50%",
-        width: 30 * inverseScale,
-        height: 30 * inverseScale,
+        width: 30,
+        height: 30,
+        transform: `${CANVAS_SCREEN_CONTROL_SCALE} translateX(18px)`,
         background: active ? "var(--workspace-accent)" : "var(--workspace-surface-strong)",
         borderColor: active ? "var(--workspace-accent)" : "var(--workspace-border)",
         color: active ? "var(--workspace-accent-foreground)" : "var(--foreground)",
     };
     return (
         <button
+            ref={registerCanvasScreenControl}
             type="button"
             data-canvas-no-zoom
             data-icon-only
@@ -345,7 +354,7 @@ function BatchConnectionHandle({ scale, count, active, onPointerDown }: { scale:
             aria-label={t("canvasPage.worldLayers.batchConnect", { count })}
             onPointerDown={onPointerDown}
         >
-            <Link2 style={{ width: 14 * inverseScale, height: 14 * inverseScale }} strokeWidth={2} />
+            <Link2 size={14} strokeWidth={2} />
             <span className="sr-only">{t("canvasPage.worldLayers.connectNodes", { count })}</span>
         </button>
     );

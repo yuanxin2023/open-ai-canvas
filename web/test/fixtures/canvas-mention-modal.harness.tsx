@@ -1,20 +1,324 @@
 import { afterAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { CanvasResourceReference } from "../../src/lib/canvas/canvas-resource-references";
+import type { CanvasResourceMentionTextareaActions } from "../../src/components/canvas/canvas-resource-mention-textarea";
 
 const dom = new Window({ url: "http://localhost/" });
-for (const key of ["window", "document", "navigator", "Element", "Node", "HTMLElement", "HTMLTextAreaElement", "MutationObserver", "ResizeObserver"] as const) {
+for (const key of ["window", "document", "navigator", "Element", "Node", "HTMLElement", "HTMLTextAreaElement", "SVGElement", "ShadowRoot", "MutationObserver", "ResizeObserver"] as const) {
     Object.defineProperty(globalThis, key, { configurable: true, value: key === "window" ? dom : dom[key] });
 }
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, requestAnimationFrame: dom.requestAnimationFrame.bind(dom), cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom) });
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, getComputedStyle: dom.getComputedStyle.bind(dom), requestAnimationFrame: dom.requestAnimationFrame.bind(dom), cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom) });
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MentionMenu } = await import("../../src/components/canvas/canvas-mention-menu");
 const { CanvasResourceMentionTextarea } = await import("../../src/components/canvas/canvas-resource-mention-textarea");
 const { buildToolMentionReference, canvasResourceMentionToken } = await import("../../src/lib/canvas/canvas-resource-references");
-const { serializeEditableValue } = await import("../../src/components/canvas/canvas-mention-editable");
+const { renderEditableContent, serializeEditableValue, setEditableSelection, getEditableSelection } = await import("../../src/components/canvas/canvas-mention-editable");
 const { getNineGridMenuItems } = await import("../../src/components/canvas/canvas-image-toolbar-tools");
+const { CanvasNineGridPicker } = await import("../../src/components/canvas/canvas-nine-grid-picker");
+const { ConfigProvider } = await import("antd");
 afterAll(() => dom.happyDOM.abort());
+
+test("添加素材直接展示未连接的画布视频，选择后建立引用", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const actions = { current: null as CanvasResourceMentionTextareaActions | null };
+    const reference: CanvasResourceReference = { id: "video", nodeId: "video", kind: "video", label: "视频1", title: "画布原片", displayLabel: "画布原片", active: false };
+    const selected: string[] = [];
+    const writes: string[] = [];
+    try {
+        await act(async () =>
+            root.render(
+                <CanvasResourceMentionTextarea
+                    value="运镜"
+                    references={[reference]}
+                    actionsRef={actions}
+                    onSelectReference={(item) => {
+                        selected.push(item.id);
+                        return { ...item, active: true };
+                    }}
+                    onChange={(next) => {
+                        writes.push(next);
+                    }}
+                />,
+            ),
+        );
+        await act(async () => actions.current!.openReferencePicker());
+        const item = document.querySelector<HTMLButtonElement>(".canvas-resource-mention-item")!;
+        expect(item?.textContent).toContain("画布原片");
+        await act(async () => item.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true })));
+        expect(selected).toEqual(["video"]);
+        expect(writes).toEqual([`运镜 ${canvasResourceMentionToken(reference)}`]);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+test("异步素材选择期间继续输入时保留新正文，重复点击只读取一次", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const actions = { current: null as CanvasResourceMentionTextareaActions | null };
+    const reference: CanvasResourceReference = { id: "image", nodeId: "image", kind: "image", label: "图片1", title: "参考图", active: false };
+    let finish!: (value: CanvasResourceReference) => void;
+    const pending = new Promise<CanvasResourceReference>((resolve) => {
+        finish = resolve;
+    });
+    let reads = 0;
+    const writes: string[] = [];
+    const nodeWrites: string[] = [];
+    const render = (value: string) =>
+        root.render(
+            <CanvasResourceMentionTextarea
+                value={value}
+                references={[reference]}
+                actionsRef={actions}
+                onSelectReference={(selectedReference, isCurrent) => {
+                    reads += 1;
+                    return pending.then(() => {
+                        if (!isCurrent?.()) return undefined;
+                        nodeWrites.push(selectedReference.nodeId);
+                        return { ...selectedReference, active: true };
+                    });
+                }}
+                onChange={(next) => {
+                    writes.push(next);
+                }}
+            />,
+        );
+    try {
+        await act(async () => render("原正文"));
+        await act(async () => actions.current!.openReferencePicker());
+        const item = document.querySelector<HTMLButtonElement>(".canvas-resource-mention-item")!;
+        await act(async () => {
+            item.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+            item.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+        });
+        expect(reads).toBe(1);
+        await act(async () => render("用户继续输入的新正文"));
+        await act(async () => finish({ ...reference, active: true }));
+        expect(writes).toEqual([]);
+        expect(nodeWrites).toEqual([]);
+        expect(host.querySelector("textarea")?.value).toBe("用户继续输入的新正文");
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+for (const action of ["关闭菜单", "关闭后移动光标", "重新打开菜单", "切换引用位置", "卸载编辑器"] as const) {
+    test(`异步选择素材期间${action}使旧请求失效`, async () => {
+        const host = document.createElement("div");
+        const outside = document.createElement("button");
+        document.body.append(host, outside);
+        const root = createRoot(host);
+        const actions = { current: null as CanvasResourceMentionTextareaActions | null };
+        const reference: CanvasResourceReference = { id: "image", nodeId: "image", kind: "image", label: "图片1", title: "参考图", active: false };
+        let finish!: (value: CanvasResourceReference) => void;
+        const pending = new Promise<CanvasResourceReference>((resolve) => {
+            finish = resolve;
+        });
+        const writes: string[] = [];
+        let unmounted = false;
+        try {
+            await act(async () =>
+                root.render(
+                    <CanvasResourceMentionTextarea
+                        value="前景远景"
+                        references={[reference]}
+                        actionsRef={actions}
+                        onSelectReference={() => pending}
+                        onChange={(next) => {
+                            writes.push(next);
+                        }}
+                    />,
+                ),
+            );
+            const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+            editor.focus();
+            editor.setSelectionRange(2, 2);
+            await act(async () => actions.current!.openReferencePicker());
+            const item = document.querySelector<HTMLButtonElement>(".canvas-resource-mention-item")!;
+            await act(async () => item.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true })));
+            if (action === "卸载编辑器") {
+                await act(async () => root.unmount());
+                unmounted = true;
+            } else if (action !== "切换引用位置") {
+                await act(async () => editor.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+                expect(document.querySelector("[data-canvas-resource-mention-menu]")).toBeNull();
+            }
+            if (action === "关闭后移动光标") editor.setSelectionRange(0, 0);
+            if (action === "重新打开菜单" || action === "切换引用位置") {
+                editor.setSelectionRange(0, 0);
+                await act(async () => actions.current!.openReferencePicker());
+            }
+            await act(async () => outside.focus());
+            await act(async () => finish({ ...reference, active: true }));
+            expect(writes).toEqual([]);
+            expect(document.activeElement).toBe(outside);
+            if (!unmounted) expect(editor.selectionStart).toBe(action === "关闭菜单" ? 2 : 0);
+            if (action === "重新打开菜单" || action === "切换引用位置") expect(document.querySelector("[data-canvas-resource-mention-menu]")).not.toBeNull();
+        } finally {
+            if (!unmounted) await act(async () => root.unmount());
+            host.remove();
+            outside.remove();
+        }
+    });
+}
+
+test("关闭旧菜单后可重新异步选择素材，旧请求返回不影响新会话", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const actions = { current: null as CanvasResourceMentionTextareaActions | null };
+    const reference: CanvasResourceReference = { id: "image", nodeId: "image", kind: "image", label: "图片1", title: "参考图", active: false };
+    const finish: Array<(value: CanvasResourceReference) => void> = [];
+    const writes: string[] = [];
+    try {
+        await act(async () =>
+            root.render(
+                <CanvasResourceMentionTextarea
+                    value="前景远景"
+                    references={[reference]}
+                    actionsRef={actions}
+                    onSelectReference={() =>
+                        new Promise<CanvasResourceReference>((resolve) => {
+                            finish.push(resolve);
+                        })
+                    }
+                    onChange={(next) => {
+                        writes.push(next);
+                    }}
+                />,
+            ),
+        );
+        const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+        editor.focus();
+        editor.setSelectionRange(2, 2);
+        const select = async () => {
+            await act(async () => actions.current!.openReferencePicker());
+            await act(async () => document.querySelector<HTMLButtonElement>(".canvas-resource-mention-item")!.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true })));
+        };
+        await select();
+        await act(async () => editor.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+        await select();
+        expect(finish).toHaveLength(2);
+        await act(async () => finish[0]({ ...reference, active: true }));
+        expect(writes).toEqual([]);
+        expect(document.querySelector("[data-canvas-resource-mention-menu]")).not.toBeNull();
+        await act(async () => finish[1]({ ...reference, active: true }));
+        expect(writes).toEqual([`前景 ${canvasResourceMentionToken(reference)} 远景`]);
+        expect(document.querySelector("[data-canvas-resource-mention-menu]")).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+test("提示词预设回显当前选项，改选四视图只提交一次并收起菜单", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const selections: Array<[number, string, string]> = [];
+    const render = (selectedToolId: number) =>
+        root.render(
+            <ConfigProvider theme={{ token: { motion: false } }}>
+                <CanvasNineGridPicker
+                    selectedToolId={selectedToolId}
+                    onSelect={(id, label, icon) => {
+                        selections.push([id, label, icon]);
+                        render(id);
+                    }}
+                />
+            </ConfigProvider>,
+        );
+    try {
+        await act(async () => render(85));
+        const trigger = host.querySelector("button")!;
+        await act(async () => trigger.click());
+        const option = (id: number) => document.querySelector<HTMLElement>(`[role="menuitemradio"][data-preset-id="${id}"]`)!;
+        expect(option(85).getAttribute("aria-checked")).toBe("true");
+        expect(option(1000089).getAttribute("aria-checked")).toBe("false");
+        await act(async () => option(1000089).click());
+        expect(selections).toEqual([[1000089, "角色四视图", "ContactRound"]]);
+        expect(trigger.getAttribute("aria-expanded")).toBe("false");
+        await act(async () => trigger.click());
+        expect(option(1000089).getAttribute("aria-checked")).toBe("true");
+        expect(option(85).getAttribute("aria-checked")).toBe("false");
+        await act(async () => option(85).focus());
+        expect(document.querySelector(".canvas-tool-menu-detail")!.textContent).toContain(option(85).getAttribute("aria-description")!);
+        await act(async () => option(85).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+        expect(document.activeElement).toBe(trigger);
+        await act(async () => trigger.click());
+        await act(async () => trigger.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+        expect(trigger.getAttribute("aria-expanded")).toBe("false");
+        expect(selections).toHaveLength(1);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+test("参考栏加号复用引用菜单，取消不写入，选择时插入到光标", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const actions = { current: null as CanvasResourceMentionTextareaActions | null };
+    const reference: CanvasResourceReference = { id: "connected", nodeId: "connected", kind: "image", label: "图片1", title: "林间回望", active: true };
+    const writes: string[] = [];
+    const prompt = "前景远景";
+    try {
+        await act(async () =>
+            root.render(
+                <CanvasResourceMentionTextarea
+                    value={prompt}
+                    references={[reference]}
+                    actionsRef={actions}
+                    onChange={(next) => {
+                        writes.push(next);
+                    }}
+                />,
+            ),
+        );
+        const editor = host.querySelector<HTMLElement>('[role="textbox"]')!;
+        editor.focus();
+        setEditableSelection(editor, 2);
+        await act(async () => actions.current!.openReferencePicker());
+        expect(document.querySelector("[data-canvas-resource-mention-menu]")).not.toBeNull();
+        await act(async () => editor.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+        expect(document.querySelector("[data-canvas-resource-mention-menu]")).toBeNull();
+        expect(writes).toEqual([]);
+        await act(async () => actions.current!.openReferencePicker());
+        await act(async () => editor.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+        expect(writes).toEqual([`前景 ${canvasResourceMentionToken(reference)} 远景`]);
+        expect(document.querySelector("[data-canvas-resource-mention-menu]")).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+test("行首参考图前后都能放置光标，零宽锚点不进入提示词", () => {
+    const editor = document.createElement("div");
+    const image: CanvasResourceReference = { id: "image", nodeId: "image", kind: "image", label: "图片1", active: true };
+    const token = canvasResourceMentionToken(image);
+    renderEditableContent(editor, `前缀${token}后缀`, [image]);
+
+    const leadingAnchor = editor.firstChild;
+    expect(leadingAnchor?.textContent).toBe("前缀");
+    setEditableSelection(editor, 0);
+    expect(getEditableSelection(editor)).toEqual({ start: 0, end: 0 });
+
+    renderEditableContent(editor, token, [image]);
+    expect(editor.firstChild?.textContent).toBe("\u200B");
+    expect(serializeEditableValue(editor)).toBe(token);
+    setEditableSelection(editor, 0);
+    expect(getEditableSelection(editor)).toEqual({ start: 0, end: 0 });
+    setEditableSelection(editor, token.length);
+    expect(getEditableSelection(editor)).toEqual({ start: token.length, end: token.length });
+});
 
 for (const inModal of [true, false]) {
     test(`${inModal ? "放大" : "普通"}编辑器在故事板标签后显示占位提示，输入正文后隐藏且不写入内容`, async () => {
@@ -131,3 +435,52 @@ for (const inModal of [true, false]) {
         }
     });
 }
+
+test("画廊详情面板不重复渲染同名标题并保留槽位编号", async () => {
+    const host = document.createElement("div");
+    const anchor = document.createElement("textarea");
+    document.body.append(host, anchor);
+    const root = createRoot(host);
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+    const reference: CanvasResourceReference = {
+        id: "img-1",
+        nodeId: "img-1",
+        kind: "image",
+        label: "图片1",
+        title: "李蔓.jpg",
+        displayLabel: "李蔓.jpg",
+        active: true,
+    };
+    const keyboardRef: { current: { handleKeyDown: (event: { key: string; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }) => boolean } | null } = { current: null };
+    try {
+        await act(async () =>
+            root.render(
+                <MentionMenu
+                    anchor={anchor}
+                    connectedReferences={[reference]}
+                    assetReferences={[]}
+                    filteredReferences={[reference]}
+                    query=""
+                    cursorOffset={0}
+                    preferredWidth={720}
+                    keyboardRef={keyboardRef}
+                    onQueryChange={() => {}}
+                    onClose={() => {}}
+                    onSelect={() => {}}
+                />,
+            ),
+        );
+        await act(async () => {
+            keyboardRef.current!.handleKeyDown({ key: "ArrowDown", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false });
+        });
+        const caption = document.querySelector(".canvas-resource-mention-detail-caption")!;
+        expect(caption.querySelector("strong")?.textContent).toBe("李蔓.jpg");
+        expect(caption.querySelector("span")?.textContent).toBe("图片1");
+    } finally {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+        await act(async () => root.unmount());
+        anchor.remove();
+        host.remove();
+    }
+});

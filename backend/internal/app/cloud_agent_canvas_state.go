@@ -8,6 +8,7 @@ import (
 
 	"infinite-canvas/backend/internal/assets"
 	"infinite-canvas/backend/internal/canvas/capability"
+	"infinite-canvas/backend/internal/canvas/document"
 	"infinite-canvas/backend/internal/repository"
 )
 
@@ -30,9 +31,7 @@ var cloudAgentStructuredProjectors = map[string]cloudAgentStructuredProjector{
 	},
 }
 
-// cloudAgentNodeHash 是单个节点内容的版本号。分镜/批量表的读写只作用在一个节点上，
-// 用它做并发校验：用户删改其它节点不会让 Agent 对这个节点的修改失效；
-// 这个节点本身被改过（或被删掉）时才拒绝写入。
+// cloudAgentNodeHash 为单节点内容编辑提供并发校验。跨节点的分镜绑定使用全画布快照。
 func cloudAgentNodeHash(doc map[string]any, nodeID string) string {
 	for _, node := range creationMaps(doc["nodes"]) {
 		if stringValue(node["id"]) == nodeID {
@@ -57,64 +56,7 @@ func cloudAgentNodeSnapshotMatches(doc map[string]any, nodeID, snapshotHash stri
 
 // Viewport autosaves must not invalidate approved content; node edits still do.
 func cloudAgentCanvasHash(doc map[string]any) string {
-	content := make(map[string]any, len(doc))
-	for key, value := range doc {
-		switch key {
-		case "id", "viewport", "updatedAt", "revision", "createdAt":
-			continue
-		case "title", "projectId":
-			if text, ok := value.(string); ok && strings.TrimSpace(text) == "" {
-				continue
-			}
-		}
-		content[key] = value
-	}
-	for _, key := range []string{"nodes", "connections"} {
-		if value, exists := content[key]; !exists || value == nil {
-			content[key] = []any{}
-		}
-	}
-	content["nodes"] = cloudAgentNodesWithoutTimestamps(content["nodes"])
-	return creationHash(content)
-}
-
-// cloudAgentNodesWithoutTimestamps 去掉节点层的 createdAt/updatedAt。前端会给 Agent 新建或
-// 修改过的节点补写时间戳并自动保存，单纯的时间戳变化不代表内容被改，不应让模型手上的
-// 快照失效；节点其他字段（含未知字段）仍全部参与哈希。没有时间戳的节点原样保留，哈希不变。
-func cloudAgentNodesWithoutTimestamps(value any) any {
-	items, ok := value.([]any)
-	if !ok {
-		if typed, isMaps := value.([]map[string]any); isMaps {
-			items = make([]any, len(typed))
-			for index, node := range typed {
-				items[index] = node
-			}
-		} else {
-			return value
-		}
-	}
-	projected := make([]any, len(items))
-	for index, item := range items {
-		node, isMap := item.(map[string]any)
-		if !isMap {
-			projected[index] = item
-			continue
-		}
-		_, hasCreated := node["createdAt"]
-		_, hasUpdated := node["updatedAt"]
-		if !hasCreated && !hasUpdated {
-			projected[index] = node
-			continue
-		}
-		copied := make(map[string]any, len(node))
-		for key, field := range node {
-			if key != "createdAt" && key != "updatedAt" {
-				copied[key] = field
-			}
-		}
-		projected[index] = copied
-	}
-	return projected
+	return document.SnapshotHash(doc)
 }
 
 // Generation uses the graph, not canvas presentation or autosave bookkeeping.
@@ -367,6 +309,9 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 		}
 		if capability.GenerationMode != "" {
 			generation := map[string]any{"taskStatus": "not_submitted"}
+			if capability.GenerationMode == "audio" {
+				generation["audio"] = cloudAgentAudioReferenceState(meta, doc)
+			}
 			if reason, issue := cloudAgentMediaTargetIssue(node, capability.Type); reason != "" {
 				generation["submitBlockedReason"], generation["submitBlockedIssue"] = reason, issue
 			}
@@ -623,7 +568,7 @@ func cloudAgentStoryboardState(storyboard map[string]any, offset int, precise bo
 			break
 		}
 		item := map[string]any{}
-		fields := []string{"id", "shotNumber", "durationSeconds", "plotDescription", "imageNodeId", "videoNodeId"}
+		fields := []string{"id", "shotNumber", "durationSeconds", "plotDescription", "imageNodeId", "videoNodeId", "continuityFromRowId"}
 		if precise {
 			fields = append(fields, "videoMotionPrompt", "imageGenerationPrompt", "dialogue", "narrativeIntent", "viewerPOV", "performanceBlocking", "shotSize", "emotion", "lightingAndAtmosphere", "audioEffects", "camera", "motion", "timeBeats", "mustHave", "optionalDetails", "continuityOut", "negativePrompt")
 		}
