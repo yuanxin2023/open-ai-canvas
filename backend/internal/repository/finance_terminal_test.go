@@ -327,7 +327,7 @@ func TestBillingTerminalConcurrencyPostgres(t *testing.T) {
 				if err == nil {
 					continue
 				}
-				if mode == "mixed" && (err.Error() == "billing order already refunded" || err.Error() == "settled billing order requires a manual refund") {
+				if mode == "mixed" && (errors.Is(err, ErrBillingStateConflict) || err.Error() == "settled billing order requires a manual refund") {
 					continue
 				}
 				t.Error(err)
