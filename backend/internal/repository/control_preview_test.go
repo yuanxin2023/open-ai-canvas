@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -61,12 +62,83 @@ func TestControlPreviewAggregates(t *testing.T) {
 	})
 }
 
+// The production failure involved a large call history, even for a single day.
+// Run against an isolated PostgreSQL database; never use the application DSN.
+func BenchmarkControlPreviewHistory(b *testing.B) {
+	dsn := os.Getenv("CANVAS_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		b.Skip("set CANVAS_TEST_POSTGRES_DSN to an isolated test database")
+	}
+	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		b.Fatal(err)
+	}
+	schema := fmt.Sprintf("preview_bench_%d", time.Now().UnixNano())
+	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		_ = admin.Exec("DROP SCHEMA " + schema + " CASCADE").Error
+		conn, _ := admin.DB()
+		_ = conn.Close()
+	})
+	parsed, err := url.Parse(dsn)
+	if err != nil {
+		b.Fatal(err)
+	}
+	params := parsed.Query()
+	params.Set("search_path", schema)
+	parsed.RawQuery = params.Encode()
+	db, err := gorm.Open(postgres.Open(parsed.String()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		b.Fatal(err)
+	}
+	conn, _ := db.DB()
+	b.Cleanup(func() { _ = conn.Close() })
+	if err := db.AutoMigrate(&model.User{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.PaymentOrder{}, &model.Task{}, &model.ApiCallLog{}); err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(&model.User{ID: "bench", Username: "bench", Role: model.UserRoleUser}).Error; err != nil {
+		b.Fatal(err)
+	}
+	from := time.Date(2026, 12, 7, 16, 0, 0, 0, time.UTC)
+	if err := db.Exec(`INSERT INTO api_call_logs (id, user_id, model, status, capability, method, request_kind, created_at)
+ SELECT 'log-' || i, 'bench', 'model-' || (i % 8), 'succeeded', 'text', 'POST', 'create',
+ CASE WHEN i <= 100000 THEN ?::timestamptz - INTERVAL '1 day' ELSE ?::timestamptz END + i * INTERVAL '0.01 second'
+ FROM generate_series(1, 120000) AS i`, from, from).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Exec("ANALYZE").Error; err != nil {
+		b.Fatal(err)
+	}
+	repo := New(db)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		snapshot, err := repo.WithContext(ctx).ControlPreviewSnapshot(ControlPreviewFilter{From: from, To: from.Add(24 * time.Hour)}, true)
+		cancel()
+		if err != nil {
+			b.Fatal(err)
+		}
+		if snapshot.Totals.Generations != 20000 || len(snapshot.Models) != 8 {
+			b.Fatalf("unexpected snapshot: %+v", snapshot)
+		}
+	}
+}
+
 func testControlPreviewAggregates(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	if err := db.AutoMigrate(&model.User{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.PaymentOrder{}, &model.Task{}, &model.ApiCallLog{}); err != nil {
 		t.Fatal(err)
 	}
 	from := time.Date(2026, 10, 23, 16, 0, 0, 0, time.UTC)
+	empty, err := New(db).ControlPreviewSnapshot(ControlPreviewFilter{From: from, To: from.Add(24 * time.Hour)}, true)
+	if err != nil || empty == nil {
+		t.Fatalf("empty snapshot: %+v %v", empty, err)
+	}
+	if empty.Totals != (ControlPreviewTotals{}) || empty.Models == nil || empty.Ranking == nil || empty.InflowSources == nil || empty.Buckets == nil || len(empty.Models)+len(empty.Ranking)+len(empty.InflowSources)+len(empty.Buckets) != 0 {
+		t.Fatalf("empty snapshot must keep zero totals and non-nil empty lists: %+v", empty)
+	}
 	beijing := time.FixedZone("Asia/Shanghai", 8*60*60)
 	now := from.Add(15 * time.Hour)
 	create := func(value any) {
@@ -148,9 +220,13 @@ func testControlPreviewAggregates(t *testing.T, db *gorm.DB) {
 	create(&model.ApiCallLog{ID: "prior-day-root", UserID: "u1", BillingOrderID: "old", Model: "old-model", Capability: "text", RequestKind: "create", Method: "POST", Status: model.ApiCallStatusFailed, CreatedAt: from.Add(-time.Minute).In(beijing)})
 	repo := New(db)
 	filter := ControlPreviewFilter{From: from, To: now, Page: 1, PageSize: 1}
-	snapshot, err := repo.ControlPreviewSnapshot(filter, true)
+	counter := &controlPreviewQueryCounter{Interface: db.Logger}
+	snapshot, err := New(db.Session(&gorm.Session{Logger: counter})).ControlPreviewSnapshot(filter, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if counter.queries != 1 {
+		t.Fatalf("snapshot must share one history aggregation, used %d SQL statements", counter.queries)
 	}
 	kpi := snapshot.Totals
 	if kpi.AvailableMicrocredits != 3000 || kpi.ReservedMicrocredits != 100 || kpi.ConsumedMicrocredits != 200 || kpi.LifetimeConsumedMicrocredits != 250 || kpi.InflowMicrocredits != 1660 || kpi.ConsumingUsers != 2 || kpi.PaidAmountFen != 1200 || kpi.PaidOrders != 1 || kpi.PayingUsers != 1 {
@@ -176,6 +252,13 @@ func testControlPreviewAggregates(t *testing.T, db *gorm.DB) {
 	}
 	if len(snapshot.Buckets) != 1 || snapshot.Buckets[0].Bucket != "2026-10-24 01:00" || snapshot.Buckets[0].InflowMicrocredits != 1660 {
 		t.Fatalf("timezone buckets: %+v", snapshot.Buckets)
+	}
+	sources := map[string]int64{}
+	for _, source := range snapshot.InflowSources {
+		sources[source.Source] = source.AmountMicrocredits
+	}
+	if len(sources) != 4 || sources["redeem"] != 600 || sources["payment"] != 700 || sources["admin"] != 300 || sources["reward"] != 60 {
+		t.Fatalf("inflow sources: %+v", sources)
 	}
 	filter.Keyword = "beta"
 	users, total, err := repo.ControlPreviewUsers(filter, false)
@@ -208,4 +291,53 @@ func testControlPreviewAggregates(t *testing.T, db *gorm.DB) {
 	if err != nil || updated.Totals.ConsumedMicrocredits != 100 {
 		t.Fatalf("purged users must disappear: %+v %v", updated, err)
 	}
+	for i := 0; i < 25; i++ {
+		id := fmt.Sprintf("rank-%02d", i)
+		create(&model.User{ID: id, Username: id, Role: model.UserRoleUser})
+		create(&model.BillingOrder{ID: id, UserID: id, IdempotencyKey: id, Model: "model-a", Capability: "text", Status: model.BillingStatusSettled})
+		create(&model.CreditLedgerEntry{ID: id, UserID: id, Type: model.CreditLedgerConsume, AmountMicrocredits: -1, BillingOrderID: id, CreatedAt: from.Add(time.Hour)})
+	}
+	top, err := repo.ControlPreviewSnapshot(filter, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(top.Ranking) != 20 || top.Ranking[0].UserID != "u1" || top.Ranking[19].UserID != "rank-18" || top.Ranking[19].Rank != 20 || top.Ranking[19].Share != 1.0/125 {
+		t.Fatalf("top 20 must retain deterministic ties and the full consumption denominator: %+v", top.Ranking)
+	}
+	if len(top.Buckets) != 1 || top.Buckets[0].Bucket != "2026-10-24" || top.Buckets[0].ConsumedMicrocredits != 125 {
+		t.Fatalf("daily buckets: %+v", top.Buckets)
+	}
+	create(&[]model.ApiCallLog{
+		{ID: "boundary-root", UserID: "u1", RequestID: "boundary", Model: "boundary-old", Capability: "text", Method: "POST", RequestKind: "create", Status: model.ApiCallStatusFailed, CreatedAt: from},
+		{ID: "boundary-success", UserID: "u1", RequestID: "boundary", Model: "boundary-new", Capability: "text", Method: "POST", RequestKind: "create", Status: model.ApiCallStatusSucceeded, CreatedAt: from.Add(time.Hour)},
+		{ID: "boundary-last-failure", UserID: "u1", RequestID: "boundary", Model: "boundary-failed", Capability: "text", Method: "POST", RequestKind: "create", Status: model.ApiCallStatusFailed, CreatedAt: from.Add(2 * time.Hour)},
+		{ID: "boundary-other-user", UserID: "rank-00", RequestID: "boundary", Model: "boundary-new", Capability: "text", Method: "POST", RequestKind: "create", Status: model.ApiCallStatusSucceeded, CreatedAt: from},
+		{ID: "earlier-request", UserID: "u1", RequestID: "earlier", Model: "earlier-model", Capability: "text", Method: "POST", RequestKind: "create", Status: model.ApiCallStatusFailed, CreatedAt: from.Add(-time.Second)},
+		{ID: "earlier-request-retry", UserID: "u1", RequestID: "earlier", Model: "earlier-model", Capability: "text", Method: "POST", RequestKind: "create", Status: model.ApiCallStatusSucceeded, CreatedAt: from.Add(time.Hour)},
+	})
+	boundary, err := repo.ControlPreviewSnapshot(filter, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boundary.Totals.Generations != top.Totals.Generations+2 {
+		t.Fatalf("period start and generation identity must be scoped per user: %+v", boundary.Totals)
+	}
+	for _, row := range boundary.Models {
+		if row.Model == "earlier-model" || row.Model == "boundary-old" || row.Model == "boundary-failed" {
+			t.Fatalf("prior-period roots or failed fallbacks leaked into the period: %+v", row)
+		}
+		if row.Model == "boundary-new" && (row.Generations != 2 || row.Succeeded != 2) {
+			t.Fatalf("successful fallback attribution: %+v", row)
+		}
+	}
+}
+
+type controlPreviewQueryCounter struct {
+	logger.Interface
+	queries int
+}
+
+func (l *controlPreviewQueryCounter) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
+	l.queries++
+	l.Interface.Trace(ctx, begin, fc, err)
 }
