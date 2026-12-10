@@ -68,7 +68,10 @@ function Import-WorkbenchEnvironment {
     $manifestText = & node (Join-Path $PSScriptRoot 'workbench-snapshot.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Cannot fingerprint the development source.' }
     $manifest = $manifestText | ConvertFrom-Json
-    $manifestText | Set-Content -LiteralPath (Join-Path $stateDir 'native-source.json') -Encoding utf8
+    # The supervisor writes the shared manifest before starting both child processes.
+    if ($Action -notin @('RunBackend', 'RunWeb')) {
+        $manifestText | Set-Content -LiteralPath (Join-Path $stateDir 'native-source.json') -Encoding utf8
+    }
     $env:CANVAS_BUILD_VERSION = $manifest.version
     $env:CANVAS_BUILD_COMMIT = $manifest.commit
     $env:CANVAS_BUILD_TIME = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
