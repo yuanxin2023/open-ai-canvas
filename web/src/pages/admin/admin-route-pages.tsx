@@ -17,7 +17,6 @@ const EmailSettingsPanel = lazy(() => import("./components/email-settings-panel"
 const FeatureAvailabilityPanel = lazy(() => import("./components/feature-availability-panel"));
 const StorageResourcesPanel = lazy(() => import("./components/storage-resources-panel"));
 const AgentLessonsPanel = lazy(() => import("./components/agent-lessons-panel"));
-const AdminInspirationsPanel = lazy(() => import("./components/admin-inspirations-panel"));
 const AgentMemoryDocumentsPanel = lazy(() => import("./components/agent-memory-documents-panel"));
 
 export function AnalyticsPage() {
@@ -151,14 +150,6 @@ export function AgentLessonsPage() {
             scroll
         >
             {view === "documents" ? <AgentMemoryDocumentsPanel /> : <AgentLessonsPanel />}
-        </AdminPageFrame>
-    );
-}
-
-export function InspirationsPage() {
-    return (
-        <AdminPageFrame title="提示词运营" description="统一维护前端灵感大厅的内容、封面、发布状态与展示顺序" scroll>
-            <AdminInspirationsPanel />
         </AdminPageFrame>
     );
 }

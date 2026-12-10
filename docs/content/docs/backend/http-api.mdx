@@ -546,9 +546,7 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 ## 灵感大厅
 
-登录用户通过 `GET /api/inspirations` 读取按运营顺序排列的全部已启用大厅内容；托管封面从 `GET /api/inspirations/:id/cover` 读取，普通用户不能借此访问停用内容。HTTPS 外链由浏览器直接懒加载，后端不代理或抓取。
-
-管理员使用 `/api/admin/inspirations` 分页查询、新增和编辑，使用 `PATCH /api/admin/inspirations/:id/status` 启停，使用单条 DELETE 或 `POST /api/admin/inspirations/batch-delete` 永久删除。新增和编辑可携带 `source`、`sourceUrl`、`category`、`ratio` 以及 `coverWidth` / `coverHeight`；托管封面最终以资源记录中的真实尺寸为准。`GET/PUT /api/admin/inspirations/order` 使用 `ids + expectedIds` 全量快照保存顺序，列表发生并发变化时拒绝覆盖。官方目录同步只追加从未登记的 ID；编辑、停用或永久删除不会被后续同步覆盖。
+当前大厅使用同源静态目录、`GET /api/public/inspirations/feed` 与个人 `inspiration-library`。灵感上新管理统一要求 `admin.settings.features` 权限。旧 `/api/inspirations`、`/api/admin/inspirations`（含状态、排序、批量删除）、`/api/admin/inspiration-covers` 及旧封面代理路由均已移除，返回 404；个人提示词与平台模板接口保留。
 
 电商 Agent 的 `quote`、`analyze`、`recommend`、`generate` 和 `generate/stream` 五个 POST 入口共享 `EcommerceAgentRequest` 请求体。在 `backend/` 运行 `REDOCLY_TELEMETRY=off npx --yes @redocly/cli@2.83.0 lint internal/handler/openapi.yaml --config internal/handler/redocly.yaml`，可使用 `no-unresolved-refs` 规则检查规范引用。
 
@@ -1442,7 +1440,7 @@ F-02 已确认接入工具目录与预设，118 个内置工具和 354 个提示
 
 ## v1.6.9.2 合并候选：灵感个人库
 
-F-03 固定目录已统一导入 `/api/inspirations`。旧 `inspirationHallEnabled` / `inspirationGalleryEnabled` 字段只为已有配置和个人库接口兼容保留，创作首页不再挂载第二套静态大厅或画廊。外部 HTTPS 封面由浏览器原生懒加载，在接近可视区域时自动请求；服务器不代抓。
+创作首页灵感大厅读取版本化静态内容包、独立上新及个人覆盖数据；`inspirationHallEnabled` / `inspirationGalleryEnabled` 控制相应模块。旧数据库精选运营接口已退役。外部 HTTPS 封面由浏览器原生懒加载，服务器不代抓。
 
 - `GET /inspiration-library`：登录且大厅已开启时返回本人的 `revision`、`prompts`、`state`。state 包含 favorites、hidden、overrides、importedCustom、metadata，主要正文来自原个人库。首次读取不创建记录，不返回其他账号内容。
 - `POST /inspiration-library/commands`：operation 为 save/favorite/hide/restore/delete/import，携带 expectedUserId、expectedRevision 及操作字段。账号字段仅复核会话，不授予身份；版本绑定编辑器打开、删除确认或导入文件读取开始的时点。非幂等陈旧写入返回 409 `inspiration_library_changed`，需保留草稿、刷新并核对后重试。

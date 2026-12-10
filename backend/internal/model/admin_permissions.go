@@ -37,7 +37,6 @@ const (
 	AdminPermissionPaymentReconciliation AdminPermission = "admin.finance.reconciliation"
 	AdminPermissionCredits               AdminPermission = "admin.finance.credits"
 	AdminPermissionReferrals             AdminPermission = "admin.finance.referrals"
-	AdminPermissionInspirations          AdminPermission = "admin.content.inspirations"
 	AdminPermissionPoseLibrary           AdminPermission = "admin.content.pose_library"
 	AdminPermissionAnnouncements         AdminPermission = "admin.content.announcements"
 	AdminPermissionBannerAnnouncements   AdminPermission = "admin.content.banner_announcements"
@@ -67,7 +66,7 @@ var AllAdminPermissions = []AdminPermission{
 	AdminPermissionUserGroups, AdminPermissionEcommerceConfig, AdminPermissionEcommerceKnowledge,
 	AdminPermissionProducts, AdminPermissionRedeemCodes,
 	AdminPermissionPaymentProviders, AdminPermissionPaymentOrders, AdminPermissionPaymentReconciliation, AdminPermissionCredits, AdminPermissionReferrals,
-	AdminPermissionInspirations, AdminPermissionAnnouncements, AdminPermissionBannerAnnouncements,
+	AdminPermissionAnnouncements, AdminPermissionBannerAnnouncements,
 	AdminPermissionAppearance, AdminPermissionFeatures, AdminPermissionDrawingEngine, AdminPermissionSystemPerformance,
 	AdminPermissionAccess, AdminPermissionEmail, AdminPermissionSMS, AdminPermissionArkPrivateAssets, AdminPermissionResponseInterception,
 	AdminPermissionThirdParty, AdminPermissionSystemUpdate,

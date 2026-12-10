@@ -27,7 +27,7 @@ func TestCopySchemaRefusesExistingDatabase(t *testing.T) {
 	if err := MigrateSchema(db); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Model(&model.Inspiration{}).Where("created_by = ?", "system").UpdateColumn("title", "Preserved edit").Error; err != nil {
+	if err := db.Create(&model.UserPrompt{ID: "personal", UserID: "owner", Title: "Preserved edit"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := InitializeSchemaForCopy(db); err == nil {
@@ -37,7 +37,7 @@ func TestCopySchemaRefusesExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int64
-	if err := db.Model(&model.Inspiration{}).Where("title = ?", "Preserved edit").Count(&count).Error; err != nil || count != 1341 {
+	if err := db.Model(&model.UserPrompt{}).Where("title = ?", "Preserved edit").Count(&count).Error; err != nil || count != 1 {
 		t.Fatalf("existing seed edits changed: %d %v", count, err)
 	}
 }

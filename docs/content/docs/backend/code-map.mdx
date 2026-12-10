@@ -429,11 +429,8 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 
 ## 创作首页与灵感库
 
-- `web/src/pages/create/creation-workspace.tsx`：数据库大厅与个人提示词的统一展示、类型筛选和提示词回填。
-- `web/src/services/api/inspirations.ts`：前台大厅与后台运营的 API 类型和调用。
-- `backend/internal/database/inspiration_catalog.go`：内嵌目录的稳定 ID、增量导入与删除墓碑。
-- `backend/internal/model/models_project.go`、`repository/inspiration.go`、`app/inspiration.go`：灵感结构、持久化、权限和运营流程。
-- `web/scripts/import-inspirations.mjs`、`export-inspirations-backend-catalog.mjs`：外部来源同步及后端目录快照导出。
+- 旧“提示词运营”页面、专用 API 与旧大厅组件已移除；`database/retire_curated_inspirations.go` 在 Schema 150 清退其数据，停止后端目录导入。
+- `web/scripts/import-inspirations.mjs` 继续同步当前前端内容包，不再导出旧后台目录。
 
 - `web/src/pages/inspirations/`：创作首页共用的灵感大厅、详情弹窗与编辑弹窗。
 - `web/src/lib/inspirations/catalog.ts`、`resolve.ts`、`daily-order.ts`：来源登记表、原创条目、用户改写与每日推荐顺序。

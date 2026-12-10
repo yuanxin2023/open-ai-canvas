@@ -31,8 +31,8 @@ func TestCurrentSchemaVersionMatchesMigrationPlan(t *testing.T) {
 			}
 		}
 		latest := plan[len(plan)-1]
-		if CurrentSchemaVersion != latest.version || latest.name != "channel_catalog_model_identity" {
-			t.Fatalf("%s latest migration = %d/%q, want %d/channel_catalog_model_identity", name, latest.version, latest.name, CurrentSchemaVersion)
+		if CurrentSchemaVersion != latest.version || latest.name != "retire_curated_inspirations" {
+			t.Fatalf("%s latest migration = %d/%q, want %d/retire_curated_inspirations", name, latest.version, latest.name, CurrentSchemaVersion)
 		}
 	}
 }
@@ -301,7 +301,7 @@ func TestMigrateSchemaSupportsLocalAndUpstreamPost23Lineages(t *testing.T) {
 			if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
 				t.Fatalf("status = %+v, err = %v", status, err)
 			}
-			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, CurrentSchemaVersion: "channel_catalog_model_identity"} {
+			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, 149: "channel_catalog_model_identity", CurrentSchemaVersion: "retire_curated_inspirations"} {
 				var record schemaMigration
 				if err := db.First(&record, "version = ?", version).Error; err != nil {
 					t.Fatal(err)
@@ -387,8 +387,8 @@ func TestMigrateSchemaRecordsAndValidatesVersion(t *testing.T) {
 		t.Fatal("schema migration v25 did not create inspiration tables")
 	}
 	var inspirationCount int64
-	if err := db.Model(&model.Inspiration{}).Count(&inspirationCount).Error; err != nil || inspirationCount != 1341 {
-		t.Fatalf("schema migration v25 inspiration seed count = %d, error = %v", inspirationCount, err)
+	if err := db.Model(&model.Inspiration{}).Count(&inspirationCount).Error; err != nil || inspirationCount != 0 {
+		t.Fatalf("retired inspiration rows remain: count = %d, error = %v", inspirationCount, err)
 	}
 	if !db.Migrator().HasTable(&model.UserPrompt{}) {
 		t.Fatal("schema migration v26 did not create user prompts")

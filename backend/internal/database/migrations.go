@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 149
+const CurrentSchemaVersion int64 = 150
 
 //go:embed seed/inspirations.json
 var inspirationSeedJSON []byte
@@ -170,7 +170,8 @@ func buildSchemaMigrationPlan() []migration {
 		return tx.AutoMigrate(&model.UserDataCleanupState{}, &model.UserDataCleanupEntry{})
 	}})
 	plan = append(plan, upstreamV190Migrations()...)
-	return append(plan, upstreamMainMigrations()...)
+	plan = append(plan, upstreamMainMigrations()...)
+	return append(plan, migration{version: 150, name: "retire_curated_inspirations", checksum: "sha256:retire-curated-inspirations-v150", apply: retireCuratedInspirations})
 }
 
 func migrateSixCharacterReferralCodes(tx *gorm.DB) error {
@@ -739,9 +740,6 @@ func MigrateSchema(db *gorm.DB) error {
 			}
 		}
 		if err := migrateOfficialAssetCatalog(tx); err != nil {
-			return err
-		}
-		if err := syncInspirationCatalog(tx); err != nil {
 			return err
 		}
 		return RequireSchemaVersion(tx)

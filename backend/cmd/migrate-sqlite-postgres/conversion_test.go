@@ -37,7 +37,6 @@ func conversionSource(t *testing.T, lineage string) string {
 		t.Fatal(err)
 	}
 	for _, sql := range []string{
-		`UPDATE inspirations SET title = 'Keep operator content' WHERE created_by = 'system'`,
 		`UPDATE skill_curation_roots SET name = 'Keep edited root', enabled = false WHERE id = 'drama'`,
 		`INSERT INTO tasks (id, user_id, status, operation, created_at_epoch) VALUES ('historic-task','owner','failed','image_generate',0)`,
 	} {
@@ -145,8 +144,8 @@ func TestConversionPreservesBothHistoriesAndAllPersistedValues(t *testing.T) {
 			sourcePath := conversionSource(t, lineage)
 			source := writableSource(t, sourcePath)
 			var sourceInspirationCount int64
-			if err := source.Model(&model.Inspiration{}).Where("title = ?", "Keep operator content").Count(&sourceInspirationCount).Error; err != nil || sourceInspirationCount == 0 {
-				t.Fatalf("missing custom source content: %d %v", sourceInspirationCount, err)
+			if err := source.Model(&model.Inspiration{}).Count(&sourceInspirationCount).Error; err != nil || sourceInspirationCount != 0 {
+				t.Fatalf("retired source content remains: %d %v", sourceInspirationCount, err)
 			}
 			sourceDB, _ := source.DB()
 			if err := sourceDB.Close(); err != nil {
@@ -176,8 +175,8 @@ func TestConversionPreservesBothHistoriesAndAllPersistedValues(t *testing.T) {
 				t.Fatalf("history rewritten: %#v", v24)
 			}
 			var count int64
-			if err := target.Model(&model.Inspiration{}).Where("title = ?", "Keep operator content").Count(&count).Error; err != nil || count != sourceInspirationCount {
-				t.Fatalf("custom seed overwritten: %d %v", count, err)
+			if err := target.Model(&model.Inspiration{}).Count(&count).Error; err != nil || count != sourceInspirationCount {
+				t.Fatalf("retired content restored: %d %v", count, err)
 			}
 			if err := target.Unscoped().Model(&model.SMSChannel{}).Where("id = ? AND deleted_at IS NOT NULL", "deleted-channel").Count(&count).Error; err != nil || count != 1 {
 				t.Fatal("soft delete lost", err)

@@ -38,7 +38,7 @@ func TestChannelCatalogModelIdentityUpgradesSchema148(t *testing.T) {
 						}
 						row.CatalogModelKey = ""
 					}
-					if err := db.Where("version = ?", 149).Delete(&schemaMigration{}).Error; err != nil {
+					if err := db.Where("version >= ?", 149).Delete(&schemaMigration{}).Error; err != nil {
 						t.Fatal(err)
 					}
 					status, err := ReadSchemaStatus(db)
@@ -68,10 +68,10 @@ func TestChannelCatalogModelIdentityUpgradesSchema148(t *testing.T) {
 					if err := db.Order("version").Find(&records).Error; err != nil {
 						t.Fatal(err)
 					}
-					if len(records) != len(before)+1 || !reflect.DeepEqual(before, records[:len(before)]) {
+					if len(records) != len(before)+2 || !reflect.DeepEqual(before, records[:len(before)]) {
 						t.Fatal("migration changed historical records or applied twice")
 					}
-					last := records[len(records)-1]
+					last := records[len(before)]
 					item := migrationNamed(t, "channel_catalog_model_identity")
 					if last.Version != 149 || last.Name != item.name || last.Checksum != item.checksum || last.AppliedAt.IsZero() {
 						t.Fatalf("unexpected repair migration: %+v", last)
