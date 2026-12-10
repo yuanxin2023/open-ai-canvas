@@ -1,7 +1,7 @@
 /* Product editor layout and responsive preview. */
 
 .admin-payment-product-modal .ant-modal-body {
-    max-height: min(72vh, 680px);
+    max-height: min(76vh, 850px);
     overflow-x: hidden;
     overflow-y: auto;
     padding-right: 6px;
@@ -9,13 +9,69 @@
 
 .admin-payment-product-editor-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 370px);
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 410px);
     align-items: start;
     gap: 28px;
 }
 
 .admin-payment-product-editor-fields {
     min-width: 0;
+}
+
+.admin-payment-product-editor-fields > .ant-tabs > .ant-tabs-content-holder {
+    max-height: min(60vh, 680px);
+    overflow-y: auto;
+    padding-right: 8px;
+    scrollbar-gutter: stable;
+}
+
+.admin-payment-product-section + .admin-payment-product-section {
+    border-top: 1px solid var(--admin-divider);
+    margin-top: 20px;
+    padding-top: 20px;
+}
+
+.admin-payment-product-section > h3 {
+    margin: 0 0 14px;
+    color: var(--admin-text);
+    font-size: 14px;
+    font-weight: 650;
+}
+
+.admin-payment-product-subtitle,
+.admin-payment-product-hint {
+    color: var(--admin-text-muted);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.6;
+}
+
+.admin-payment-product-subtitle {
+    margin: 4px 0 0;
+}
+
+.admin-payment-product-appearance {
+    border: 1px solid var(--admin-divider);
+    border-radius: var(--admin-radius);
+    margin-top: 18px;
+    padding: 12px;
+}
+
+.admin-payment-product-appearance > summary {
+    cursor: pointer;
+    color: var(--admin-text);
+    font-weight: 600;
+}
+
+.admin-payment-product-appearance > summary > span {
+    margin-left: 12px;
+    color: var(--admin-text-muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.admin-payment-product-appearance[open] > summary {
+    margin-bottom: 16px;
 }
 
 .admin-payment-product-color-input.ant-input {
@@ -30,6 +86,8 @@
     min-width: 0;
     border-left: 1px solid var(--admin-divider);
     padding-left: 28px;
+    max-height: min(68vh, 760px);
+    overflow-y: auto;
 }
 
 .admin-payment-product-preview > header {
@@ -94,6 +152,11 @@
 }
 
 @media (max-width: 900px) {
+    .admin-payment-product-editor-fields > .ant-tabs > .ant-tabs-content-holder {
+        max-height: none;
+        overflow-y: visible;
+        padding-right: 0;
+    }
     .admin-payment-product-editor-layout {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -104,6 +167,8 @@
         border-left: 0;
         padding-top: 24px;
         padding-left: 0;
+        max-height: none;
+        overflow-y: visible;
     }
 
     .admin-payment-product-preview-card {

@@ -33,6 +33,8 @@ type ProductFormValues = {
     featured: boolean;
     amountYuan: number;
     credits: number;
+    dailyCheckin: number;
+    checkinDays: number;
     enabled: boolean;
     sortOrder: number;
     saleStrategy: TopupProduct["saleStrategy"];
@@ -49,6 +51,7 @@ export default function ProductOperationsPage() {
     const [loading, setLoading] = useState(true);
     const [productDrawer, setProductDrawer] = useState<TopupProduct | null | undefined>();
     const [productSaving, setProductSaving] = useState(false);
+    const [editorTab, setEditorTab] = useState("copy");
     const [activeTab, setActiveTab] = useState("products");
     const [promotionReloadKey, setPromotionReloadKey] = useState(0);
     const [productForm] = Form.useForm<ProductFormValues>();
@@ -72,6 +75,8 @@ export default function ProductOperationsPage() {
             featured: watchedProduct?.featured,
             amountFen: Math.max(0, Math.round(amountYuan * 100)),
             creditsMicrocredits: Math.max(0, Math.round(credits * 1_000_000)),
+            dailyCheckinMicrocredits: Math.round(finiteNumber(watchedProduct?.dailyCheckin, 0) * 1_000_000),
+            checkinDurationDays: finiteNumber(watchedProduct?.checkinDays, 0),
         };
     }, [productDrawer, watchedProduct]);
     const productPreviewMaxCredits = useMemo(
@@ -96,6 +101,7 @@ export default function ProductOperationsPage() {
     }, []);
 
     const openProduct = (product?: TopupProduct) => {
+        setEditorTab("copy");
         productForm.resetFields();
         productForm.setFieldsValue(
             product
@@ -109,11 +115,13 @@ export default function ProductOperationsPage() {
                       priceCaption: product.priceCaption,
                       quotaCaption: product.quotaCaption,
                       quotaDetail: product.quotaDetail,
-                      actionText: product.actionText,
+                      actionText: product.actionText || "立即购买",
                       accentColor: product.accentColor || "#D8FF4F",
                       featured: product.featured,
                       amountYuan: product.amountFen / 100,
                       credits: product.creditsMicrocredits / 1_000_000,
+                      dailyCheckin: (product.dailyCheckinMicrocredits ?? 0) / 1_000_000,
+                      checkinDays: product.checkinDurationDays ?? 0,
                       enabled: product.enabled,
                       sortOrder: product.sortOrder,
                       saleStrategy: product.saleStrategy || "unlimited",
@@ -130,6 +138,8 @@ export default function ProductOperationsPage() {
                       sortOrder: products.length * 10,
                       amountYuan: 10,
                       credits: 10,
+                      dailyCheckin: 0,
+                      checkinDays: 0,
                       quotaCaption: "到账积分",
                       actionText: "立即购买",
                       saleStrategy: "unlimited",
@@ -140,7 +150,18 @@ export default function ProductOperationsPage() {
 
     const saveProduct = async () => {
         if (productDrawer === undefined) return;
-        const values = await productForm.validateFields();
+        let values: ProductFormValues;
+        try {
+            values = await productForm.validateFields();
+        } catch (error) {
+            const firstField = (error as { errorFields?: { name: (string | number)[] }[] }).errorFields?.[0]?.name[0];
+            if (firstField) {
+                const pricingFields = ["amountYuan", "compareAmountYuan", "credits", "dailyCheckin", "checkinDays"];
+                const salesFields = ["saleStrategy", "periodDays", "periodPurchaseLimit", "stockTotal", "saleStartAt", "saleEndAt", "sortOrder", "enabled"];
+                setEditorTab(pricingFields.includes(String(firstField)) ? "pricing" : salesFields.includes(String(firstField)) ? "sales" : "copy");
+            }
+            return;
+        }
         const input = {
             name: values.name.trim(),
             description: values.description?.trim(),
@@ -156,6 +177,8 @@ export default function ProductOperationsPage() {
             featured: values.featured || false,
             amountFen: Math.round(values.amountYuan * 100),
             creditsMicrocredits: Math.round(values.credits * 1_000_000),
+            dailyCheckinMicrocredits: Math.round(values.dailyCheckin * 1_000_000),
+            checkinDurationDays: values.dailyCheckin > 0 ? values.checkinDays : 0,
             enabled: values.enabled,
             sortOrder: values.sortOrder || 0,
             saleStrategy: values.saleStrategy || "unlimited",
@@ -207,7 +230,16 @@ export default function ProductOperationsPage() {
             dataIndex: "creditsMicrocredits",
             width: 180,
             align: "right",
-            render: (value) => <span className="tabular-nums">{formatCredits(value)} 积分</span>,
+            render: (value, product) => (
+                <div className="tabular-nums">
+                    {formatCredits(value)} 积分
+                    {(product.dailyCheckinMicrocredits ?? 0) > 0 && (
+                        <div className="text-xs">
+                            签到 {formatCredits(product.dailyCheckinMicrocredits!)} / 天 · {product.checkinDurationDays} 天
+                        </div>
+                    )}
+                </div>
+            ),
         },
         { title: "排序", dataIndex: "sortOrder", width: 90, align: "center" },
         { title: "售卖策略", key: "sale", width: 190, render: (_, product) => (product.saleStrategy === "inventory" ? `库存 ${product.stockRemaining ?? 0} / ${product.stockTotal ?? 0}` : topupSaleDescription(product)) },
@@ -277,8 +309,13 @@ export default function ProductOperationsPage() {
 
             <AdminModal
                 centered
-                title={productDrawer ? "编辑充值商品" : "新增充值商品"}
-                width="min(1180px, calc(100vw - 32px))"
+                title={
+                    <div>
+                        {productDrawer ? "编辑充值商品" : "新增充值商品"}
+                        <p className="admin-payment-product-subtitle">配置展示文案、价格与权益</p>
+                    </div>
+                }
+                width="min(1320px, calc(100vw - 32px))"
                 open={productDrawer !== undefined}
                 rootClassName="admin-payment-product-modal"
                 closable={!productSaving}
@@ -299,132 +336,212 @@ export default function ProductOperationsPage() {
                 <Form form={productForm} layout="vertical" requiredMark="optional">
                     <div className="admin-payment-product-editor-layout">
                         <div className="admin-payment-product-editor-fields">
-                            <Form.Item name="name" label="商品名称" rules={[{ required: true, max: 120 }]}>
-                                <Input placeholder="例如：100 积分" />
-                            </Form.Item>
-                            <Form.Item name="description" label="商品说明" rules={[{ max: 500 }]}>
-                                <Input.TextArea rows={3} />
-                            </Form.Item>
-                            <div className="grid grid-cols-2 gap-3">
-                                <Form.Item name="ribbonText" label="顶部横幅" rules={[{ max: 120 }]}>
-                                    <Input placeholder="例如：限时加赠" />
-                                </Form.Item>
-                                <Form.Item name="badgeText" label="标题角标" rules={[{ max: 80 }]}>
-                                    <Input placeholder="例如：热门选择" />
-                                </Form.Item>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <Form.Item name="featured" label="推荐套餐" valuePropName="checked" extra="开启后在卡片主体外侧增加主题色顶栏和描边；未填写顶部横幅时显示“推荐套餐”。">
-                                    <Switch />
-                                </Form.Item>
-                                <Form.Item name="accentColor" label="套餐主题色" rules={[{ required: true }, { pattern: /^#[0-9a-fA-F]{6}$/, message: "请选择 6 位十六进制颜色" }]} extra="用于推荐顶栏、边框、角标和购买按钮。">
-                                    <Input type="color" className="admin-payment-product-color-input" />
-                                </Form.Item>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <Form.Item
-                                    name="compareAmountYuan"
-                                    label="划线对比价 / 常规价（元）"
-                                    extra="配置后，限时活动外将按此价格成交；活动期间按售价成交。"
-                                    rules={[{ type: "number", min: 0, max: 1_000_000 }, { validator: (_, value) => (!value || value > Number(productForm.getFieldValue("amountYuan")) ? Promise.resolve() : Promise.reject(new Error("对比价须高于售价"))) }]}
-                                >
-                                    <InputNumber min={0} max={1_000_000} precision={2} className="w-full" />
-                                </Form.Item>
-                                <Form.Item name="priceCaption" label="价格补充说明" rules={[{ max: 240 }]} extra="留空时按售价与到账积分显示每 100 积分的价格。">
-                                    <Input placeholder="例如：一次购买，积分即时到账" />
-                                </Form.Item>
-                            </div>
-                            <Form.Item name="benefits" label="套餐权益（每行一项）" rules={[{ max: 1000 }]} extra="用户端商品卡片会将每一行显示为一条勾选说明；留空则不显示权益区域。">
-                                <Input.TextArea rows={4} placeholder={"例如：\n支持图片与文本生成\n支付成功后积分自动到账"} />
-                            </Form.Item>
-                            <div className="grid grid-cols-2 gap-3">
-                                <Form.Item name="amountYuan" label="售价 / 活动价（元）" extra="未配置划线对比价时始终按此价格成交。" rules={[{ required: true }, { type: "number", min: 0.01, max: 1_000_000 }]}>
-                                    <InputNumber min={0.01} max={1_000_000} precision={2} className="w-full" />
-                                </Form.Item>
-                                <Form.Item
-                                    name="credits"
-                                    label="到账积分"
-                                    rules={[
-                                        { required: true },
-                                        {
-                                            validator: (_, value) => {
-                                                const credits = Number(value);
-                                                const microcredits = Math.round(credits * 1_000_000);
-                                                return Number.isFinite(credits) && credits >= 0.01 && credits <= 1_000_000_000 && Number.isSafeInteger(microcredits)
-                                                    ? Promise.resolve()
-                                                    : Promise.reject(new Error("请输入 0.01 至 10 亿之间且可安全处理的积分"));
-                                            },
-                                        },
-                                    ]}
-                                >
-                                    <InputNumber min={0.01} max={1_000_000_000} precision={2} className="w-full" />
-                                </Form.Item>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <Form.Item name="quotaCaption" label="积分区标题" rules={[{ max: 120 }]}>
-                                    <Input placeholder="到账积分" />
-                                </Form.Item>
-                                <Form.Item name="actionText" label="购买按钮文字" rules={[{ max: 80 }]}>
-                                    <Input placeholder="立即购买" />
-                                </Form.Item>
-                            </div>
-                            <Form.Item name="quotaDetail" label="积分区补充说明" rules={[{ max: 240 }]}>
-                                <Input placeholder="例如：可用于图片、视频与文本生成" />
-                            </Form.Item>
-                            <Form.Item name="saleStrategy" label="售卖策略" rules={[{ required: true }]}>
-                                <Select
-                                    options={[
-                                        { value: "unlimited", label: "不限量（默认）" },
-                                        { value: "periodic", label: "滚动周期限购" },
-                                        { value: "inventory", label: "限量库存" },
-                                        { value: "timed", label: "定时售卖" },
-                                    ]}
-                                />
-                            </Form.Item>
-                            {watchedProduct?.saleStrategy === "periodic" ? (
-                                <div className="grid grid-cols-2 gap-3">
-                                    <Form.Item name="periodDays" label="滚动天数" rules={[{ required: true }, { type: "number", min: 1, max: 3650 }]}>
-                                        <InputNumber min={1} max={3650} precision={0} className="w-full" />
-                                    </Form.Item>
-                                    <Form.Item name="periodPurchaseLimit" label="每用户限购次数" extra="待支付及未确认关单占用名额。" rules={[{ required: true }, { type: "number", min: 1, max: 100000 }]}>
-                                        <InputNumber min={1} max={100000} precision={0} className="w-full" />
-                                    </Form.Item>
-                                </div>
-                            ) : null}
-                            {watchedProduct?.saleStrategy === "inventory" ? (
-                                <Form.Item name="stockTotal" label="总库存" extra="库存扣除已售和未决占用；有未决库存订单时不能切换策略。" rules={[{ required: true }, { type: "number", min: 1, max: 9_000_000_000 }]}>
-                                    <InputNumber min={1} max={9_000_000_000} precision={0} className="w-full" />
-                                </Form.Item>
-                            ) : null}
-                            {watchedProduct?.saleStrategy === "timed" ? (
-                                <div className="grid grid-cols-2 gap-3">
-                                    <Form.Item name="saleStartAt" label="开始发售" rules={[{ required: true }]}>
-                                        <DatePicker showTime className="w-full" />
-                                    </Form.Item>
-                                    <Form.Item name="saleEndAt" label="结束发售" rules={[{ required: true }]}>
-                                        <DatePicker showTime className="w-full" />
-                                    </Form.Item>
-                                </div>
-                            ) : null}
-                            <Form.Item name="sortOrder" label="排序" rules={[{ required: true }]}>
-                                <InputNumber precision={0} className="w-full" />
-                            </Form.Item>
-                            <Form.Item name="enabled" label="上架销售" valuePropName="checked">
-                                <Switch />
-                            </Form.Item>
+                            <Tabs
+                                activeKey={editorTab}
+                                onChange={setEditorTab}
+                                items={[
+                                    {
+                                        key: "copy",
+                                        label: "卡片文案",
+                                        forceRender: true,
+                                        children: (
+                                            <>
+                                                <section className="admin-payment-product-section">
+                                                    <h3>基本文案</h3>
+                                                    <Form.Item name="name" label="商品名称" rules={[{ required: true, max: 120 }]}>
+                                                        <Input placeholder="例如：100 积分" />
+                                                    </Form.Item>
+                                                    <Form.Item name="description" label="商品说明" rules={[{ max: 500 }]}>
+                                                        <Input placeholder="留空不显示" />
+                                                    </Form.Item>
+                                                    <div className="grid grid-cols-2 gap-x-5">
+                                                        <Form.Item name="ribbonText" label="顶部横幅" rules={[{ max: 120 }]}>
+                                                            <Input placeholder="留空不显示" />
+                                                        </Form.Item>
+                                                        <Form.Item name="badgeText" label="标题角标" rules={[{ max: 80 }]}>
+                                                            <Input placeholder="留空不显示" />
+                                                        </Form.Item>
+                                                    </div>
+                                                </section>
+                                                <section className="admin-payment-product-section">
+                                                    <h3>价格与按钮</h3>
+                                                    <Form.Item name="priceCaption" label="价格补充说明" rules={[{ max: 240 }]} extra="留空不显示，不自动生成单价说明。">
+                                                        <Input placeholder="例如：一次购买，积分即时到账" />
+                                                    </Form.Item>
+                                                    <Form.Item name="actionText" label="购买按钮文字" rules={[{ required: true, whitespace: true, max: 80, message: "请填写购买按钮文字" }]}>
+                                                        <Input placeholder="立即购买" />
+                                                    </Form.Item>
+                                                </section>
+                                                <section className="admin-payment-product-section">
+                                                    <h3>积分与权益说明</h3>
+                                                    <div className="grid grid-cols-2 gap-x-5">
+                                                        <Form.Item name="quotaCaption" label="积分区标题" rules={[{ max: 120 }]}>
+                                                            <Input placeholder="留空不显示" />
+                                                        </Form.Item>
+                                                        <Form.Item name="quotaDetail" label="积分区补充说明" rules={[{ max: 240 }]}>
+                                                            <Input placeholder="例如：可用于图片、视频与文本生成" />
+                                                        </Form.Item>
+                                                    </div>
+                                                    <Form.Item name="benefits" label="套餐权益 · 每行一项" rules={[{ max: 1000 }]} extra="用户端商品卡片会将每一行显示为一条勾选说明；留空则不显示权益区域。">
+                                                        <Input.TextArea rows={4} placeholder={"例如：\n支持图片与文本生成\n支付成功后积分自动到账"} />
+                                                    </Form.Item>
+                                                    <p className="admin-payment-product-hint">选填文案留空即隐藏，不自动生成说明。签到文案如需展示，请自行填写在商品说明或套餐权益中。</p>
+                                                </section>
+                                                <details className="admin-payment-product-appearance">
+                                                    <summary>
+                                                        外观设置 <span>推荐样式、主题色</span>
+                                                    </summary>
+                                                    <div className="grid grid-cols-2 gap-x-5">
+                                                        <Form.Item name="featured" label="推荐套餐" valuePropName="checked" extra="控制卡片强调样式；横幅文字由上方字段独立设置。">
+                                                            <Switch />
+                                                        </Form.Item>
+                                                        <Form.Item name="accentColor" label="套餐主题色" rules={[{ required: true }, { pattern: /^#[0-9a-fA-F]{6}$/, message: "请选择 6 位十六进制颜色" }]} extra="用于推荐顶栏、边框、角标和购买按钮。">
+                                                            <Input type="color" className="admin-payment-product-color-input" />
+                                                        </Form.Item>
+                                                    </div>
+                                                </details>
+                                            </>
+                                        ),
+                                    },
+                                    {
+                                        key: "pricing",
+                                        label: "价格与权益",
+                                        forceRender: true,
+                                        children: (
+                                            <>
+                                                <section className="admin-payment-product-section">
+                                                    <h3>价格与到账积分</h3>
+                                                    <div className="grid grid-cols-2 gap-x-5">
+                                                        <Form.Item name="amountYuan" label="售价 / 活动价（元）" extra="未配置划线对比价时始终按此价格成交。" rules={[{ required: true }, { type: "number", min: 0.01, max: 1_000_000 }]}>
+                                                            <InputNumber min={0.01} max={1_000_000} precision={2} className="w-full" />
+                                                        </Form.Item>
+                                                        <Form.Item
+                                                            name="compareAmountYuan"
+                                                            label="划线对比价 / 常规价（元）"
+                                                            extra="配置后，限时活动外将按此价格成交；活动期间按售价成交。"
+                                                            rules={[
+                                                                { type: "number", min: 0, max: 1_000_000 },
+                                                                { validator: (_, value) => (!value || value > Number(productForm.getFieldValue("amountYuan")) ? Promise.resolve() : Promise.reject(new Error("对比价须高于售价"))) },
+                                                            ]}
+                                                        >
+                                                            <InputNumber min={0} max={1_000_000} precision={2} className="w-full" />
+                                                        </Form.Item>
+                                                    </div>
+                                                    <Form.Item
+                                                        name="credits"
+                                                        label="到账积分"
+                                                        rules={[
+                                                            { required: true },
+                                                            {
+                                                                validator: (_, value) => {
+                                                                    const credits = Number(value);
+                                                                    const microcredits = Math.round(credits * 1_000_000);
+                                                                    return Number.isFinite(credits) && credits >= 0.01 && credits <= 1_000_000_000 && Number.isSafeInteger(microcredits)
+                                                                        ? Promise.resolve()
+                                                                        : Promise.reject(new Error("请输入 0.01 至 10 亿之间且可安全处理的积分"));
+                                                                },
+                                                            },
+                                                        ]}
+                                                    >
+                                                        <InputNumber min={0.01} max={1_000_000_000} precision={2} className="w-full" />
+                                                    </Form.Item>
+                                                </section>
+                                                <section className="admin-payment-product-section">
+                                                    <h3>签到权益</h3>
+                                                    <div className="grid grid-cols-2 gap-x-5">
+                                                        <Form.Item name="dailyCheckin" label="每日签到积分" extra="0 表示不赠送。到账后生效，多个有效权益取最高额度，不叠加。" rules={[{ required: true, type: "number", min: 0, max: 100_000 }]}>
+                                                            <InputNumber className="w-full" min={0} max={100_000} precision={2} />
+                                                        </Form.Item>
+                                                        <Form.Item
+                                                            name="checkinDays"
+                                                            label="签到权益有效天数"
+                                                            dependencies={["dailyCheckin"]}
+                                                            rules={[
+                                                                { required: true, type: "number", min: 0, max: 3650 },
+                                                                ({ getFieldValue }) => ({ validator: (_, value) => (getFieldValue("dailyCheckin") > 0 && !(value >= 1) ? Promise.reject(new Error("开启签到权益须填写 1 至 3650 天")) : Promise.resolve()) }),
+                                                            ]}
+                                                        >
+                                                            <InputNumber className="w-full" min={0} max={3650} precision={0} />
+                                                        </Form.Item>
+                                                    </div>
+                                                    <p className="admin-payment-product-hint">此处仅控制签到发放，不自动向用户卡片添加说明。已购权益继续按订单快照履约。</p>
+                                                </section>
+                                            </>
+                                        ),
+                                    },
+                                    {
+                                        key: "sales",
+                                        label: "上架设置",
+                                        forceRender: true,
+                                        children: (
+                                            <>
+                                                <section className="admin-payment-product-section">
+                                                    <h3>销售与限购</h3>
+                                                    <Form.Item name="saleStrategy" label="售卖策略" rules={[{ required: true }]}>
+                                                        <Select
+                                                            options={[
+                                                                { value: "unlimited", label: "不限量（默认）" },
+                                                                { value: "periodic", label: "滚动周期限购" },
+                                                                { value: "inventory", label: "限量库存" },
+                                                                { value: "timed", label: "定时售卖" },
+                                                            ]}
+                                                        />
+                                                    </Form.Item>
+                                                    {watchedProduct?.saleStrategy === "periodic" ? (
+                                                        <div className="grid grid-cols-2 gap-3">
+                                                            <Form.Item name="periodDays" label="滚动天数" rules={[{ required: true }, { type: "number", min: 1, max: 3650 }]}>
+                                                                <InputNumber min={1} max={3650} precision={0} className="w-full" />
+                                                            </Form.Item>
+                                                            <Form.Item name="periodPurchaseLimit" label="每用户限购次数" extra="待支付及未确认关单占用名额。" rules={[{ required: true }, { type: "number", min: 1, max: 100000 }]}>
+                                                                <InputNumber min={1} max={100000} precision={0} className="w-full" />
+                                                            </Form.Item>
+                                                        </div>
+                                                    ) : null}
+                                                    {watchedProduct?.saleStrategy === "inventory" ? (
+                                                        <Form.Item name="stockTotal" label="总库存" extra="库存扣除已售和未决占用；有未决库存订单时不能切换策略。" rules={[{ required: true }, { type: "number", min: 1, max: 9_000_000_000 }]}>
+                                                            <InputNumber min={1} max={9_000_000_000} precision={0} className="w-full" />
+                                                        </Form.Item>
+                                                    ) : null}
+                                                    {watchedProduct?.saleStrategy === "timed" ? (
+                                                        <div className="grid grid-cols-2 gap-3">
+                                                            <Form.Item name="saleStartAt" label="开始发售" rules={[{ required: true }]}>
+                                                                <DatePicker showTime className="w-full" />
+                                                            </Form.Item>
+                                                            <Form.Item name="saleEndAt" label="结束发售" rules={[{ required: true }]}>
+                                                                <DatePicker showTime className="w-full" />
+                                                            </Form.Item>
+                                                        </div>
+                                                    ) : null}
+                                                </section>
+                                                <section className="admin-payment-product-section">
+                                                    <h3>上架与排序</h3>
+                                                    <div className="grid grid-cols-2 gap-x-5">
+                                                        <Form.Item name="sortOrder" label="排序" rules={[{ required: true }]}>
+                                                            <InputNumber precision={0} className="w-full" />
+                                                        </Form.Item>
+                                                        <Form.Item name="enabled" label="上架销售" valuePropName="checked">
+                                                            <Switch />
+                                                        </Form.Item>
+                                                    </div>
+                                                </section>
+                                            </>
+                                        ),
+                                    },
+                                ]}
+                            />
                         </div>
                         <aside className="admin-payment-product-preview" aria-label="前端支付套餐卡片预览">
                             <header>
                                 <div>
                                     <strong>前端卡片实时预览</strong>
-                                    <span>内容和样式与用户端购买弹窗一致</span>
+                                    <span>左侧修改后同步预览</span>
                                 </div>
                                 <span className="admin-payment-product-preview-status">{watchedProduct?.enabled === false ? "未上架" : "上架后展示"}</span>
                             </header>
                             <div className="admin-payment-product-preview-card">
                                 <CreditProductCard product={productPreview} maxCreditsMicrocredits={productPreviewMaxCredits} preview />
                             </div>
-                            <p>横幅、角标和权益可留空；配置对比价后，它将作为非活动期实际成交价。</p>
+                            <p>售价与到账积分在「价格与权益」中设置。</p>
                         </aside>
                     </div>
                 </Form>

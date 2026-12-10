@@ -20,6 +20,8 @@ const product: TopupProduct = {
     featured: true,
     amountFen: 100,
     creditsMicrocredits: 100_000_000,
+    dailyCheckinMicrocredits: 200_000,
+    checkinDurationDays: 30,
     enabled: true,
     sortOrder: 0,
     saleStrategy: "unlimited",
@@ -47,6 +49,17 @@ describe("merged product sale policy", () => {
         const html = renderToStaticMarkup(<CreditProductCard product={product} maxCreditsMicrocredits={product.creditsMicrocredits} availabilityLabel="已售罄" actionLabel="暂不可购买" actionDisabled />);
         for (const text of ["Existing benefit", "Local ribbon", "Popular", "Local price", "Local quota", "已售罄", "暂不可购买"]) expect(html).toContain(text);
         expect(html).toMatch(/<button[^>]+disabled/);
+        expect(html).not.toContain("每日签到");
+        expect(html).not.toContain("到账起 30 天有效");
+    });
+
+    test("empty optional copy stays hidden and manually written checkin copy is preserved", async () => {
+        const { CreditProductCard } = await import("../src/components/payments/credit-product-card");
+        const blank = { ...product, ribbonText: "", badgeText: "", description: "", priceCaption: "", quotaCaption: "", quotaDetail: "", benefits: "" };
+        const html = renderToStaticMarkup(<CreditProductCard product={blank} maxCreditsMicrocredits={product.creditsMicrocredits} />);
+        for (const text of ["推荐套餐", "每 100 积分", "每日签到", "到账积分", "workspace-credit-product-ribbon", "workspace-credit-product-caption", "workspace-credit-product-facts"]) expect(html).not.toContain(text);
+        const manual = renderToStaticMarkup(<CreditProductCard product={{ ...blank, benefits: "每日签到赠送 0.5 积分" }} maxCreditsMicrocredits={product.creditsMicrocredits} />);
+        expect(manual).toContain("每日签到赠送 0.5 积分");
     });
 
     test("admin sends both local presentation fields and official policy", async () => {
@@ -55,6 +68,8 @@ describe("merged product sale policy", () => {
             name: product.name,
             amountFen: product.amountFen,
             creditsMicrocredits: product.creditsMicrocredits,
+            dailyCheckinMicrocredits: product.dailyCheckinMicrocredits ?? 0,
+            checkinDurationDays: product.checkinDurationDays ?? 0,
             enabled: true,
             sortOrder: 0,
             benefits: product.benefits,

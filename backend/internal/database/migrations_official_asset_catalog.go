@@ -21,6 +21,7 @@ var yingceSchemaMigrations = []migration{
 	}},
 	{version: 4, name: "official_recommendation_consent", checksum: "sha256:official-recommendation-consent-v64-20261031", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.OfficialAssetRecommendation{}) }},
 	{version: 5, name: "membership_cards", checksum: "sha256:yingce-membership-cards-v1", apply: migrateMembershipCards},
+	{version: 6, name: "product_checkin", checksum: "sha256:yingce-product-checkin-v1", apply: migrateProductCheckin},
 }
 
 // The independent catalog ledger never moves or renumbers the site's primary history.

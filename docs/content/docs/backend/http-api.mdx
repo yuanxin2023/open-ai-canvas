@@ -272,9 +272,9 @@ CAN-09 已确认按官方方式接入 `previs_scene_read`、`previs_scene_create
 
 ## 注册与签到积分策略
 
-`GET /api/admin/settings/credits` 和 `PATCH /api/admin/settings/credits` 均要求管理员，返回 `data={policy}`。PATCH 提交完整策略：`signupBonusMicrocredits`、`checkinBonusMicrocredits`、`defaultMultiplierBasisPoints`、`modelMultiplierBasisPoints`；停止赠送只将前两项设为 0，保留倍率。金额为微积分（1000000 = 1 积分），倍率为万分比（10000 = 1 倍）。
+`GET /api/admin/settings/credits` 和 `PATCH /api/admin/settings/credits` 均要求管理员，返回 `data={policy}`。PATCH 提交完整策略：`signupBonusMicrocredits`、`defaultMultiplierBasisPoints`、`modelMultiplierBasisPoints`；停止注册赠送将第一项设为 0，保留倍率。金额为微积分（1000000 = 1 积分），倍率为万分比（10000 = 1 倍）。
 
-未保存策略时两项奖励均为 0、默认倍率为 10000；已有正数配置不因升级自动覆盖。发放与展示读取最新数据库策略，不使用进程缓存；更新不影响已完成入账、已读旧策略的在途请求或已创建的计费订单。已有账号的密码、验证码和第三方登录不补发注册奖励。`POST /api/wallet/checkin` 在签到奖励为 0 时返回业务错误，不新增签到入账。历史赠送核对见[注册与签到积分赠送](./credit-rewards)。
+未保存策略时注册奖励为 0、默认倍率为 10000。已有账号登录不补发注册奖励。商品创建/更新与会员卡保存接口接受 `dailyCheckinMicrocredits`（0–100000000000，须为 10000 的整数倍）和 `checkinDurationDays`（1–3650；关闭时两者均为 0）。订单返回这两个快照字段及可选 `checkinStartsAt/checkinEndsAt`。只有到账订单在生效区间内提供签到权益；多个权益取最高额度，未购买不赠送，旧统一签到设置失效。钱包 `policy.checkinBonusMicrocredits` 返回当前用户的实际额度；`POST /api/wallet/checkin` 无有效权益时报错，同一 UTC 日只发一次。历史订单不自动添加权益。详见[注册与签到积分赠送](./credit-rewards)。
 
 ## 电商连续创作与逐屏差异
 

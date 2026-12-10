@@ -5,7 +5,7 @@ import { getMembership, membershipTerms, saveMembershipCard, setMembershipSales,
 import type { TopupProduct, PaymentCurrency } from "@/services/api/payments";
 import { listMembershipGroups, type MembershipGroupChoice } from "@/services/api/membership";
 
-type Values = { price: number; currency: PaymentCurrency; membershipGroup: string; credits: number; enabled: boolean };
+type Values = { price: number; currency: PaymentCurrency; membershipGroup: string; credits: number; enabled: boolean; dailyCheckin: number; checkinDays: number };
 
 function CardForm({ term, product, groups, defaultCurrency, reload }: { term: MembershipTerm; product?: TopupProduct; groups: MembershipGroupChoice[]; defaultCurrency: PaymentCurrency; reload: () => Promise<void> }) {
     const { message } = App.useApp();
@@ -13,7 +13,15 @@ function CardForm({ term, product, groups, defaultCurrency, reload }: { term: Me
     async function save(values: Values) {
         setBusy(true);
         try {
-            await saveMembershipCard(term, { enabled: values.enabled, amountFen: Math.round(values.price * 100), currency: values.currency, membershipGroup: values.membershipGroup, creditsMicrocredits: Math.round(values.credits * 1_000_000) });
+            await saveMembershipCard(term, {
+                enabled: values.enabled,
+                amountFen: Math.round(values.price * 100),
+                currency: values.currency,
+                membershipGroup: values.membershipGroup,
+                creditsMicrocredits: Math.round(values.credits * 1_000_000),
+                dailyCheckinMicrocredits: Math.round(values.dailyCheckin * 1_000_000),
+                checkinDurationDays: values.dailyCheckin > 0 ? values.checkinDays : 0,
+            });
             await reload();
             message.success(`${membershipTerms[term]}已保存`);
         } catch (err) {
@@ -37,6 +45,8 @@ function CardForm({ term, product, groups, defaultCurrency, reload }: { term: Me
                     membershipGroup: product?.membershipGroup,
                     credits: (product?.creditsMicrocredits ?? 0) / 1_000_000,
                     enabled: product?.enabled ?? false,
+                    dailyCheckin: (product?.dailyCheckinMicrocredits ?? 0) / 1_000_000,
+                    checkinDays: product?.checkinDurationDays ?? 0,
                 }}
             >
                 <Form.Item label="售价" name="price" rules={[{ required: true }]}>
@@ -53,6 +63,20 @@ function CardForm({ term, product, groups, defaultCurrency, reload }: { term: Me
                 </Form.Item>
                 <Form.Item label="上架" name="enabled" valuePropName="checked">
                     <Switch />
+                </Form.Item>
+                <Form.Item label="每日签到积分" name="dailyCheckin" rules={[{ required: true, type: "number", min: 0, max: 100_000 }]}>
+                    <InputNumber min={0} max={100_000} precision={2} />
+                </Form.Item>
+                <Form.Item
+                    label="签到有效天数"
+                    name="checkinDays"
+                    dependencies={["dailyCheckin"]}
+                    rules={[
+                        { required: true, type: "number", min: 0, max: 3650 },
+                        ({ getFieldValue }) => ({ validator: (_, value) => (getFieldValue("dailyCheckin") > 0 && !(value >= 1) ? Promise.reject(new Error("请填写 1 至 3650 天")) : Promise.resolve()) }),
+                    ]}
+                >
+                    <InputNumber min={0} max={3650} precision={0} />
                 </Form.Item>
                 <Button htmlType="submit" loading={busy}>
                     保存{membershipTerms[term]}
@@ -87,6 +111,7 @@ export function MembershipCardsPanel({ products, loading, defaultCurrency, reloa
                 开放会员卡销售
             </label>
             <p>关闭后停止新购和续费，已创建的订单和已购权益继续履约。换卡从已购时段结束时生效，赠分在支付确认时到账。</p>
+            <p>签到权益从付款到账时独立计时，到期停止；多个有效权益取最高额度，不叠加。每日签到积分设为 0 即不提供签到权益。</p>
             {(Object.keys(membershipTerms) as MembershipTerm[]).map((term) => {
                 const product = products.find((p) => p.id === `membership-${term}`);
                 return <CardForm key={term + String(product?.updatedAt)} term={term} groups={groups.data.groups} product={product} defaultCurrency={defaultCurrency} reload={reload} />;

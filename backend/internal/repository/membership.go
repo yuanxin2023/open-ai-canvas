@@ -22,7 +22,7 @@ func (r *Repository) SaveMembershipCard(product *model.TopupProduct) error {
 			return err
 		}
 		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"amount_fen", "currency", "credits_microcredits", "enabled", "membership_group", "updated_by", "updated_at"}),
+			DoUpdates: clause.AssignmentColumns([]string{"amount_fen", "currency", "credits_microcredits", "enabled", "membership_group", "daily_checkin_microcredits", "checkin_duration_days", "updated_by", "updated_at"}),
 		}).Create(product).Error
 	})
 }

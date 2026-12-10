@@ -24,6 +24,8 @@ export type TopupSaleStrategy = "unlimited" | "periodic" | "inventory" | "timed"
 export type TopupProductKind = "credits" | "membership";
 
 export type TopupProduct = {
+    dailyCheckinMicrocredits?: number;
+    checkinDurationDays?: number;
     currency?: PaymentCurrency;
     membershipGroup?: string;
     membershipDays?: number;
@@ -105,6 +107,10 @@ export type AdminPaymentPromotion = {
 export type PaymentOrderStatus = "created" | "pending" | "closing" | "closed" | "credited" | "create_failed";
 
 export type PaymentOrder = {
+    dailyCheckinMicrocredits?: number;
+    checkinDurationDays?: number;
+    checkinStartsAt?: string;
+    checkinEndsAt?: string;
     referralPolicyVersionId?: string;
     newcomerBonusMicrocredits?: number;
     membershipGroup?: string;
@@ -217,6 +223,8 @@ export type TopupProductInput = Pick<
     TopupProduct,
     "name" | "amountFen" | "creditsMicrocredits" | "enabled" | "sortOrder" | "ribbonText" | "badgeText" | "compareAmountFen" | "priceCaption" | "quotaCaption" | "quotaDetail" | "actionText" | "accentColor" | "featured"
 > & {
+    dailyCheckinMicrocredits: number;
+    checkinDurationDays: number;
     description?: string;
     benefits?: string;
     saleStrategy?: TopupSaleStrategy;
