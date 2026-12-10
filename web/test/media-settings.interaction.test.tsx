@@ -38,11 +38,45 @@ const { defaultModelCapabilityConfig } = await import("../src/lib/model-capabili
 const { projectImageParameters } = await import("../src/lib/image-parameters");
 const { canvasThemes } = await import("../src/lib/canvas-theme");
 const { mediaSettingIssues } = await import("../src/lib/media-settings");
+const { MediaSettingsNotice } = await import("../src/components/media-settings-notice");
 const { backendProviderConfig } = await import("../src/services/api/generation-task");
 
 afterAll(() => {
     dom.happyDOM.abort();
     for (const [key, value] of originals) value ? Object.defineProperty(globalThis, key, value) : Reflect.deleteProperty(globalThis, key);
+});
+
+test("未选模型不展示旧格式错误，选中后仍能提示并移除无效参数", async () => {
+    let config = { ...defaultConfig, model: "", imageParameters: '{"outputFormat":"png"}' };
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const render = () =>
+        root.render(
+            <MediaSettingsNotice
+                config={config}
+                capability="image"
+                onChange={(field, value) => {
+                    expect(field).toBe("imageParameters");
+                    config = { ...config, imageParameters: value };
+                    render();
+                }}
+            />,
+        );
+    try {
+        await act(async () => render());
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        expect(config.imageParameters).toBe('{"outputFormat":"png"}');
+        config = { ...config, model: "custom::image-model" };
+        await act(async () => render());
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain("outputFormat");
+        await act(async () => host.querySelector("button")!.click());
+        expect(config.imageParameters).toBe("{}");
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
 });
 
 test("视频能力草稿的星标、移除和添加同步到画布预览", async () => {

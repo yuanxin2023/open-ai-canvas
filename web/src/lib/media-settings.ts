@@ -258,6 +258,7 @@ export function videoSettingIssues(profile: VideoCapabilityConfig, input: VideoS
 
 export function mediaSettingIssues(config: AiConfig, capability: string, model = config.model): MediaSettingIssue[] {
     if (capability !== "image" && capability !== "video") return [];
+    if (!model.trim()) return [];
     const profile = modelCapabilityConfigFor(config, model);
     if (capability === "video" && profile.video?.processing) return [];
     const issues =
