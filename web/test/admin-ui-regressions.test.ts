@@ -179,19 +179,20 @@ test("top-up product editor uses a centered responsive modal", async () => {
         Bun.file(new URL("../src/pages/admin/product-operations/product-operations-page.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/product-operations/product-operations-page.css", import.meta.url)).text(),
     ]);
-    const productEditor = sourceSection(source, "<AdminModal\n                centered\n                title={productDrawer", "</AdminModal>");
+    const productEditor = sourceSection(source, "<AdminModal\n                centered", "</AdminModal>");
 
-    expect(productEditor).toContain('title={productDrawer ? "编辑充值商品" : "新增充值商品"}');
+    expect(productEditor).toContain('{productDrawer ? "编辑充值商品" : "新增充值商品"}');
     expect(productEditor).toContain('rootClassName="admin-payment-product-modal"');
-    expect(productEditor).toContain('width="min(1180px, calc(100vw - 32px))"');
+    expect(productEditor).toContain('width="min(1320px, calc(100vw - 32px))"');
+    for (const label of ["卡片文案", "价格与权益", "上架设置"]) expect(productEditor).toContain(`label: "${label}"`);
     expect(productEditor).toContain("maskClosable={!productSaving}");
     expect(productEditor).toContain('className="admin-payment-product-preview"');
     expect(productEditor).toContain("<CreditProductCard");
     expect(source).toContain("Form.useWatch([], productForm)");
     expect(productEditor).toContain("保存商品");
     expect(productEditor).not.toContain("<Drawer");
-    expect(compactSource(css)).toContain(".admin-payment-product-modal .ant-modal-body { max-height: min(72vh, 680px);");
-    expect(compactSource(css)).toContain(".admin-payment-product-editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 370px);");
+    expect(compactSource(css)).toContain(".admin-payment-product-modal .ant-modal-body { max-height: min(76vh, 850px);");
+    expect(compactSource(css)).toContain(".admin-payment-product-editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 410px);");
     expect(compactSource(css)).toContain(".admin-payment-product-modal .grid.grid-cols-2 { grid-template-columns: minmax(0, 1fr);");
 });
 
