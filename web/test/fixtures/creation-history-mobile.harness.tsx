@@ -1,5 +1,6 @@
 import { afterAll, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
+import type { HistorySyncStatus } from "../../src/services/creation-history-sync";
 
 const dom = new Window({ url: "http://localhost/create", width: 390, height: 844 });
 Object.defineProperty(globalThis, "Event", { configurable: true, value: dom.Event });
@@ -44,6 +45,23 @@ mock.module("@/pages/create/creation-workspace", () => ({
     CreationComposer: () => <textarea data-testid="composer" defaultValue="未发送的草稿" />,
     CreationMessageView: ({ item }: any) => <div data-testid="message">{item.content}</div>,
     CreationWorkspaceToolbar: () => null,
+}));
+const historySyncModule = await import("../../src/services/creation-history-sync");
+const HistorySync = historySyncModule.CreationHistorySync;
+let publishHistoryStatus: (status: HistorySyncStatus) => void;
+let syncCalls = 0;
+mock.module("@/services/creation-history-sync", () => ({
+    ...historySyncModule,
+    CreationHistorySync: class extends HistorySync {
+        constructor(...args: ConstructorParameters<typeof HistorySync>) {
+            super(...args);
+            publishHistoryStatus = args[0].onStatus;
+        }
+        sync() {
+            syncCalls++;
+            return super.sync();
+        }
+    },
 }));
 const { default: CreatePage } = await import("../../src/pages/create/index");
 const { WorkspaceAuthProvider } = await import("../../src/components/auth/workspace-auth-provider");
@@ -141,4 +159,36 @@ test("desktop preference stays independent and resizing never opens the mobile d
     expect(host.querySelector(".creation-thread-workbench > .creation-conversation-sidebar")).not.toBeNull();
     await act(async () => dom.happyDOM.setWindowSize({ width: 390, height: 844 }));
     expect(host.querySelector('[aria-label="展开创作对话"]')!.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("normal history sync transitions keep a single non-layout status region", async () => {
+    const statusRegion = host.querySelector('.creation-home > [role="status"]');
+    const composer = host.querySelector('[data-testid="composer"]');
+    expect(statusRegion).not.toBeNull();
+    for (const phase of ["local", "pending", "synced", "pending", "synced"] as const) {
+        await act(async () => publishHistoryStatus({ phase }));
+        expect(host.querySelector('.creation-home > [role="status"]')).toBe(statusRegion);
+        expect(statusRegion!.classList.contains("sr-only")).toBe(true);
+        expect(statusRegion!.getAttribute("aria-live")).toBe("polite");
+        expect(host.querySelector('[data-testid="composer"]')).toBe(composer);
+    }
+});
+
+test("history errors, conflicts and notices stay visible with retry and backup access", async () => {
+    const region = () => host.querySelector('.creation-home > [role="status"]')!;
+    await act(async () => publishHistoryStatus({ phase: "error", message: "测试同步失败" }));
+    expect(region().classList.contains("sr-only")).toBe(false);
+    expect(region().textContent).toContain("测试同步失败");
+    const before = syncCalls;
+    await act(async () => region().querySelector<HTMLButtonElement>("button")!.click());
+    expect(syncCalls).toBe(before + 1);
+    for (const status of [
+        { phase: "conflict", backupCount: 1, unresolvedCount: 1 },
+        { phase: "pending", backupCount: 1, unresolvedCount: 1 },
+        { phase: "synced", message: "测试历史提示" },
+    ] satisfies HistorySyncStatus[]) {
+        await act(async () => publishHistoryStatus(status));
+        expect(region().classList.contains("sr-only")).toBe(false);
+        if (status.backupCount) expect(region().textContent).toContain("查看历史副本");
+    }
 });
