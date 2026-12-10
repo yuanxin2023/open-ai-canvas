@@ -76,6 +76,19 @@ func TestChannelCatalogModelIdentityUpgradesSchema148(t *testing.T) {
 					if last.Version != 149 || last.Name != item.name || last.Checksum != item.checksum || last.AppliedAt.IsZero() {
 						t.Fatalf("unexpected repair migration: %+v", last)
 					}
+					for _, source := range []string{"", "provider-created"} {
+						created := model.ChannelModel{ID: "MODEL_new_" + source, ChannelID: "CHANNEL_catalog", ModelKey: "new-" + source, CatalogModelKey: source}
+						if err := db.Create(&created).Error; err != nil {
+							t.Fatalf("insert model after upgrade: %v", err)
+						}
+						var stored model.ChannelModel
+						if err := db.First(&stored, "id = ?", created.ID).Error; err != nil {
+							t.Fatal(err)
+						}
+						if stored.CatalogModelKey != source {
+							t.Fatalf("new model source = %q, want %q", stored.CatalogModelKey, source)
+						}
+					}
 				})
 			}
 		})
