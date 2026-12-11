@@ -2,7 +2,7 @@ import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { captureSkillLibraryAccess, hasSkillLibraryAccess, isSkillLibraryAccessCurrent, useSkillLibraryAccess } from "@/lib/skill-access";
 import { translate } from "@/i18n";
 import { useTranslation } from "react-i18next";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { App, Button, Spin } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { AppDrawer } from "@/components/ui/product/app-drawer";
@@ -681,14 +681,12 @@ function CreationPageContent() {
             .catch(() => setAddedSkills([]));
     }, []);
 
-    useEffect(() => {
-        if (isEmpty || !followLatestMessageRef.current) return;
-        const frame = window.requestAnimationFrame(() => {
-            const container = threadScrollRef.current;
-            if (container) container.scrollTop = container.scrollHeight;
-        });
-        return () => window.cancelAnimationFrame(frame);
-    }, [activeConversation?.id, activeConversation?.messages, isEmpty]);
+    useLayoutEffect(() => {
+        // 首页与对话区共用 ref；只在对话区挂载后跟随消息，并在首帧绘制前定位。
+        if (!showThreadWorkspace || isEmpty || !followLatestMessageRef.current) return;
+        const container = threadScrollRef.current;
+        if (container) container.scrollTop = container.scrollHeight;
+    }, [activeConversation?.id, activeConversation?.messages, isEmpty, showThreadWorkspace]);
 
     const updateActive = useCallback(
         (updater: (conversation: CreationConversation) => CreationConversation) => {
@@ -1269,10 +1267,6 @@ function CreationPageContent() {
         }
         const expandedPrompt = skillExecution.prompt;
         const referenceMetadata = skillExecution.metadata;
-        if (enteringThreadFromHome) {
-            if (!historyUsesDrawer) setConversationSidebarOpen(true);
-            publishWorkspaceSidebarCollapsed(true);
-        }
         followLatestMessageRef.current = true;
         const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references, settings });
         const assistantMessage = newMessage("assistant", "", { mode, model: selectedModel, status: mode === "text" && textStreaming ? "streaming" : "pending", settings, ...retryContext });
@@ -1308,18 +1302,25 @@ function CreationPageContent() {
                 releaseSubmitGate();
             }
         };
-        updateActive((conversation) => ({
-            ...conversation,
-            title: conversation.messages.length ? conversation.title : creationConversationTitle(text, mode),
-            titleEdited: conversation.messages.length ? conversation.titleEdited : false,
-            updatedAt: new Date().toISOString(),
-            messages: [...conversation.messages, userMessage, assistantMessage],
-        }));
-        selectConversationRoute(activeConversation.id);
-        setPrompt("");
-        setAttachments([]);
-        setDraftReferences([]);
-        setBusy(true);
+        // 路由内部使用 transition，提交视图一同更新，避免先清空首页或收起导航。
+        startTransition(() => {
+            if (enteringThreadFromHome) {
+                if (!historyUsesDrawer) setConversationSidebarOpen(true);
+                publishWorkspaceSidebarCollapsed(true);
+            }
+            updateActive((conversation) => ({
+                ...conversation,
+                title: conversation.messages.length ? conversation.title : creationConversationTitle(text, mode),
+                titleEdited: conversation.messages.length ? conversation.titleEdited : false,
+                updatedAt: new Date().toISOString(),
+                messages: [...conversation.messages, userMessage, assistantMessage],
+            }));
+            selectConversationRoute(activeConversation.id);
+            setPrompt("");
+            setAttachments([]);
+            setDraftReferences([]);
+            setBusy(true);
+        });
         const controller = new AbortController();
         const requestLifecycle = runtime.beginGenerationConsumer(controller.signal);
         abortRef.current = controller;

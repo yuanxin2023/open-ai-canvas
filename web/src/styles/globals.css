@@ -4851,7 +4851,6 @@
 
     .creation-results {
         width: 100%;
-        animation: creation-results-enter var(--motion-dur-base-calc) var(--motion-ease-out) both;
     }
 
     .creation-thread-composer {
@@ -5140,17 +5139,6 @@
     .creation-duration-value span {
         color: #8f97a2;
         font-size: 16px;
-    }
-
-    @keyframes creation-results-enter {
-        from {
-            opacity: 0;
-            transform: translateY(10px);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
     }
 
     @keyframes creation-popover-enter {
