@@ -3713,173 +3713,7 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
-  /inspirations:
-    get:
-      tags: [inspirations]
-      summary: 读取已启用的灵感大厅内容
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-  /inspirations/{id}/cover:
-    get:
-      tags: [inspirations]
-      summary: 读取灵感大厅托管封面
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string }
-      responses:
-        "200": { description: 图片二进制流 }
-        "404": { $ref: "#/components/responses/Error" }
-  /admin/inspirations:
-    get:
-      tags: [admin, inspirations]
-      summary: 分页查询全部灵感大厅内容
-      parameters:
-        - { in: query, name: keyword, schema: { type: string } }
-        - { in: query, name: mode, schema: { type: string, enum: [text, image, video] } }
-        - { in: query, name: status, schema: { type: string, enum: [active, disabled] } }
-        - { in: query, name: page, schema: { type: integer, minimum: 1 } }
-        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100 } }
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-    post:
-      tags: [admin, inspirations]
-      summary: 新增默认停用的灵感
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/InspirationInput" }
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-  /admin/inspirations/{id}:
-    parameters:
-      - in: path
-        name: id
-        required: true
-        schema: { type: string }
-    put:
-      tags: [admin, inspirations]
-      summary: 编辑灵感
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/InspirationInput" }
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-    delete:
-      tags: [admin, inspirations]
-      summary: 永久删除灵感
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-  /admin/inspirations/{id}/status:
-    patch:
-      tags: [admin, inspirations]
-      summary: 启用或停用灵感
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [status]
-              properties:
-                status: { type: string, enum: [active, disabled] }
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-  /admin/inspirations/batch-delete:
-    post:
-      tags: [admin, inspirations]
-      summary: 批量永久删除灵感
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [ids]
-              properties:
-                ids:
-                  type: array
-                  minItems: 1
-                  maxItems: 100
-                  uniqueItems: true
-                  items: { type: string }
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-  /admin/inspirations/order:
-    get:
-      tags: [admin, inspirations]
-      summary: 读取全量运营顺序
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-    put:
-      tags: [admin, inspirations]
-      summary: 使用原顺序快照保存全量运营顺序
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [ids, expectedIds]
-              properties:
-                ids:
-                  type: array
-                  minItems: 1
-                  maxItems: 2000
-                  uniqueItems: true
-                  items: { type: string }
-                expectedIds:
-                  type: array
-                  minItems: 1
-                  maxItems: 2000
-                  uniqueItems: true
-                  items: { type: string }
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-  /admin/inspiration-covers:
-    post:
-      tags: [admin, inspirations]
-      summary: 上传精选灵感封面草稿
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [file, width, height]
-              properties:
-                file: { type: string, format: binary }
-                width: { type: integer, minimum: 1, maximum: 100000 }
-                height: { type: integer, minimum: 1, maximum: 100000 }
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-  /admin/inspiration-covers/{id}:
-    parameters:
-      - in: path
-        name: id
-        required: true
-        schema: { type: string }
-    get:
-      tags: [admin, inspirations]
-      summary: 预览当前管理员上传的封面草稿
-      responses:
-        "200": { description: 图片二进制流 }
-    delete:
-      tags: [admin, inspirations]
-      summary: 放弃封面草稿
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
+
   /admin/analytics/control-preview:
     get:
       tags: [admin]
@@ -7736,6 +7570,18 @@ paths:
                 membershipGroup:
                   type: string
                   minLength: 1
+                dailyCheckinMicrocredits:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                  maximum: 100000000000
+                  multipleOf: 10000
+                  description: 每日签到积分；0 关闭签到权益，必须同时将有效天数设为 0
+                checkinDurationDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 3650
+                  description: 到账起连续有效天数，开启权益时至少为 1；多个有效权益取最高额度
                 creditsMicrocredits:
                   type: integer
                   format: int64

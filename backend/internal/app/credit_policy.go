@@ -16,10 +16,9 @@ import (
 const creditPolicySettingKey = "credit_policy"
 
 type CreditPolicy struct {
-	SignupBonusMicrocredits  int64            `json:"signupBonusMicrocredits"`
-	CheckinBonusMicrocredits int64            `json:"checkinBonusMicrocredits"`
-	DefaultMultiplierBPS     int64            `json:"defaultMultiplierBasisPoints"`
-	ModelMultiplierBPS       map[string]int64 `json:"modelMultiplierBasisPoints"`
+	SignupBonusMicrocredits int64            `json:"signupBonusMicrocredits"`
+	DefaultMultiplierBPS    int64            `json:"defaultMultiplierBasisPoints"`
+	ModelMultiplierBPS      map[string]int64 `json:"modelMultiplierBasisPoints"`
 }
 
 type PublicCreditPolicy struct {
@@ -29,17 +28,17 @@ type PublicCreditPolicy struct {
 }
 
 func defaultCreditPolicy() CreditPolicy {
-	return CreditPolicy{SignupBonusMicrocredits: 0, CheckinBonusMicrocredits: 0, DefaultMultiplierBPS: 10_000, ModelMultiplierBPS: map[string]int64{}}
+	return CreditPolicy{SignupBonusMicrocredits: 0, DefaultMultiplierBPS: 10_000, ModelMultiplierBPS: map[string]int64{}}
 }
 
 func validateCreditPolicy(policy CreditPolicy) error {
-	if policy.SignupBonusMicrocredits < 0 || policy.CheckinBonusMicrocredits < 0 {
-		return BadAuthRequest("注册和签到奖励不能小于 0")
+	if policy.SignupBonusMicrocredits < 0 {
+		return BadAuthRequest("注册奖励不能小于 0")
 	}
-	if !validCreditPrecision(policy.SignupBonusMicrocredits) || !validCreditPrecision(policy.CheckinBonusMicrocredits) {
-		return BadAuthRequest("注册和签到奖励最多保留 2 位小数")
+	if !validCreditPrecision(policy.SignupBonusMicrocredits) {
+		return BadAuthRequest("注册奖励最多保留 2 位小数")
 	}
-	if policy.SignupBonusMicrocredits > 1_000_000*CreditScale || policy.CheckinBonusMicrocredits > 100_000*CreditScale {
+	if policy.SignupBonusMicrocredits > 1_000_000*CreditScale {
 		return BadAuthRequest("积分奖励超出允许范围")
 	}
 	if policy.DefaultMultiplierBPS <= 0 || policy.DefaultMultiplierBPS > 1_000_000 {
@@ -126,21 +125,22 @@ func (s *Service) ensureSignupBonus(userID string) error {
 }
 
 func (s *Service) CheckinCredits(user *model.User) (*model.CreditAccount, bool, error) {
-	if user == nil {
+	if user == nil || strings.TrimSpace(user.ID) == "" {
 		return nil, false, Unauthorized("请先登录")
 	}
 	if err := s.RequireFeature(FeatureCredits); err != nil {
 		return nil, false, err
 	}
-	policy, err := s.creditPolicy()
+	now := time.Now().UTC()
+	amount, err := s.repo.ActiveCheckinAmount(user.ID, now)
 	if err != nil {
 		return nil, false, err
 	}
-	if policy.CheckinBonusMicrocredits == 0 {
-		return nil, false, BadAuthRequest("当前未开启签到奖励")
+	if amount <= 0 {
+		return nil, false, BadAuthRequest("当前没有有效的商品签到权益")
 	}
-	day := time.Now().UTC().Format("2006-01-02")
-	return s.repo.GrantCreditsOnce(user.ID, model.CreditLedgerCheckinBonus, policy.CheckinBonusMicrocredits, "checkin:"+user.ID+":"+day, "每日签到奖励")
+	day := now.Format("2006-01-02")
+	return s.repo.GrantCreditsOnce(user.ID, model.CreditLedgerCheckinBonus, amount, "checkin:"+user.ID+":"+day, "商品权益每日签到奖励")
 }
 
 func (s *Service) publicCreditPolicy(userID string) (PublicCreditPolicy, error) {
@@ -148,9 +148,14 @@ func (s *Service) publicCreditPolicy(userID string) (PublicCreditPolicy, error) 
 	if err != nil {
 		return PublicCreditPolicy{}, err
 	}
-	reference := "checkin:" + userID + ":" + time.Now().UTC().Format("2006-01-02")
+	now := time.Now().UTC()
+	amount, err := s.repo.ActiveCheckinAmount(userID, now)
+	if err != nil {
+		return PublicCreditPolicy{}, err
+	}
+	reference := "checkin:" + userID + ":" + now.Format("2006-01-02")
 	checked, err := s.repo.CreditLedgerReferenceExists(reference)
-	return PublicCreditPolicy{SignupBonusMicrocredits: policy.SignupBonusMicrocredits, CheckinBonusMicrocredits: policy.CheckinBonusMicrocredits, CheckedInToday: checked}, err
+	return PublicCreditPolicy{SignupBonusMicrocredits: policy.SignupBonusMicrocredits, CheckinBonusMicrocredits: amount, CheckedInToday: checked}, err
 }
 
 // 单价、数量和倍率全程使用整数并向上取整，避免浮点误差造成少扣积分。

@@ -90,7 +90,6 @@ export type WalletSummary = {
 
 export type CreditPolicy = {
     signupBonusMicrocredits: number;
-    checkinBonusMicrocredits: number;
     defaultMultiplierBasisPoints: number;
     modelMultiplierBasisPoints: Record<string, number>;
 };

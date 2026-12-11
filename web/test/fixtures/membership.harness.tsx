@@ -41,6 +41,8 @@ const product = {
     amountFen: 1990,
     currency: "CNY",
     creditsMicrocredits: 500_000_000,
+    dailyCheckinMicrocredits: 600_000,
+    checkinDurationDays: 30,
     enabled: true,
     canPurchase: true,
     storageBytes: 0,
@@ -90,7 +92,9 @@ test("membership admin can save a single card and switch off sales independently
         await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 20));
         });
-        expect(writes).toEqual([{ url: "/admin/payments/membership/cards/month", body: { enabled: true, amountFen: 1990, currency: "CNY", membershipGroup: "vip", creditsMicrocredits: 500_000_000 } }]);
+        expect(writes).toEqual([
+            { url: "/admin/payments/membership/cards/month", body: { enabled: true, amountFen: 1990, currency: "CNY", membershipGroup: "vip", creditsMicrocredits: 500_000_000, dailyCheckinMicrocredits: 600_000, checkinDurationDays: 30 } },
+        ]);
         const toggle = host.querySelector<HTMLButtonElement>('button[role="switch"]')!;
         await act(async () => toggle.click());
         expect(writes.at(-1)).toMatchObject({ url: "/admin/payments/membership/sales", body: { enabled: false } });

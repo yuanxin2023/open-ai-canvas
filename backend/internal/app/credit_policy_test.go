@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/repository"
@@ -15,7 +16,7 @@ func TestCreditPolicyDefaultsDoNotGrantRewards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if policy.SignupBonusMicrocredits != 0 || policy.CheckinBonusMicrocredits != 0 || policy.DefaultMultiplierBPS != 10_000 {
+	if policy.SignupBonusMicrocredits != 0 || policy.DefaultMultiplierBPS != 10_000 {
 		t.Fatalf("default policy = %+v", policy)
 	}
 	user := &model.User{ID: "user", Role: model.UserRoleUser, Status: model.UserStatusActive}
@@ -40,11 +41,14 @@ func TestCreditPolicyExplicitRewardsRemainIdempotent(t *testing.T) {
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
 	policy := defaultCreditPolicy()
 	policy.SignupBonusMicrocredits = 2 * CreditScale
-	policy.CheckinBonusMicrocredits = CreditScale / 2
 	if _, err := svc.UpdateCreditPolicy(admin, policy); err != nil {
 		t.Fatal(err)
 	}
 	user := &model.User{ID: "user", Role: model.UserRoleUser, Status: model.UserStatusActive}
+	start, end := time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(time.Hour)
+	if err := db.Create(&model.PaymentOrder{ID: "reward", UserID: user.ID, MerchantOrderNo: "reward", IdempotencyKey: "reward", Status: model.PaymentOrderCredited, CheckinTerms: model.CheckinTerms{DailyCheckinMicrocredits: CreditScale / 2, CheckinDurationDays: 1}, CheckinStartsAt: &start, CheckinEndsAt: &end}).Error; err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		if err := svc.ensureSignupBonus(user.ID); err != nil {
 			t.Fatal(err)
@@ -76,13 +80,16 @@ func TestCreditPolicyStopRewardsReachesOtherInstancesWithoutChangingBalances(t *
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
 	policy := defaultCreditPolicy()
 	policy.SignupBonusMicrocredits = 100 * CreditScale
-	policy.CheckinBonusMicrocredits = 10 * CreditScale
 	policy.DefaultMultiplierBPS = 12_000
 	policy.ModelMultiplierBPS["model"] = 15_000
 	if _, err := writer.UpdateCreditPolicy(admin, policy); err != nil {
 		t.Fatal(err)
 	}
 	historical := &model.User{ID: "historical", Role: model.UserRoleUser}
+	start, end := time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(time.Hour)
+	if err := db.Create(&model.PaymentOrder{ID: "historical-reward", UserID: historical.ID, MerchantOrderNo: "historical-reward", IdempotencyKey: "historical-reward", Status: model.PaymentOrderCredited, CheckinTerms: model.CheckinTerms{DailyCheckinMicrocredits: 10 * CreditScale, CheckinDurationDays: 1}, CheckinStartsAt: &start, CheckinEndsAt: &end}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := reader.repo.GrantCreditsOnce(historical.ID, model.CreditLedgerPaymentTopup, 25*CreditScale, "payment:historical", "paid credits"); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +104,6 @@ func TestCreditPolicyStopRewardsReachesOtherInstancesWithoutChangingBalances(t *
 		t.Fatal(err)
 	}
 	policy.SignupBonusMicrocredits = 0
-	policy.CheckinBonusMicrocredits = 0
 	if _, err := writer.UpdateCreditPolicy(admin, policy); err != nil {
 		t.Fatal(err)
 	}

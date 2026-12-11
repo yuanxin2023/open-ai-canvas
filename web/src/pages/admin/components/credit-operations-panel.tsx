@@ -21,7 +21,7 @@ export type CreditOperation = "policy" | "adjustment" | null;
 type AdjustmentFormValues = { userId: string; amount: number; note: string };
 type ResolutionFormValues = { note: string };
 type PolicyMultiplierRow = { model?: string; multiplier?: number };
-type PolicyFormValues = { signupBonus: number; checkinBonus: number; defaultMultiplier: number; modelMultipliers: PolicyMultiplierRow[] };
+type PolicyFormValues = { signupBonus: number; defaultMultiplier: number; modelMultipliers: PolicyMultiplierRow[] };
 type BillingResolutionAction = "settle" | "refund";
 type AdjustmentUser = AdminUserReference;
 type BillingResolutionTarget = { kind: "single"; order: BillingOrder; action: BillingResolutionAction } | { kind: "batch"; orders: BillingOrder[]; action: BillingResolutionAction };
@@ -181,7 +181,6 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
         try {
             const result = await updateAdminCreditPolicy({
                 signupBonusMicrocredits: toMicrocredits(values.signupBonus),
-                checkinBonusMicrocredits: toMicrocredits(values.checkinBonus),
                 defaultMultiplierBasisPoints: Math.round(values.defaultMultiplier * 10_000),
                 modelMultiplierBasisPoints,
             });
@@ -190,7 +189,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             policyLoadedRef.current = true;
             policyForm.setFieldsValue(toPolicyFormValues(result.policy));
             setPendingPolicy(null);
-            message.success("积分策略已保存；赠送额度只作用于后续注册和签到，不会追溯或收回历史积分");
+            message.success("积分策略已保存；注册赠送与倍率影响后续业务，签到按已购商品权益发放");
             onOperationChange(null);
             return true;
         } catch (error) {
@@ -206,7 +205,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             message.error("积分策略尚未成功读取，未保存任何变更");
             return;
         }
-        if (values.signupBonus > 0 || values.checkinBonus > 0) {
+        if (values.signupBonus > 0) {
             setPendingPolicy(values);
             return;
         }
@@ -215,7 +214,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
 
     const stopGiftsNow = async () => {
         if (!policy || !policyLoaded || loadingPolicy || savingPolicy || stoppingGifts) return;
-        if (policy.signupBonusMicrocredits === 0 && policy.checkinBonusMicrocredits === 0) return;
+        if (policy.signupBonusMicrocredits === 0) return;
         setPendingPolicy(null);
         setLoadingPolicy(true);
         setPolicyLoaded(false);
@@ -235,20 +234,19 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             policyForm.setFieldsValue(toPolicyFormValues(latestPolicy));
             setPolicyLoaded(true);
             policyLoadedRef.current = true;
-            if (latestPolicy.signupBonusMicrocredits === 0 && latestPolicy.checkinBonusMicrocredits === 0) {
-                message.info("注册与签到赠送已经停止");
+            if (latestPolicy.signupBonusMicrocredits === 0) {
+                message.info("注册赠送已经停止");
                 return;
             }
             const result = await updateAdminCreditPolicy({
                 ...latestPolicy,
                 signupBonusMicrocredits: 0,
-                checkinBonusMicrocredits: 0,
             });
             setPolicy(result.policy);
             policyForm.setFieldsValue(toPolicyFormValues(result.policy));
-            message.success("已停止后续注册和签到赠送；不会收回已发放的历史积分");
+            message.success("已停止后续注册赠送；已购签到权益继续履约，历史积分不变");
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "停止注册和签到赠送失败");
+            message.error(error instanceof Error ? error.message : "停止注册赠送失败");
         } finally {
             setLoadingPolicy(false);
             setStoppingGifts(false);
@@ -483,13 +481,9 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                                 <p className="mt-1 text-sm text-foreground/75">
                                     注册赠送 <strong className="tabular-nums">{formatCredits(policy.signupBonusMicrocredits)} 积分 / 新用户</strong>
                                     <span className="mx-2 text-foreground/35">·</span>
-                                    每日签到 <strong className="tabular-nums">{formatCredits(policy.checkinBonusMicrocredits)} 积分 / 用户每日</strong>
+                                    每日签到额度与有效期在「商品管理」中按商品设置，多个有效权益取最高额度。
                                 </p>
-                                <p className="mt-1 text-xs leading-5 text-foreground/60">
-                                    {policy.signupBonusMicrocredits > 0 || policy.checkinBonusMicrocredits > 0
-                                        ? "当前赠送会随新注册人数与签到天数持续累积；设为 0 可关闭对应赠送，只影响后续发放，不会收回历史积分。"
-                                        : "当前注册与签到赠送均已关闭；设为 0 关闭对应赠送，只影响后续发放，不会收回历史积分。"}
-                                </p>
+                                <p className="mt-1 text-xs leading-5 text-foreground/60">{policy.signupBonusMicrocredits > 0 ? "注册赠送随新注册人数持续累积，设为 0 可关闭；不影响已购签到权益。" : "当前注册赠送已关闭；签到按已购商品权益发放。"}</p>
                             </>
                         ) : policyLoadError ? (
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-foreground/65">
@@ -504,14 +498,8 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                             </p>
                         )}
                     </div>
-                    <Button
-                        danger
-                        icon={<Coins className="size-3.5" />}
-                        loading={stoppingGifts}
-                        disabled={!policyLoaded || loadingPolicy || !policy || savingPolicy || (policy.signupBonusMicrocredits === 0 && policy.checkinBonusMicrocredits === 0)}
-                        onClick={() => void stopGiftsNow()}
-                    >
-                        {policyLoaded && policy?.signupBonusMicrocredits === 0 && policy?.checkinBonusMicrocredits === 0 ? "注册和签到赠送已停止" : "停止注册和签到赠送"}
+                    <Button danger icon={<Coins className="size-3.5" />} loading={stoppingGifts} disabled={!policyLoaded || loadingPolicy || !policy || savingPolicy || policy.signupBonusMicrocredits === 0} onClick={() => void stopGiftsNow()}>
+                        {policyLoaded && policy?.signupBonusMicrocredits === 0 ? "注册赠送已停止" : "停止注册赠送"}
                     </Button>
                 </div>
             </section>
@@ -620,7 +608,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             <ApiLogDetailModal billingOrderId={detailBillingOrderId} onClose={() => setDetailBillingOrderId(null)} onLogUpdated={() => void reload(page, pageSize)} />
 
             <AdminModal
-                title="确认注册与签到赠送额度"
+                title="确认注册赠送额度"
                 open={Boolean(pendingPolicy)}
                 okText="确认并保存赠送策略"
                 cancelText="返回修改"
@@ -638,16 +626,14 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             >
                 {pendingPolicy ? (
                     <div className="space-y-3">
-                        <p className="text-sm leading-6 text-foreground/70">本次保存包含正数赠送，以下按 1000 个新注册账号与 1000 次签到展示对应发放量；实际发放会随注册和签到持续累积。</p>
+                        <p className="text-sm leading-6 text-foreground/70">本次保存包含注册赠送，以下按 1000 个新注册账号展示发放量。签到按已购商品权益发放。</p>
                         <dl className="grid grid-cols-2 gap-2 border-y border-border/60 py-3 text-sm">
                             <dt>1000 个新账号</dt>
                             <dd className="text-right tabular-nums">{formatCredits(toMicrocredits(pendingPolicy.signupBonus) * 1000)} 积分</dd>
-                            <dt>1000 次签到</dt>
-                            <dd className="text-right tabular-nums">{formatCredits(toMicrocredits(pendingPolicy.checkinBonus) * 1000)} 积分</dd>
                             <dt className="font-semibold">对应发放总额</dt>
-                            <dd className="text-right font-semibold tabular-nums">{formatCredits((toMicrocredits(pendingPolicy.signupBonus) + toMicrocredits(pendingPolicy.checkinBonus)) * 1000)} 积分</dd>
+                            <dd className="text-right font-semibold tabular-nums">{formatCredits(toMicrocredits(pendingPolicy.signupBonus) * 1000)} 积分</dd>
                         </dl>
-                        <p className="text-xs leading-5 text-foreground/55">设为 0 可关闭对应赠送；策略只影响后续注册和签到，不会修改或收回历史积分。此处为积分发放额，不等同于现金成本。</p>
+                        <p className="text-xs leading-5 text-foreground/55">设为 0 关闭注册赠送，不影响已购签到权益或历史积分。此处为积分发放额，不等同于现金成本。</p>
                     </div>
                 ) : null}
             </AdminModal>
@@ -676,8 +662,8 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                 }
             >
                 <div className="admin-credit-drawer-intro">
-                    <strong>注册与签到赠送、积分计费倍率</strong>
-                    <p>赠送值只影响后续注册与签到发放，倍率只影响后续计费；不会调整或收回任何历史积分或订单。</p>
+                    <strong>注册赠送与积分计费倍率</strong>
+                    <p>签到权益请在商品管理配置；已购权益按订单快照履约。此处只调整后续注册赠送与计费倍率。</p>
                 </div>
                 {loadingPolicy ? (
                     <div className="admin-credit-drawer-loading" role="status">
@@ -700,16 +686,6 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                                     ]}
                                 >
                                     <InputNumber className="w-full" min={0} max={1_000_000} precision={2} />
-                                </Form.Item>
-                                <Form.Item
-                                    name="checkinBonus"
-                                    label="每日签到积分"
-                                    rules={[
-                                        { required: true, message: "请填写签到积分" },
-                                        { type: "number", min: 0, max: 100_000, message: "请输入 0–100,000" },
-                                    ]}
-                                >
-                                    <InputNumber className="w-full" min={0} max={100_000} precision={2} />
                                 </Form.Item>
                                 <Form.Item
                                     name="defaultMultiplier"
@@ -993,7 +969,6 @@ function toMicrocredits(value: number) {
 function toPolicyFormValues(policy: CreditPolicy): PolicyFormValues {
     return {
         signupBonus: policy.signupBonusMicrocredits / 1_000_000,
-        checkinBonus: policy.checkinBonusMicrocredits / 1_000_000,
         defaultMultiplier: policy.defaultMultiplierBasisPoints / 10_000,
         modelMultipliers: Object.entries(policy.modelMultiplierBasisPoints).map(([model, value]) => ({ model, multiplier: value / 10_000 })),
     };

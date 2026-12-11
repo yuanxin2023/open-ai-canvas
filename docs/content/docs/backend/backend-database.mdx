@@ -5,7 +5,7 @@ description: AI 创作工作台后端核心持久化表与状态边界
 
 # 后端数据库
 
-当前整合 Schema 为 **149**。本地 1–114 的编号、名称、校验和与历史语义保持稳定；官方 90–119 依次追加为本地 115–144。145 补齐渠道目录提供方标识，146 保存创作对话置顶和手动标题标记。官方素材目录使用独立的 `yingce_schema_migrations` 账本（1–5），不搬移主账本记录。147 接入短剧批产，148 接入发现广场，149 补齐模型目录标识；会员字段在附属账本第 5 项追加。原版本映射及验证见 [v1.9.0 本地整合](./upstream-v190-integration)。下列标注“官方来源”的编号用于来源追踪，不作为本站迁移执行号。
+当前整合 Schema 为 **150**。本地 1–114 的编号、名称、校验和与历史语义保持稳定；官方 90–119 依次追加为本地 115–144。145 补齐渠道目录提供方标识，146 保存创作对话置顶和手动标题标记。官方素材目录使用独立的 `yingce_schema_migrations` 账本（1–5），不搬移主账本记录。147 接入短剧批产，148 接入发现广场，149 补齐模型目录标识，150 清退旧提示词运营数据；会员字段在附属账本第 5 项追加。原版本映射及验证见 [v1.9.0 本地整合](./upstream-v190-integration)。下列标注“官方来源”的编号用于来源追踪，不作为本站迁移执行号。
 
 ## 模型目录标识补齐（本地 Schema 149）
 
@@ -376,6 +376,8 @@ Schema 113 `storage_grants_to_user_quota` 在事务内处理迁移时仍有效�
 会员模块使用独立的 `yingce_schema_migrations` 第 5 项 `membership_cards`。新增 `topup_products.membership_days/membership_group`，会员商品类型为 `membership`；`payment_orders` 保存相同字段并在到账时写入 `membership_starts_at/membership_ends_at`。生效区间包含起点、不含终点。按用户行锁顺延时段，更新 `users.membership_until`（最后一个已购时段的终点），以 `membership_bonus` 记赠分，与支付终态同事务提交。历史用户的期限为空，`users.user_group` 始终保存基础组。开关使用 `system_settings.membership_sales`（键名，布尔 JSON 值）；缺省关闭。有关联卡、待发放订单或未到期时段的分组禁止删除。
 
 会员字段使用附属账本迁移，不占用主线新增编号；同时为本地既有充值商品补充默认 CNY 的 currency 字段，支付仍只支持人民币。业务停用可关闭销售并继续履约。已售卡的数据库不能直接配旧版后端运行，旧版本不能识别会员商品；跨版本回滚需配套恢复升级前备份，并核对备份之后的支付订单。
+
+附属账本第 6 项 `product_checkin` 为 `topup_products`、`payment_orders` 增加 `daily_checkin_microcredits`、`checkin_duration_days`（非空，默认 0）。订单另加可空 `checkin_starts_at`、带索引的 `checkin_ends_at`。下单时在商品行锁内复制权益，到账事务写入起止时间，重复支付确认不延长期限。签到查询当前用户 `credited` 且 `starts <= now < ends` 的订单，取每日积分最大值。历史商品、订单均默认无签到权益，不重算历史账本；旧统一策略不参与发放。
 
 
 
@@ -942,15 +944,11 @@ schema v27 为 `channel_model_price_tiers` 和 `billing_orders` 添加 `cost_con
 
 有效状态由服务端计算为 `platform_available AND user_enabled`。官方应用插件没有平台状态记录时默认可用；用户没有个人记录时默认停用，历史上全局启用的工作流插件在用户首次保存个人选择前沿用旧状态。管理员上传包的来源和作用域由宿主覆盖，不能通过 Manifest 提权。
 
-## 灵感大厅
+## 已退役的提示词运营
 
-| 表 | 用途 | 关键边界 |
-| --- | --- | --- |
-| `inspirations` | 保存创作首页灵感大厅的卡片、提示词、封面原始宽高、类型、来源、来源链接、分类、画面比例、发布状态与全局顺序 | `status` 仅为 `active` / `disabled`；新建默认停用；普通用户只读取已启用记录；标签以 JSON 文本保存并用于后台管理和搜索；`cover_width` / `cover_height` 用于首页在图片加载前保留真实比例 |
-| `inspiration_catalog_records` | 保存内置官方目录的稳定 `catalog_key`、数据库灵感 ID、来源与上游版本 | 只追加、不级联删除；管理员永久删除 `inspirations` 行后本表记录继续作为墓碑，后续目录同步不得复活该内容 |
-| `inspiration_cover_drafts` | 标记尚未被精选灵感消费的上传封面 | 新增/更新事务消费草稿；取消显式回收，超过 24 小时由后台清理；上传封面和 HTTPS 外链二选一 |
+Schema 150 清空 `inspirations`、`inspiration_catalog_records`、`inspiration_cover_drafts`，移除 `admin.content.inspirations` 授权，并停止补种。旧表空结构保留供历史迁移及既有资源引用检查使用。封面资源不在迁移中直接物理删除，继续通过通用资源引用检查与闲置资源清理处理。
 
-版本 25 将原前端常量中的 22 条内容按原顺序写入 `inspirations`。版本 95 建立官方目录登记并把现有 1,341 条内容统一纳入该表：原 22 条沿用既有 ID 和管理员内容，其余条目追加到现有排序之后。每次执行迁移会读取内嵌目录，但只插入未登记的新 `catalog_key`；已编辑、停用或永久删除的内容都不会被覆盖或复活。内置相对路径封面只允许迁移数据继续使用；管理员新建时只能上传 JPEG/PNG/WebP（最大 10 MB）或填写 HTTPS 地址。新增和编辑必须确认封面原始宽高；托管封面替换、灵感永久删除、资源记录删除和物理对象清理任务保持事务边界。
+个人提示词、平台模板、用户灵感库、`inspiration_feed_entries` 和静态内容包保留。升级前备份，再执行 `migrate-schema up` 与 `verify`；回退使用升级前备份。
 
 ## 系统公告
 
@@ -1037,7 +1035,7 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 - 旧本地订单没有库存语义，策略快照缺省按不限量处理；旧站内关单不自动填渠道确认时间。历史迁移、数据核对及并发场景仍待副本演练。
 - PAY-10 实测媒体授权复用已有 `billing_orders.charge_limit_set`、`charge_limit_microcredits`，无需为该规则新增列；新订单初次计价时固化原报价，换线路后不扩大授权。未显式记录上限的历史未结算订单暂以其原报价保护；已结算订单不重算。超额时保留计算金额用于核对，余额与冻结积分保持原状，不能把待核对金额当作已扣费流水。
 - PAY-12/13 追加 `billing_orders.refund_recovery_pending`，非空、默认 false；标记退款恢复待核对时资金已返还，不重复释放预授权。恢复成功后清除；取消恢复只回到已退款状态，不增加余额。人工媒体封顶的差额、时长、实扣和依据写入 `admin_audit_events`，与余额、账单和流水同事务，不新增一张独立差额账表。
-- PLG-01/F-04 排除本轮推荐服务商目录，`catalog_provider_id/catalog_model_key` 来源列也不纳入最终新增范围；原官方 55 声明及预编号 73 的总表处理仍待数据库批次统一完成。当前候选不得直接执行迁移。
+- PLG-01/F-04 的历史候选曾排除推荐服务商目录及来源列；当前代码使用的 `catalog_provider_id` 与 `catalog_model_key` 已分别由本地迁移 145、149 补齐。原官方 55 及预编号 73 仅供历史追踪，不作为当前迁移执行号。
 
 ## v1.6.9.2 合并候选：用户反馈数据
 

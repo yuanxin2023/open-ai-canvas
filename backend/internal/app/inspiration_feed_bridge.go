@@ -20,7 +20,7 @@ func (g inspirationFeedAdminGate) RequireAdmin(user *model.User) error {
 	if g.svc == nil {
 		return Unauthorized("请先登录")
 	}
-	return g.svc.RequireAdminPermission(user, model.AdminPermissionInspirations)
+	return g.svc.RequireAdminPermission(user, model.AdminPermissionFeatures)
 }
 
 func (g inspirationFeedAdminGate) AppendAudit(actor *model.User, action, targetType, targetID, summary string, metadata any) error {

@@ -20,6 +20,7 @@ type MembershipPeriod struct {
 }
 
 type MembershipCardInput struct {
+	CheckinTerms
 	Enabled             bool   `json:"enabled"`
 	Currency            string `json:"currency"`
 	AmountFen           int64  `json:"amountFen"`

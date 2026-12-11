@@ -129,10 +129,6 @@ type (
 	AnalyticsTrendPoint                    = app.AnalyticsTrendPoint
 	AnalyticsUserRow                       = app.AnalyticsUserRow
 	AnnouncementPage                       = app.AnnouncementPage
-	InspirationPage                        = app.InspirationPage
-	InspirationRequest                     = app.InspirationRequest
-	InspirationOrderItem                   = app.InspirationOrderItem
-	InspirationOrderRequest                = app.InspirationOrderRequest
 	AppError                               = app.AppError
 	AppearanceSetting                      = app.AppearanceSetting
 	CustomerServiceSetting                 = app.CustomerServiceSetting

@@ -20,6 +20,8 @@ export type CreditProductCardData = {
     featured?: boolean;
     amountFen: number;
     creditsMicrocredits: number;
+    dailyCheckinMicrocredits?: number;
+    checkinDurationDays?: number;
 };
 
 type CreditProductCardProps = {
@@ -38,8 +40,8 @@ export function CreditProductCard({ product, maxCreditsMicrocredits, actionLabel
     const featured = Boolean(product.featured);
     const accentColor = normalizeProductAccentColor(product.accentColor);
     const accentForeground = productAccentForeground(accentColor);
-    const ribbonText = product.ribbonText || (featured ? "推荐套餐" : "");
-    const priceCaption = product.priceCaption || `每 100 积分约 ¥${formatUnitPrice(product.amountFen, product.creditsMicrocredits)}`;
+    const ribbonText = product.ribbonText?.trim();
+    const priceCaption = product.priceCaption?.trim();
     const cardStyle = {
         "--workspace-credit-product-accent": accentColor,
         "--workspace-credit-product-accent-foreground": accentForeground,
@@ -60,7 +62,7 @@ export function CreditProductCard({ product, maxCreditsMicrocredits, actionLabel
                         {product.compareAmountFen ? <del>¥{formatProductPrice(product.compareAmountFen)}</del> : null}
                     </div>
                     {product.description ? <p className="workspace-credit-product-description">{product.description}</p> : null}
-                    <p className="workspace-credit-product-caption">{priceCaption}</p>
+                    {priceCaption ? <p className="workspace-credit-product-caption">{priceCaption}</p> : null}
                     {availabilityLabel ? <p className="workspace-credit-product-caption">{availabilityLabel}</p> : null}
                     <Button className="workspace-credit-product-action" type="primary" block disabled={actionDisabled} tabIndex={preview ? -1 : undefined} aria-disabled={preview || actionDisabled} onClick={preview ? undefined : onAction}>
                         {actionLabel || product.actionText || "立即购买"}
@@ -68,7 +70,7 @@ export function CreditProductCard({ product, maxCreditsMicrocredits, actionLabel
                 </div>
                 <div className="workspace-credit-product-quota">
                     <strong>
-                        {product.quotaCaption || "到账积分"} {formatCredits(product.creditsMicrocredits)}
+                        {product.quotaCaption?.trim()} {formatCredits(product.creditsMicrocredits)}
                     </strong>
                     {product.quotaDetail ? <span>{product.quotaDetail}</span> : null}
                 </div>
@@ -107,11 +109,6 @@ export function splitProductBenefits(benefits?: string) {
 export function formatProductPrice(amountFen: number) {
     const amount = amountFen / 100;
     return Number.isInteger(amount) ? amount.toFixed(0) : amount.toFixed(2);
-}
-
-export function formatUnitPrice(amountFen: number, creditsMicrocredits: number) {
-    if (creditsMicrocredits <= 0) return "--";
-    return ((amountFen * 1_000_000) / creditsMicrocredits).toFixed(2);
 }
 
 export function normalizeProductAccentColor(value?: string) {

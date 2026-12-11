@@ -38,7 +38,6 @@ const AccessSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route
 const EmailSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.EmailSettingsPage })));
 const FeatureAvailabilityPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.FeatureAvailabilityPage })));
 const AgentLessonsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.AgentLessonsPage })));
-const InspirationsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.InspirationsPage })));
 const ChannelsPage = lazyAdminPage(() => import("@/pages/admin/channels/channels-page"));
 const RequestProtocolsPage = lazyAdminPage(() => import("@/pages/admin/request-protocols/protocols-page"));
 const LogicalModelsPage = lazyAdminPage(() => import("@/pages/admin/logical-models/logical-models-page"));
@@ -388,7 +387,6 @@ const routes: RouteObject[] = [
                     { path: "storyboard-prompts", element: <Navigate to="/admin/prompt-templates" replace /> },
                     { path: "announcements", element: adminRoute("admin.content.announcements", <AnnouncementsPage />) },
                     { path: "customer-service", element: adminRoute("admin.users.customer_service", <CustomerServicePage />) },
-                    { path: "inspirations", element: adminRoute("admin.content.inspirations", <InspirationsPage />) },
                     { path: "banner-announcements", element: adminRoute("admin.content.banner_announcements", <BannerAnnouncementsPage />) },
                     { path: "agent-lessons", element: adminRoute("admin.users.agent_lessons", <AgentLessonsPage />) },
                     { path: "resources", element: adminRoute("admin.storage.resources", <StorageResourcesPage />) },

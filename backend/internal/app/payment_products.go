@@ -176,6 +176,9 @@ func (s *Service) UpdateTopupProduct(actor *model.User, id string, request Topup
 }
 
 func topupProductFromRequest(id, actorID string, request TopupProductRequest, stockState ...int64) (*model.TopupProduct, error) {
+	if err := validateCheckinTerms(request.CheckinTerms); err != nil {
+		return nil, err
+	}
 	name := strings.TrimSpace(request.Name)
 	if name == "" || len([]rune(name)) > 120 {
 		return nil, BadAuthRequest("充值商品名称不能为空且不能超过 120 个字符")
@@ -247,7 +250,8 @@ func topupProductFromRequest(id, actorID string, request TopupProductRequest, st
 		stockRemaining = request.StockTotal - consumed
 	}
 	return &model.TopupProduct{
-		ID: id, Name: name, Description: truncateRunes(strings.TrimSpace(request.Description), 500), Benefits: truncateRunes(strings.TrimSpace(request.Benefits), 1000),
+		CheckinTerms: request.CheckinTerms,
+		ID:           id, Name: name, Description: truncateRunes(strings.TrimSpace(request.Description), 500), Benefits: truncateRunes(strings.TrimSpace(request.Benefits), 1000),
 		RibbonText: strings.TrimSpace(request.RibbonText), BadgeText: strings.TrimSpace(request.BadgeText), CompareAmountFen: request.CompareAmountFen,
 		PriceCaption: strings.TrimSpace(request.PriceCaption), QuotaCaption: strings.TrimSpace(request.QuotaCaption), QuotaDetail: strings.TrimSpace(request.QuotaDetail),
 		ActionText: strings.TrimSpace(request.ActionText), AccentColor: accentColor, Featured: request.Featured,

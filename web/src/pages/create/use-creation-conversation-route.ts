@@ -31,6 +31,7 @@ export function useCreationConversationRoute({
         setParams(
             (current) => {
                 const next = new URLSearchParams(current);
+                next.delete("home");
                 if (id) next.set("conversation", id);
                 else next.delete("conversation");
                 return next;

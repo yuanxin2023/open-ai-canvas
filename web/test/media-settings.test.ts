@@ -13,6 +13,23 @@ import { runBackendCanvasGenerationTask } from "../src/lib/canvas/canvas-project
 import { backendProviderConfig } from "../src/services/api/generation-task";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 
+test("未选择模型时不使用通用能力校验残留媒体设置", () => {
+    const config = { ...defaultConfig, model: "", imageParameters: '{"outputFormat":"png"}', videoSeconds: "invalid", videoGenerateAudio: "invalid" };
+    const original = structuredClone(config);
+    expect(mediaSettingIssues(config, "image")).toEqual([]);
+    expect(mediaSettingIssues(config, "video")).toEqual([]);
+    // 当前模式未选模型时，不能借用其他模式保留的全局模型。
+    expect(mediaSettingIssues({ ...config, model: "other::model" }, "image", "")).toEqual([]);
+    expect(mediaSettingIssues(config, "image", "  ")).toEqual([]);
+    expect(config).toEqual(original);
+});
+
+test("选中模型后仍校验不支持的扩展参数，移除残留值后恢复", () => {
+    const config = { ...defaultConfig, model: "custom::image-model", imageParameters: '{"outputFormat":"png"}' };
+    expect(mediaSettingIssues(config, "image")).toContainEqual(expect.objectContaining({ field: "outputFormat", value: "png", extension: true }));
+    expect(mediaSettingIssues({ ...config, imageParameters: "{}" }, "image")).toEqual([]);
+});
+
 function videoConfig() {
     const capabilityConfig = defaultModelCapabilityConfig();
     capabilityConfig.video = {

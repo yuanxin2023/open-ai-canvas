@@ -56,6 +56,7 @@ type UpdatePaymentProviderConfigRequest struct {
 }
 
 type TopupProductRequest struct {
+	model.CheckinTerms
 	Name                string                  `json:"name"`
 	Description         string                  `json:"description"`
 	Benefits            string                  `json:"benefits"`
@@ -99,6 +100,9 @@ type PaymentCheckoutView struct {
 }
 
 type PaymentOrderView struct {
+	model.CheckinTerms
+	CheckinStartsAt *time.Time `json:"checkinStartsAt,omitempty"`
+	CheckinEndsAt   *time.Time `json:"checkinEndsAt,omitempty"`
 	model.MembershipTerms
 	MembershipStartsAt        *time.Time               `json:"membershipStartsAt,omitempty"`
 	MembershipEndsAt          *time.Time               `json:"membershipEndsAt,omitempty"`
@@ -223,6 +227,7 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		return nil, err
 	}
 	order := &model.PaymentOrder{
+		CheckinTerms:    product.CheckinTerms,
 		MembershipTerms: product.MembershipTerms,
 		ID:              newID(), UserID: actor.ID, IdempotencyKey: idempotencyKey, MerchantOrderNo: newID(),
 		ProductID: product.ID, ProductName: product.Name, ProductKind: topupProductKind(product.Kind),
@@ -663,6 +668,7 @@ func paymentOrderView(order model.PaymentOrder) PaymentOrderView {
 	return PaymentOrderView{
 		ReferralPolicyVersionID: order.ReferralPolicyVersionID, NewcomerBonusMicrocredits: order.NewcomerBonusMicrocredits,
 		MembershipTerms: order.MembershipTerms, MembershipStartsAt: order.MembershipStartsAt, MembershipEndsAt: order.MembershipEndsAt,
+		CheckinTerms: order.CheckinTerms, CheckinStartsAt: order.CheckinStartsAt, CheckinEndsAt: order.CheckinEndsAt,
 		ID: order.ID, UserID: order.UserID, MerchantOrderNo: order.MerchantOrderNo, ProductID: order.ProductID, ProductName: order.ProductName,
 		ProductKind: topupProductKind(order.ProductKind),
 		ProviderID:  order.ProviderID, AmountFen: order.AmountFen, Currency: order.Currency,

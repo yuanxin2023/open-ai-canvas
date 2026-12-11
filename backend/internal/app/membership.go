@@ -46,6 +46,9 @@ func (s *Service) SaveMembershipCard(actor *model.User, term string, in model.Me
 		return err
 	}
 	card, ok := membershipCards[term]
+	if err := validateCheckinTerms(in.CheckinTerms); err != nil {
+		return err
+	}
 	if !ok {
 		return BadAuthRequest("不支持的会员卡周期")
 	}
@@ -57,7 +60,8 @@ func (s *Service) SaveMembershipCard(actor *model.User, term string, in model.Me
 		return BadAuthRequest("会员卡仅支持人民币支付")
 	}
 	p := model.TopupProduct{ID: "membership-" + term, Kind: model.TopupProductKindMembership, Name: card.name, MembershipTerms: model.MembershipTerms{MembershipDays: card.days, MembershipGroup: group},
-		Enabled: in.Enabled, AmountFen: in.AmountFen, Currency: "CNY", CreditsMicrocredits: in.CreditsMicrocredits, SaleStrategy: model.TopupSaleStrategyUnlimited, SortOrder: card.days, CreatedBy: actor.ID, UpdatedBy: actor.ID}
+		CheckinTerms: in.CheckinTerms,
+		Enabled:      in.Enabled, AmountFen: in.AmountFen, Currency: "CNY", CreditsMicrocredits: in.CreditsMicrocredits, SaleStrategy: model.TopupSaleStrategyUnlimited, SortOrder: card.days, CreatedBy: actor.ID, UpdatedBy: actor.ID}
 	if err := s.repo.SaveMembershipCard(&p); err != nil {
 		if errors.Is(err, repository.ErrMembershipGroupMissing) {
 			return BadAuthRequest("绑定的用户组不存在")

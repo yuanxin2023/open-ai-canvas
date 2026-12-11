@@ -209,9 +209,14 @@ function CreationPageContent() {
     const imageBatchLimit = Math.min(15, useGenerationBatchLimit());
     const activeConversationScope = getActiveUserScope();
     const initialConversationSnapshot = userSessionHydrated ? readCreationConversationSnapshot<CreationConversation>(activeConversationScope) : null;
-    const [conversations, setConversations] = useState<CreationConversation[]>(() => initialConversationSnapshot || []);
-    const conversationsRef = useRef<CreationConversation[]>(initialConversationSnapshot || []);
-    const [activeId, setActiveId] = useState(() => initialConversationSnapshot?.[0]?.id || "");
+    const routeParams = new URLSearchParams(location.search);
+    const inspirationHomeOpen = routeParams.get("home") === "1" || !routeParams.get("conversation");
+    const homeNavigationKeyRef = useRef(location.key);
+    const [conversations, setConversations] = useState<CreationConversation[]>(() =>
+        inspirationHomeOpen ? [newConversation(), ...(initialConversationSnapshot || []).filter((conversation) => conversation.messages.length > 0)] : initialConversationSnapshot || [],
+    );
+    const conversationsRef = useRef<CreationConversation[]>(conversations);
+    const [activeId, setActiveId] = useState(() => conversations[0]?.id || "");
     const activeIdRef = useRef(activeId);
     const [hydrated, setHydrated] = useState(() => Boolean(initialConversationSnapshot?.length));
     const [conversationStorageReady, setConversationStorageReady] = useState(false);
@@ -267,10 +272,11 @@ function CreationPageContent() {
     const [textThinkingPrefs, setTextThinkingPrefs] = useState(readThinkingLevelPrefs);
     const [conversationSidebarOpen, setConversationSidebarOpen] = useState(() => readComposerPref(CONVERSATION_SIDEBAR_OPEN_PREF_KEY, true));
     const historyUsesDrawer = useSyncExternalStore(subscribeHistoryViewport, historyDrawerViewport, historyDesktopViewport);
+    const historyInDrawer = inspirationHomeOpen || historyUsesDrawer;
     const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
     const historyTriggerRef = useRef<HTMLButtonElement>(null);
     const openHistory = () => {
-        if (historyDrawerViewport()) setHistoryDrawerOpen(true);
+        if (inspirationHomeOpen || historyDrawerViewport()) setHistoryDrawerOpen(true);
         else setConversationSidebarOpen(true);
     };
     const closeHistoryDrawer = () => {
@@ -278,13 +284,12 @@ function CreationPageContent() {
         requestAnimationFrame(() => historyTriggerRef.current?.focus({ preventScroll: true }));
     };
     useEffect(() => {
-        if (!historyUsesDrawer) setHistoryDrawerOpen(false);
-    }, [historyUsesDrawer]);
+        if (!historyInDrawer) setHistoryDrawerOpen(false);
+    }, [historyInDrawer]);
     const [busy, setBusy] = useState(false);
     const [referenceReplacementBusy, setReferenceReplacementBusy] = useState(false);
     const [referenceDropBusy, setReferenceDropBusy] = useState(false);
     const referenceDropLock = useRef(false);
-    const [inspirationHomeOpen, setInspirationHomeOpen] = useState(false);
     const { openAuth, prepareDraft } = useWorkspaceAuth();
     const [libraryOpen, setLibraryOpen] = useState(false);
     const requireCreationLogin = useCallback(() => {
@@ -321,7 +326,10 @@ function CreationPageContent() {
     attachmentsRef.current = attachments;
 
     const activeConversation = useMemo(() => (conversationScope === activeConversationScope ? conversations.find((item) => item.id === activeId) || conversations[0] : undefined), [activeConversationScope, activeId, conversationScope, conversations]);
-    const historyConversations = useMemo(() => conversations.filter((conversation) => conversation.id === activeId || conversation.messages.length > 0).sort(compareCreationConversations), [activeId, conversations]);
+    const historyConversations = useMemo(
+        () => conversations.filter((conversation) => (!inspirationHomeOpen && conversation.id === activeId) || conversation.messages.length > 0).sort(compareCreationConversations),
+        [activeId, conversations, inspirationHomeOpen],
+    );
     const preferredModel = mode === "text" ? config.textModel : mode === "image" ? config.imageModel : config.videoModel;
     const hasPrompt = Boolean(prompt.trim());
     const modelRequirements = useMemo<ModelRequirements>(
@@ -397,7 +405,7 @@ function CreationPageContent() {
         [addedSkills, attachments, draftReferences, canUseSkills],
     );
     const isEmpty = !activeConversation?.messages.length;
-    const showThreadWorkspace = !inspirationHomeOpen && (!isEmpty || historyConversations.length > 0);
+    const showThreadWorkspace = !inspirationHomeOpen;
 
     // 空首页从顶部开始；有消息的对话由跟随消息逻辑管理滚动。
     useLayoutEffect(() => {
@@ -563,7 +571,10 @@ function CreationPageContent() {
         setHydrated(false);
         const display = (items: CreationConversation[]) => {
             if (!active()) return;
-            const next = items.length ? items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) })) : [newConversation()];
+            const next = items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) }));
+            const draft = conversationsRef.current.find((item) => item.id === activeIdRef.current && !item.messages.length);
+            if (draft && !next.some((item) => item.id === draft.id)) next.unshift(draft);
+            if (!next.length) next.push(newConversation());
             remoteHistorySnapshots.current.add(next);
             conversationsRef.current = next;
             setConversations(next);
@@ -1304,7 +1315,7 @@ function CreationPageContent() {
             updatedAt: new Date().toISOString(),
             messages: [...conversation.messages, userMessage, assistantMessage],
         }));
-        setInspirationHomeOpen(false);
+        selectConversationRoute(activeConversation.id);
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
@@ -1522,13 +1533,12 @@ function CreationPageContent() {
 
     const startNewConversation = () => {
         if (busy || openingCanvas || !conversationStorageReady) return activeId;
-        if (historyUsesDrawer) closeHistoryDrawer();
+        if (historyInDrawer) closeHistoryDrawer();
         const next = newConversation();
         setAgentMode(false);
         followLatestMessageRef.current = true;
         setConversations((current) => [next, ...current.filter((conversation) => conversation.messages.length > 0)]);
         setActiveId(next.id);
-        setInspirationHomeOpen(false);
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
@@ -1536,11 +1546,10 @@ function CreationPageContent() {
     };
 
     const openInspirationHome = useCallback(() => {
-        const next = newConversation();
+        const next = conversationsRef.current.find((item) => item.id === activeIdRef.current && !item.messages.length) || newConversation();
         followLatestMessageRef.current = true;
         setConversations((current) => [next, ...current.filter((conversation) => conversation.messages.length > 0)]);
         setActiveId(next.id);
-        setInspirationHomeOpen(true);
         setAgentMode(false);
         setPrompt("");
         setAttachments([]);
@@ -1548,10 +1557,14 @@ function CreationPageContent() {
     }, []);
 
     useEffect(() => {
-        if (!hydrated || new URLSearchParams(location.search).get("home") !== "1") return;
-        openInspirationHome();
-        navigate("/", { replace: true });
-    }, [hydrated, location.search, navigate, openInspirationHome]);
+        if (!hydrated) return;
+        const enteredHome = homeNavigationKeyRef.current !== location.key;
+        homeNavigationKeyRef.current = location.key;
+        if (!inspirationHomeOpen) return;
+        const requestedHome = new URLSearchParams(location.search).get("home") === "1";
+        if (enteredHome || requestedHome) openInspirationHome();
+        if (requestedHome) navigate(workspacePath("/"), { replace: true });
+    }, [hydrated, inspirationHomeOpen, location.key, location.search, navigate, openInspirationHome]);
 
     const continueOnCanvas = async (selectedAssetIds?: string[]) => {
         if (!activeConversation || openingCanvasRef.current) return;
@@ -1600,10 +1613,9 @@ function CreationPageContent() {
     const selectConversation = (conversation: CreationConversation) => {
         if (busy || openingCanvas || !conversationStorageReady) return;
         setAgentMode(false);
-        if (historyUsesDrawer) closeHistoryDrawer();
+        if (historyInDrawer) closeHistoryDrawer();
         followLatestMessageRef.current = true;
         setActiveId(conversation.id);
-        setInspirationHomeOpen(false);
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
@@ -1886,7 +1898,7 @@ function CreationPageContent() {
             conversations={historyConversations}
             activeId={activeConversation?.id ?? activeId}
             onNew={startNewConversationFromHistory}
-            onCollapse={() => (historyUsesDrawer ? closeHistoryDrawer() : setConversationSidebarOpen(false))}
+            onCollapse={() => (historyInDrawer ? closeHistoryDrawer() : setConversationSidebarOpen(false))}
             onSelect={selectConversationFromHistory}
             onDelete={confirmDeleteConversation}
             onRename={renameConversationTitle}
@@ -1894,21 +1906,21 @@ function CreationPageContent() {
         />
     );
 
+    const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
+
     return (
         <>
             <div className="creation-home relative flex h-full min-h-0 flex-col overflow-hidden">
-                {historySync.phase !== "synced" || historySync.backupCount ? (
-                    <div role="status" aria-live="polite" className="mx-auto px-4 py-1 text-xs text-foreground/55">
-                        <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
-                        {historySync.message ? <span> · {historySync.message}</span> : null}
-                        {historySync.phase === "error" ? (
-                            <button type="button" className="ml-2 underline" onClick={() => void historySessionRef.current?.sync()}>
-                                {t("create.historySync.retry")}
-                            </button>
-                        ) : null}
-                        <CreationHistoryConflicts key={activeConversationScope} session={historySessionRef.current} status={historySync} busy={busy} />
-                    </div>
-                ) : null}
+                <p role="status" aria-live="polite" className={showHistorySyncBanner ? "relative z-10 mx-auto px-4 py-1 text-xs text-foreground/55" : "sr-only"}>
+                    <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
+                    {historySync.message ? <span> · {historySync.message}</span> : null}
+                    {historySync.phase === "error" ? (
+                        <button type="button" className="ml-2 underline" onClick={() => void historySessionRef.current?.sync()}>
+                            {t("create.historySync.retry")}
+                        </button>
+                    ) : null}
+                    <CreationHistoryConflicts key={activeConversationScope} session={historySessionRef.current} status={historySync} busy={busy} />
+                </p>
                 {conversationStorageError ? (
                     <p role="status" className="relative z-10 mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
                         本地历史读取失败，当前会话仍保留。 {conversationStorageError}{" "}
@@ -1931,13 +1943,11 @@ function CreationPageContent() {
                                 <button
                                     type="button"
                                     aria-label={translate("local.ui.viewConversations")}
+                                    aria-expanded={historyDrawerOpen}
                                     ref={historyTriggerRef}
                                     className="creation-top-action"
                                     disabled={!historyConversations.length}
-                                    onClick={() => {
-                                        openHistory();
-                                        setInspirationHomeOpen(false);
-                                    }}
+                                    onClick={openHistory}
                                 >
                                     <History />
                                 </button>
@@ -2153,7 +2163,7 @@ function CreationPageContent() {
                     </div>
                 )}
             </div>
-            {historyUsesDrawer ? (
+            {historyInDrawer ? (
                 <AppDrawer
                     flush
                     title={null}

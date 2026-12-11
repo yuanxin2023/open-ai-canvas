@@ -112,6 +112,7 @@ func (r *Repository) UpdateTopupProduct(id string, build func(existing *model.To
 			"action_text": product.ActionText, "accent_color": product.AccentColor, "featured": product.Featured,
 			"kind": product.Kind, "storage_bytes": product.StorageBytes, "storage_duration_days": product.StorageDurationDays,
 			"credits_microcredits": product.CreditsMicrocredits, "enabled": product.Enabled,
+			"daily_checkin_microcredits": product.DailyCheckinMicrocredits, "checkin_duration_days": product.CheckinDurationDays,
 			"sort_order": product.SortOrder, "sale_strategy": product.SaleStrategy,
 			"period_days": product.PeriodDays, "period_purchase_limit": product.PeriodPurchaseLimit,
 			"stock_total": product.StockTotal, "stock_remaining": product.StockRemaining,
@@ -181,7 +182,7 @@ func (r *Repository) CreatePaymentOrderWithProductReservation(order *model.Payme
 			if len(quoteAmount) > 0 && quoteAmount[0] != nil {
 				expectedAmount = quoteAmount[0](*product, now)
 			}
-			if sales.ValueJSON != "true" || product.MembershipTerms != order.MembershipTerms || expectedAmount != order.AmountFen || product.Currency != order.Currency || product.CreditsMicrocredits != order.CreditsMicrocredits {
+			if sales.ValueJSON != "true" || product.CheckinTerms != order.CheckinTerms || product.MembershipTerms != order.MembershipTerms || expectedAmount != order.AmountFen || product.Currency != order.Currency || product.CreditsMicrocredits != order.CreditsMicrocredits {
 				return ErrTopupUnavailable
 			}
 		}
@@ -203,6 +204,7 @@ func (r *Repository) CreatePaymentOrderWithProductReservation(order *model.Payme
 			}
 		}
 		order.SaleStrategySnapshot = strategy
+		order.CheckinTerms = product.CheckinTerms
 		if len(quoteAmount) > 0 && quoteAmount[0] != nil {
 			order.MembershipTerms = product.MembershipTerms
 			order.ProductName = product.Name
@@ -488,7 +490,17 @@ func (r *Repository) completePaymentOrder(providerID, merchantOrderNo string, ev
 			paidAt = now
 		}
 		tradeNo := evidence.ProviderTradeNo
+		var checkinStart, checkinEnd *time.Time
+		if order.DailyCheckinMicrocredits > 0 {
+			if order.CheckinDurationDays <= 0 || order.CheckinDurationDays > 3650 || order.DailyCheckinMicrocredits > 100_000_000_000 || order.DailyCheckinMicrocredits%10_000 != 0 {
+				return ErrPaymentOrderStateConflict
+			}
+			start := now.UTC()
+			end := start.AddDate(0, 0, order.CheckinDurationDays)
+			checkinStart, checkinEnd = &start, &end
+		}
 		updated := tx.Model(&model.PaymentOrder{}).Where("id = ? AND status <> ?", order.ID, model.PaymentOrderCredited).Updates(map[string]any{
+			"checkin_starts_at": checkinStart, "checkin_ends_at": checkinEnd,
 			"status": model.PaymentOrderCredited, "stock_reserved": false, "inventory_oversold": oversold, "provider_trade_no": &tradeNo,
 			"provider_status": evidence.ProviderStatus, "provider_paid_at": &paidAt,
 			"credited_at": &now, "last_error": "", "updated_at": now,

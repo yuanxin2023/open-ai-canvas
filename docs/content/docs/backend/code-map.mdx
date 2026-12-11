@@ -379,6 +379,7 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | 管理后台批量操作 | `handler/auth.go` | `internal/app/admin.go`、`repository/admin_audit.go`、`repository/analytics.go` |
 | 管理后台存储资源 | `handler/admin_storage.go` | `internal/app/admin_storage.go`、`repository/admin_storage.go` |
 | 会员卡 | `handler/membership.go`、商品运营中的 `membership-cards-panel.tsx`、套餐中心 `components/layout/workspace-package-center.tsx` | `app/membership.go` 以商品权限管理销售和只读分组选择，`repository/membership.go` 在原支付事务内排期，`database/migration_membership.go` 使用附属账本第 5 项。`components/payment/membership.tsx` 展示时段并刷新分组准入，不修改模型价格。 |
+| 商品签到权益 | 商品运营、会员卡配置与套餐卡片 | `model/checkin.go` 保存商品和订单权益快照；`app/checkin.go` 校验额度及天数，`app/credit_policy.go` 发放与展示用户实际额度；`repository/payment.go` 在下单和到账事务保存快照及有效期，`repository/checkin.go` 查询最高有效额度；`database/migration_product_checkin.go` 使用附属账本第 6 项，历史订单不补权益。 |
 | 资源与请求策略 | `handler/auth.go`、`handler/security.go` | `internal/platform`、`internal/app/upload_quota.go`、`storage_quota.go`、`coordination.go` |
 | 用户分组与积分计价 | `handler/admin_user_group_routes.go` | `internal/app/user_groups.go` 和 `membership.go` 解析有效分组与渠道可见性；`model_catalog.go` / `logical_models_catalog.go` 过滤模型。`finance.go` 保留本地微积分报价、预留和结算，不引入分组折扣或多币种换算；`repository/repository_user_groups.go` 保护仍关联会员的分组。 |
 | 文件容量与历史赠送转换 | `handler/user_data.go` | `app/storage_capacity.go`（全局与个人配额用量）、`database/migration_storage_quota.go`（Schema 113，赠送转个人覆盖与审计）；独立扩容接口和只读守卫已移除 |
@@ -429,11 +430,8 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 
 ## 创作首页与灵感库
 
-- `web/src/pages/create/creation-workspace.tsx`：数据库大厅与个人提示词的统一展示、类型筛选和提示词回填。
-- `web/src/services/api/inspirations.ts`：前台大厅与后台运营的 API 类型和调用。
-- `backend/internal/database/inspiration_catalog.go`：内嵌目录的稳定 ID、增量导入与删除墓碑。
-- `backend/internal/model/models_project.go`、`repository/inspiration.go`、`app/inspiration.go`：灵感结构、持久化、权限和运营流程。
-- `web/scripts/import-inspirations.mjs`、`export-inspirations-backend-catalog.mjs`：外部来源同步及后端目录快照导出。
+- 旧“提示词运营”页面、专用 API 与旧大厅组件已移除；`database/retire_curated_inspirations.go` 在 Schema 150 清退其数据，停止后端目录导入。
+- `web/scripts/import-inspirations.mjs` 继续同步当前前端内容包，不再导出旧后台目录。
 
 - `web/src/pages/inspirations/`：创作首页共用的灵感大厅、详情弹窗与编辑弹窗。
 - `web/src/lib/inspirations/catalog.ts`、`resolve.ts`、`daily-order.ts`：来源登记表、原创条目、用户改写与每日推荐顺序。
