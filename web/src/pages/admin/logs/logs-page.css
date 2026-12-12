@@ -1,3 +1,22 @@
+[data-admin-root] .admin-log-page {
+    --admin-log-overview-max-width: 1600px;
+    --admin-log-table-gutter: var(--space-4);
+}
+
+[data-admin-root] .admin-log-page.is-overview .admin-page-frame {
+    width: 100%;
+    max-width: var(--admin-log-overview-max-width);
+    margin-inline: auto;
+}
+
+.admin-request-logs .admin-table-scroll {
+    padding-inline: var(--admin-log-table-gutter);
+}
+
+[data-admin-root] .admin-log-page .admin-table-pagination {
+    padding-inline: var(--space-6);
+}
+
 [data-admin-root] .admin-request-logs {
     --admin-log-thumbnail-size: var(--space-12);
     --admin-row-h: calc(var(--admin-log-thumbnail-size) + 2 * (var(--space-2) + var(--admin-row-padding)));
@@ -9,6 +28,10 @@
     gap: var(--space-1);
     min-width: 0;
     line-height: var(--lh-heading);
+}
+
+.admin-request-logs .admin-log-stack > .admin-status-badge {
+    justify-self: start;
 }
 
 .admin-request-logs .admin-log-inline,
@@ -34,6 +57,37 @@
     font-weight: 600;
 }
 
+.admin-request-logs .admin-log-detail-link {
+    width: fit-content;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.admin-request-logs .admin-log-detail-link.admin-log-model {
+    font-weight: 600;
+}
+
+.admin-request-logs .admin-log-detail-link:hover {
+    text-decoration: underline;
+}
+
+.admin-request-logs .admin-log-detail-link:focus-visible {
+    outline: var(--stroke-2) solid var(--admin-accent);
+    outline-offset: var(--space-half);
+    border-radius: var(--admin-radius-sm);
+}
+
+.admin-request-logs .admin-log-delivery-warning,
+.admin-request-logs .admin-log-recovery {
+    color: var(--admin-status-warning);
+}
+
 .admin-request-logs .admin-log-secondary,
 .admin-request-logs .admin-log-missing {
     color: var(--admin-text-muted);
@@ -48,43 +102,10 @@
     font-variant-numeric: tabular-nums;
 }
 
-.admin-request-logs .admin-log-type {
-    flex: none;
-    max-width: 50%;
-    overflow: hidden;
-    padding: 2px var(--space-1);
-    border-radius: var(--admin-radius-sm);
-    background: var(--admin-surface-2);
+[data-admin-root] .admin-request-logs .admin-log-duration {
     color: var(--admin-text-secondary);
     font-size: var(--fs-label);
-    font-weight: 500;
-    text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-[data-admin-root] .admin-request-logs .admin-log-duration {
-    display: inline-flex;
-    height: 22px;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-1);
-    padding-inline: var(--space-2);
-    border: var(--stroke-1) solid color-mix(in srgb, currentColor 32%, transparent);
-    border-radius: var(--r-full);
-    background: color-mix(in srgb, currentColor 7%, var(--admin-surface));
-    font-size: var(--fs-label);
-    font-weight: 500;
-    line-height: 1;
-    white-space: nowrap;
-}
-
-.admin-request-logs .admin-log-duration.is-success {
-    color: var(--admin-status-success);
-}
-
-.admin-request-logs .admin-log-duration.is-warning {
-    color: var(--admin-status-warning);
 }
 
 .admin-request-logs .admin-log-result-text {

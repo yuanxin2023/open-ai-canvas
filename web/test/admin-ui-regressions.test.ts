@@ -470,24 +470,22 @@ test("admin tables keep requested filters and actions in the intended positions"
     expect(creditSource).not.toContain("<Drawer");
 });
 
-test("请求日志按记录时间展示，在排障视图直接显示作品尺寸、执行和结果", async () => {
+test("请求日志前置用户，排障视图保留请求过程、渠道协议与结果", async () => {
     const { getLogColumns } = await import("../src/pages/admin/logs/log-columns");
     const columns = getLogColumns(
         "troubleshoot",
         () => {},
         () => {},
     );
-    expect(columns.map(({ key }) => key)).toEqual(["time", "request", "execution", "protocol", "resolution", "duration", "preview", "result", "actions"]);
+    expect(columns.map(({ key }) => key)).toEqual(["time", "user", "request", "channel", "execution", "duration", "result", "preview"]);
     const render = (key: string, fields: Partial<ApiCallLog>) => renderToStaticMarkup(columns.find((column) => column.key === key)!.render!(undefined, fields as ApiCallLog, 0) as ReactNode);
     const createdAt = "2026-01-10T10:00:00Z";
     expect(render("time", { createdAt, startedAt: "2026-01-09T23:00:00Z" })).toContain(createdAt);
-    expect(render("resolution", { mediaWidth: 2160, mediaHeight: 3840 })).toContain("2160×3840");
-    expect(render("resolution", { mediaWidth: 2160 })).toContain("—");
     expect(render("execution", { requestKind: "create", pollCount: 3 })).toContain("轮询 3 次");
-    const protocol = render("protocol", { protocolPluginId: "image-plugin", protocolPluginName: "图像协议", protocolPluginVersion: "2.1.0", protocolProviderId: "image-v2" });
+    const protocol = render("channel", { protocolPluginId: "image-plugin", protocolPluginName: "图像协议", protocolPluginVersion: "2.1.0", protocolProviderId: "image-v2" });
     expect(protocol).toContain("图像协议");
     expect(protocol).toContain("2.1.0 · image-v2");
-    expect(render("protocol", { apiFormat: "openai" })).toContain("未记录");
+    expect(render("channel", { apiFormat: "openai" })).toContain("未记录");
     const processing = render("result", { status: "succeeded", statusCode: 200, providerStatus: "processing", requestKind: "create", capability: "image", mediaCount: 1 });
     expect(processing).toContain("处理中");
     expect(processing).not.toContain("生成 1 张图片");

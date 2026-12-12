@@ -1,4 +1,4 @@
-import { Alert, App, Button, DatePicker, Dropdown, Grid, Input, Segmented } from "antd";
+import { Alert, App, Button, DatePicker, Dropdown, Input, Segmented } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import dayjs, { type Dayjs } from "dayjs";
 import { IconButton } from "@/pages/admin/ui/controls";
@@ -42,7 +42,6 @@ export default function LogsPage() {
     const { message, modal } = App.useApp();
     const { references } = useAdminContext();
     const currentUserId = useUserStore((state) => state.user?.id);
-    const pinActions = Boolean(Grid.useBreakpoint().sm);
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("filter") || "";
     const view = normalizeLogView(searchParams.get("view"));
@@ -225,7 +224,15 @@ export default function LogsPage() {
 
     const autoRefreshMenuItems: MenuProps["items"] = [{ key: "enabled", label: "启用自动刷新" }, { type: "divider" }, ...autoRefreshIntervals.map((seconds) => ({ key: String(seconds), label: `${seconds} 秒` }))];
 
-    const columns = useMemo(() => getLogColumns(view, setDetailLogId, setPreviewLog, pinActions), [view, pinActions]);
+    const columns = useMemo(() => {
+        const definitions = getLogColumns(view, setDetailLogId, setPreviewLog);
+        const flexibleWidth = definitions.reduce((total, column) => total + column.width, 0);
+        return definitions.map((column) => ({
+            ...column,
+            ellipsis: true,
+            width: `${(column.width / flexibleWidth) * 100}%`,
+        }));
+    }, [view]);
 
     const applyDateRange = (start: Dayjs | null, end: Dayjs | null) => {
         if (start && end && end.diff(start, "day") + 1 > MAX_RANGE_DAYS) {
@@ -275,7 +282,7 @@ export default function LogsPage() {
 
     return (
         <AdminPageFrame
-            className="admin-log-page"
+            className={`admin-log-page${view === "overview" ? " is-overview" : ""}`}
             title="请求明细"
             description={
                 <>
@@ -440,7 +447,6 @@ export default function LogsPage() {
                     tableLayout: "fixed",
                     dataSource: logs,
                     pagination: false,
-                    scroll: { x: columns.reduce((width, column) => width + column.width, SELECTION_WIDTH) },
                 }}
                 empty={loadError ? <span role="status">数据暂不可用，请重试</span> : <AdminTableEmpty filtered={hasFilters} />}
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={total} onChange={(nextPage, nextSize) => updateUrl({ page: nextSize !== pageSize ? 1 : nextPage, pageSize: nextSize })} />}

@@ -7,6 +7,7 @@ import { AdminFilterChip } from "../components/admin-ui";
 import type { LogView } from "./log-view";
 
 const views = [
+    { value: "overview", label: "概览", icon: Columns3 },
     { value: "troubleshoot", label: "排障", icon: Activity },
     { value: "billing", label: "计费", icon: ReceiptText },
     { value: "all", label: "全部字段", icon: Columns3 },

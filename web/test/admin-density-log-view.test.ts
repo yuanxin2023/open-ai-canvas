@@ -10,9 +10,10 @@ test("后台默认紧凑，密度偏好按账号隔离且拒绝无效值", () =>
     expect(adminDensityStorageKey("ops:a")).toContain("ops%3Aa");
 });
 
-test("请求视图默认全部字段，排障和账务仍可单独读取", () => {
-    expect(normalizeLogView(null)).toBe("all");
-    expect(normalizeLogView("unknown")).toBe("all");
+test("请求视图默认概览，显式专业视图仍可读取", () => {
+    expect(normalizeLogView(null)).toBe("overview");
+    expect(normalizeLogView("unknown")).toBe("overview");
+    expect(normalizeLogView("overview")).toBe("overview");
     expect(normalizeLogView("troubleshoot")).toBe("troubleshoot");
     expect(normalizeLogView("billing")).toBe("billing");
     expect(normalizeLogView("all")).toBe("all");
