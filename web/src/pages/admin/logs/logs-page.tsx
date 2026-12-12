@@ -21,7 +21,7 @@ import { AdminBatchBar, AdminDataTable, AdminExportButton, AdminTableEmpty } fro
 import { AdminTooltip } from "../ui/controls";
 import { downloadLogMedia, getLogColumns } from "./log-columns";
 import { LogFilterField, LogToolbar } from "./log-toolbar";
-import { capabilityText, normalizeLogView, videoRecoveryAvailable } from "./log-view";
+import { capabilityText, normalizeLogView, readLogViewPreference, videoRecoveryAvailable, writeLogViewPreference } from "./log-view";
 import "./logs-page.css";
 import "./logs-header.css";
 import { Select } from "@/components/ui/base/select";
@@ -44,7 +44,7 @@ export default function LogsPage() {
     const currentUserId = useUserStore((state) => state.user?.id);
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("filter") || "";
-    const view = normalizeLogView(searchParams.get("view"));
+    const view = normalizeLogView(searchParams.get("view") ?? readLogViewPreference(currentUserId));
     const status = normalizeStatus(searchParams.get("status"));
     const recordType = searchParams.get("recordType") === "download" ? "download" : searchParams.get("recordType") === "all" ? "all" : "request";
     const capability = normalizeCapability(searchParams.get("capability"));
@@ -96,6 +96,10 @@ export default function LogsPage() {
     const searchParamsRef = useRef(searchParams);
     const pendingKeywordUrlRef = useRef<string | null>(null);
     const skipKeywordUrlCommitRef = useRef(false);
+
+    useEffect(() => {
+        writeLogViewPreference(currentUserId, view);
+    }, [currentUserId, view]);
 
     useEffect(() => {
         const preference = readAutoRefreshPreference(currentUserId);
@@ -282,7 +286,7 @@ export default function LogsPage() {
 
     return (
         <AdminPageFrame
-            className={`admin-log-page${view === "overview" ? " is-overview" : ""}`}
+            className="admin-log-page"
             title="请求明细"
             description={
                 <>

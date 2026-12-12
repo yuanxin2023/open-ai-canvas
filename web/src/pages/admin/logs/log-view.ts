@@ -6,6 +6,32 @@ export function normalizeLogView(value: string | null): LogView {
     return value === "troubleshoot" || value === "billing" || value === "all" ? value : "overview";
 }
 
+type LogViewStorage = Pick<Storage, "getItem" | "setItem">;
+
+export function logViewStorageKey(userId: string) {
+    return `admin-console:${encodeURIComponent(userId)}:api-log-view`;
+}
+
+export function readLogViewPreference(userId?: string, storage?: LogViewStorage): LogView {
+    if (!userId) return "overview";
+    try {
+        const source = storage ?? (typeof window === "undefined" ? undefined : window.localStorage);
+        return normalizeLogView(source?.getItem(logViewStorageKey(userId)) ?? null);
+    } catch {
+        return "overview";
+    }
+}
+
+export function writeLogViewPreference(userId: string | undefined, view: LogView, storage?: LogViewStorage) {
+    if (!userId) return;
+    try {
+        const target = storage ?? (typeof window === "undefined" ? undefined : window.localStorage);
+        target?.setItem(logViewStorageKey(userId), view);
+    } catch {
+        // 浏览器禁用存储时，当前视图仍由 URL 保持可用。
+    }
+}
+
 const capabilityLabels: Record<string, string> = { text: "文本", image: "图片", video: "视频", audio: "音频" };
 const requestKindLabels = {
     create: "模型生成",
