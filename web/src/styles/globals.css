@@ -2717,8 +2717,7 @@
     }
 
     .workspace-credit-close svg,
-    .workspace-credit-summary-item svg,
-    .workspace-credit-frozen-note svg {
+    .workspace-credit-summary-item svg {
         width: var(--space-4);
         height: var(--space-4);
         flex: 0 0 auto;
@@ -2761,20 +2760,6 @@
         color: var(--credit-muted);
     }
 
-    .workspace-credit-frozen-note {
-        display: flex;
-        align-items: flex-start;
-        gap: var(--space-2);
-        margin: var(--space-2) 0 0 !important;
-        font-size: var(--fs-caption);
-        line-height: 1.6;
-        color: var(--credit-muted);
-    }
-
-    .workspace-credit-frozen-note svg {
-        margin-top: var(--space-half);
-    }
-
     .workspace-credit-daily-bonus {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto;
@@ -2799,20 +2784,82 @@
     }
 
     .workspace-credit-daily-bonus-copy {
-        display: grid;
+        display: flex;
+        align-items: center;
         min-width: 0;
-        gap: var(--space-half);
+        gap: var(--space-1);
     }
 
     .workspace-credit-daily-bonus-copy strong {
         color: var(--foreground);
         font-size: var(--fs-ui);
         font-weight: 600;
+        white-space: nowrap;
     }
 
-    .workspace-credit-daily-bonus-copy span {
+    .workspace-credit-info {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        width: var(--space-6);
+        height: var(--space-6);
+        padding: 0;
+        border: 0;
+        border-radius: var(--r-sm);
+        background: transparent;
+        color: var(--credit-muted);
+        cursor: pointer;
+    }
+
+    .workspace-credit-info svg {
+        width: var(--space-4);
+        height: var(--space-4);
+    }
+
+    .workspace-credit-info:hover,
+    .workspace-credit-info[aria-expanded="true"] {
+        background: var(--credit-surface);
+        color: var(--credit-ink);
+    }
+
+    .workspace-credit-info:focus-visible,
+    .workspace-credit-help-link:focus-visible {
+        outline: 2px solid var(--workspace-accent);
+        outline-offset: var(--space-half);
+    }
+
+    .workspace-credit-popover .workspace-credit-help-popover .ant-popover-container {
+        width: min(260px, calc(100vw - 32px)) !important;
+        padding: var(--space-3) !important;
+        border-radius: var(--r-lg) !important;
+    }
+
+    .workspace-credit-help-content {
         color: var(--text-secondary);
         font-size: var(--fs-caption);
+        line-height: 1.6;
+    }
+
+    .workspace-credit-help-content p {
+        margin: 0;
+    }
+
+    .workspace-credit-help-link {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        margin-top: var(--space-2);
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--workspace-accent);
+        cursor: pointer;
+    }
+
+    .workspace-credit-help-link svg {
+        width: var(--space-4);
+        height: var(--space-4);
     }
 
     .workspace-credit-daily-bonus-amount {

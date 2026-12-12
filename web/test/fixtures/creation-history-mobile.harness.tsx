@@ -258,11 +258,18 @@ test("plain home entries keep history available without opening or reusing an ol
         expect(host.querySelector(".creation-thread-workbench")).toBeNull();
         expect(readCreationConversationSnapshot<CreationConversation>("guest")!.filter((item) => item.messages.length)).toEqual(history as CreationConversation[]);
         expect(host.querySelector('[data-testid="route"]')!.textContent).toBe("");
+        await act(async () => composerProps.setPrompt("保留首页草稿"));
         await act(async () => host.querySelector<HTMLButtonElement>(".creation-top-action")!.click());
         await frame();
-        expect(document.querySelectorAll(".creation-history-panel .creation-conversation-sidebar-item-main")).toHaveLength(2);
-        expect(host.querySelector(".creation-empty-workspace")).not.toBeNull();
-        await act(async () => document.querySelector<HTMLButtonElement>(".creation-history-panel .creation-conversation-sidebar-item-main")!.click());
+        expect(document.querySelector(".creation-history-panel")).toBeNull();
+        expect(host.querySelector(".creation-empty-workspace")).toBeNull();
+        expect(host.querySelector(".creation-thread-workbench > .creation-conversation-sidebar")).not.toBeNull();
+        expect(host.querySelector(".creation-thread-empty-state")).not.toBeNull();
+        expect(composerProps.prompt).toBe("保留首页草稿");
+        const conversationId = new URLSearchParams(host.querySelector('[data-testid="route"]')!.textContent!).get("conversation");
+        expect(conversationId).toBeTruthy();
+        expect(history.some((item) => item.id === conversationId)).toBe(false);
+        await act(async () => [...host.querySelectorAll<HTMLButtonElement>(".creation-conversation-sidebar-item-main")].find((button) => button.textContent!.includes("测试生图一"))!.click());
         await frame();
         expect(host.querySelector(".creation-thread-workbench")).not.toBeNull();
         expect(host.textContent).toContain("测试生图一");
@@ -282,6 +289,17 @@ test("an empty account and a refreshed home both stay on the launchpad", async (
     await renderPage("/");
     expect(host.querySelector(".creation-empty-workspace")).not.toBeNull();
     expect(host.querySelector(".creation-thread-empty-state")).toBeNull();
+    for (const width of [1440, 390]) {
+        await act(async () => dom.happyDOM.setWindowSize({ width, height: 1000 }));
+        await renderPage("/");
+        const entry = host.querySelector<HTMLButtonElement>(".creation-top-action")!;
+        expect(entry.disabled).toBe(false);
+        await act(async () => entry.click());
+        await frame();
+        expect(host.querySelector(".creation-thread-empty-state")).not.toBeNull();
+        expect(document.querySelector(".ant-drawer-open")).toBeNull();
+        expect(Boolean(host.querySelector(".creation-thread-workbench > .creation-conversation-sidebar"))).toBe(width === 1440);
+    }
 });
 
 test("refreshing an explicit conversation restores even the first cached conversation", async () => {

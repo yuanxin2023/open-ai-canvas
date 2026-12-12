@@ -1,6 +1,6 @@
 import { Button, ConfigProvider, Input, Popover } from "antd";
 import { ArrowRight, Coins, CreditCard, Gift, Info, LockKeyhole, Sparkles, X } from "lucide-react";
-import { cloneElement, useEffect, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
+import { cloneElement, useEffect, useState, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WorkspaceCreditGiftMark } from "@/components/layout/workspace-credit-gift-mark";
@@ -14,11 +14,35 @@ import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 const HOVER_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 const workspaceCreditTheme = getWorkspaceAntThemeConfig();
 
+function CreditInfo({ label, open, onOpenChange, children }: { label: string; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
+    return (
+        <Popover
+            trigger={["hover", "focus", "click"]}
+            placement="bottomRight"
+            align={{ overflow: { adjustX: true, adjustY: true, shiftX: true } }}
+            rootClassName="workspace-credit-help-popover"
+            getPopupContainer={(anchor) => anchor.closest<HTMLElement>(".workspace-credit-panel") || document.body}
+            open={open}
+            onOpenChange={onOpenChange}
+            content={
+                <div className="workspace-credit-help-content" role="dialog" aria-label={label}>
+                    {children}
+                </div>
+            }
+        >
+            <button type="button" className="workspace-credit-info" aria-label={label} aria-expanded={open}>
+                <Info aria-hidden />
+            </button>
+        </Popover>
+    );
+}
+
 export function WorkspaceCreditPopover({ userId, variant, trigger = "hover", children }: { userId: string; variant?: "topbar"; trigger?: "hover" | "click"; children?: ReactElement<ButtonHTMLAttributes<HTMLButtonElement>> }) {
     const { t } = useTranslation();
     const topbar = variant === "topbar";
     const { availableMicrocredits, reservedMicrocredits, policy } = useWalletBalance(userId);
     const [open, setOpen] = useState(false);
+    const [activeInfo, setActiveInfo] = useState<"frozen" | "daily" | null>(null);
     const popoverRef = usePopoverAnchorAlign(open);
     const [canHover, setCanHover] = useState(() => typeof window !== "undefined" && window.matchMedia(HOVER_POINTER_QUERY).matches);
     const { code, setCode, normalizedCode, redeeming, redeem } = useCreditRedemption(userId);
@@ -39,16 +63,23 @@ export function WorkspaceCreditPopover({ userId, variant, trigger = "hover", chi
         popoverRef.current?.nativeElement?.focus();
     };
     useEffect(() => {
+        if (!open) setActiveInfo(null);
+    }, [open]);
+    useEffect(() => {
         if (!open) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
+            if (activeInfo) {
+                setActiveInfo(null);
+                return;
+            }
             setOpen(false);
             popoverRef.current?.nativeElement?.focus();
         };
         document.addEventListener("keydown", onKeyDown);
         return () => document.removeEventListener("keydown", onKeyDown);
-    }, [open, popoverRef]);
+    }, [activeInfo, open, popoverRef]);
     return (
         <ConfigProvider theme={workspaceCreditTheme}>
             <Popover
@@ -80,22 +111,32 @@ export function WorkspaceCreditPopover({ userId, variant, trigger = "hover", chi
                                 <span>
                                     <LockKeyhole aria-hidden />
                                     冻结积分
+                                    <CreditInfo label="冻结积分说明" open={open && activeInfo === "frozen"} onOpenChange={(next) => setActiveInfo((current) => (next ? "frozen" : current === "frozen" ? null : current))}>
+                                        <p>生图失败后积分冻结，管理员审核后释放。</p>
+                                    </CreditInfo>
                                 </span>
                                 <strong>{frozenBalance}</strong>
                             </div>
                         </div>
-                        <p className="workspace-credit-frozen-note">
-                            <Info aria-hidden />
-                            <span>生图失败后积分冻结，管理员审核后释放。</span>
-                        </p>
-
                         <div className="workspace-credit-daily-bonus" aria-label={`每日签到赠送 ${dailyBonus} 免费积分`}>
                             <span className="workspace-credit-daily-icon">
                                 <Gift aria-hidden />
                             </span>
                             <div className="workspace-credit-daily-bonus-copy">
-                                <strong>每日免费积分</strong>
-                                <span>{policy === null ? "正在读取每日签到赠送额度" : `每天签到赠送 ${dailyBonus} 免费积分`}</span>
+                                <strong>每日签到领积分</strong>
+                                <CreditInfo label="每日签到积分说明" open={open && activeInfo === "daily"} onOpenChange={(next) => setActiveInfo((current) => (next ? "daily" : current === "daily" ? null : current))}>
+                                    <p>每日签到额度随套餐权益提升，具体赠送积分以套餐说明为准。</p>
+                                    <button
+                                        type="button"
+                                        className="workspace-credit-help-link"
+                                        onClick={() => {
+                                            setOpen(false);
+                                            openWorkspaceWallet();
+                                        }}
+                                    >
+                                        查看套餐 <ArrowRight aria-hidden />
+                                    </button>
+                                </CreditInfo>
                             </div>
                             <strong className="workspace-credit-daily-bonus-amount">{policy === null ? dailyBonus : `+${dailyBonus}`}</strong>
                         </div>

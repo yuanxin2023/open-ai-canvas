@@ -272,11 +272,19 @@ function CreationPageContent() {
     const [textThinkingPrefs, setTextThinkingPrefs] = useState(readThinkingLevelPrefs);
     const [conversationSidebarOpen, setConversationSidebarOpen] = useState(() => readComposerPref(CONVERSATION_SIDEBAR_OPEN_PREF_KEY, true));
     const historyUsesDrawer = useSyncExternalStore(subscribeHistoryViewport, historyDrawerViewport, historyDesktopViewport);
-    const historyInDrawer = inspirationHomeOpen || historyUsesDrawer;
+    const historyInDrawer = historyUsesDrawer;
     const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
     const historyTriggerRef = useRef<HTMLButtonElement>(null);
     const openHistory = () => {
-        if (inspirationHomeOpen || historyDrawerViewport()) setHistoryDrawerOpen(true);
+        if (inspirationHomeOpen) {
+            if (!activeConversation || !conversationStorageReady || busy || openingCanvas) return;
+            startTransition(() => {
+                setAgentMode(false);
+                setHistoryDrawerOpen(false);
+                setConversationSidebarOpen(true);
+                selectConversationRoute(activeConversation.id);
+            });
+        } else if (historyDrawerViewport()) setHistoryDrawerOpen(true);
         else setConversationSidebarOpen(true);
     };
     const closeHistoryDrawer = () => {
@@ -1940,14 +1948,13 @@ function CreationPageContent() {
                 {!showThreadWorkspace ? (
                     <>
                         <div className="creation-top-actions">
-                            <Tooltip title={historyConversations.length ? translate("local.ui.viewConversations") : translate("local.ui.noConversations")}>
+                            <Tooltip title={translate("local.ui.viewConversations")}>
                                 <button
                                     type="button"
                                     aria-label={translate("local.ui.viewConversations")}
-                                    aria-expanded={historyDrawerOpen}
                                     ref={historyTriggerRef}
                                     className="creation-top-action"
-                                    disabled={!historyConversations.length}
+                                    disabled={!conversationStorageReady || !activeConversation || busy || openingCanvas}
                                     onClick={openHistory}
                                 >
                                     <History />
