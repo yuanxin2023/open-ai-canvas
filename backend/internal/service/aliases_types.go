@@ -120,6 +120,8 @@ type (
 	AdminUserLedgerRedemption              = app.AdminUserLedgerRedemption
 	AdminUserLoginEventQuery               = app.AdminUserLoginEventQuery
 	AdminUserPage                          = app.AdminUserPage
+	AdminOrdinaryUser                      = app.AdminOrdinaryUser
+	AdminOrdinaryUserPage                  = app.AdminOrdinaryUserPage
 	AdminUserReference                     = app.AdminUserReference
 	AnalyticsFailureRow                    = app.AnalyticsFailureRow
 	AnalyticsKPI                           = app.AnalyticsKPI

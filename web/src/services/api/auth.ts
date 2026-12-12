@@ -54,6 +54,8 @@ export type LocalUser = {
 
 export type AdminUser = LocalUser & {
     remark: string;
+    /** 普通用户列表返回邀请人；无邀请关系或邀请人已删除时为 null。 */
+    inviter?: { id: string; username: string } | null;
     availableMicrocredits: number;
     reservedMicrocredits: number;
     imageAvailableMicrocredits?: number;

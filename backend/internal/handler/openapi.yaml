@@ -375,7 +375,7 @@ paths:
     get:
       tags: [admin]
       summary: 分页查询普通用户
-      description: 需要 admin.users.accounts；结果固定排除管理员账号。
+      description: 需要 admin.users.accounts；结果固定排除管理员账号。每条用户记录包含 inviter（仅 id、username）；没有邀请档案、未绑定或邀请人已删除时为 null，停用邀请人仍返回当前用户名。按当前页批量只读查询，查询异常返回错误。
       parameters:
         - {in: query, name: keyword, schema: {type: string}}
         - {in: query, name: status, schema: {type: string, enum: [active, disabled]}}

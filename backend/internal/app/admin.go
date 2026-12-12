@@ -7,6 +7,7 @@ import (
 
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/repository"
 )
 
 type CreateAdminUserRequest struct {
@@ -107,6 +108,18 @@ type AdminUserPage struct {
 	Total int64       `json:"total"`
 	Page  int         `json:"page"`
 	Limit int         `json:"pageSize"`
+}
+
+type AdminOrdinaryUser struct {
+	AdminUser
+	Inviter *repository.AdminUserInviter `json:"inviter"`
+}
+
+type AdminOrdinaryUserPage struct {
+	Users []AdminOrdinaryUser `json:"users"`
+	Total int64               `json:"total"`
+	Page  int                 `json:"page"`
+	Limit int                 `json:"pageSize"`
 }
 
 type AdminUser struct {

@@ -9,22 +9,7 @@ import { AdminRowActions, AdminStatusBadge } from "../components/admin-ui";
 import type { AdminUser } from "@/services/api/auth";
 import { UserGroupBadge } from "@/components/layout/user-group-badge";
 import { userGroupCode, type PublicUserGroup } from "@/services/api/user-groups";
-
-export type UserColumnKey = "user" | "remark" | "email" | "credits" | "group" | "recharged" | "consumed" | "lastLoginAt" | "status" | "createdAt" | "actions";
-
-export const userColumnOptions: Array<{ key: UserColumnKey; label: string; locked?: boolean }> = [
-    { key: "user", label: "用户", locked: true },
-    { key: "remark", label: "备注", locked: true },
-    { key: "email", label: "邮箱" },
-    { key: "credits", label: "当前积分" },
-    { key: "group", label: "分组" },
-    { key: "recharged", label: "累计充值" },
-    { key: "consumed", label: "累计消耗" },
-    { key: "lastLoginAt", label: "最近登录" },
-    { key: "status", label: "状态" },
-    { key: "createdAt", label: "注册时间" },
-    { key: "actions", label: "操作", locked: true },
-];
+import type { UserColumnKey } from "./users-column-preferences";
 
 export function createUserColumns({
     groups = [],
@@ -69,6 +54,7 @@ export function createUserColumns({
             render: (_, user) => <UserRemarkCell key={user.id} user={user} onSave={onSaveRemark} />,
         },
         { key: "email", title: "邮箱", dataIndex: "email", align: "center", render: (email) => email || <span className="text-foreground/40">未填写</span> },
+        { key: "inviter", title: "邀请人", width: 150, align: "center", ellipsis: true, render: (_, user) => (user.inviter ? user.inviter.username : <span className="text-foreground/40">无</span>) },
         {
             key: "credits",
             title: "当前积分",

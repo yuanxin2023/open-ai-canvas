@@ -46,12 +46,28 @@ func (s *Service) AdminClearAgentHistory(actor *model.User, userID string) (int6
 	return freedBytes, nil
 }
 
-func (s *Service) AdminUsers(actor *model.User, query AdminListQuery) (*AdminUserPage, error) {
+func (s *Service) AdminUsers(actor *model.User, query AdminListQuery) (*AdminOrdinaryUserPage, error) {
 	if err := s.RequireAdminPermission(actor, model.AdminPermissionUsers); err != nil {
 		return nil, err
 	}
 	query.Type = string(model.UserRoleUser)
-	return s.adminUserPage(query, false)
+	page, err := s.adminUserPage(query, false)
+	if err != nil {
+		return nil, err
+	}
+	userIDs := make([]string, 0, len(page.Users))
+	for _, user := range page.Users {
+		userIDs = append(userIDs, user.ID)
+	}
+	inviters, err := s.repo.AdminUserInviters(userIDs)
+	if err != nil {
+		return nil, err
+	}
+	users := make([]AdminOrdinaryUser, 0, len(page.Users))
+	for _, user := range page.Users {
+		users = append(users, AdminOrdinaryUser{AdminUser: user, Inviter: inviters[user.ID]})
+	}
+	return &AdminOrdinaryUserPage{Users: users, Total: page.Total, Page: page.Page, Limit: page.Limit}, nil
 }
 
 func (s *Service) AdminReferences(actor *model.User) (*AdminReferenceData, error) {

@@ -11,14 +11,11 @@ import { useUserStore } from "@/stores/use-user-store";
 import { AdminBatchBar, AdminDataTable, AdminTableEmpty } from "../components/admin-ui";
 import { useTableUrlState } from "../lib/use-table-url-state";
 import { AdminUserDetailModal } from "../components/admin-user-detail-drawer";
-import { createUserColumns, userColumnOptions, type UserColumnKey } from "./users-columns";
+import { createUserColumns } from "./users-columns";
+import { loadUserColumns, userColumnOptions, userColumnStorageKey } from "./users-column-preferences";
 import { AdminUserCreateDrawer, AdminUserEditModal } from "./users-drawer";
 import { Select } from "@/components/ui/base/select";
 import { useAdminContext } from "../admin-context";
-
-const columnStorageKey = "admin-users-visible-columns-v2";
-const allColumnKeys = userColumnOptions.map((item) => item.key);
-const defaultColumnKeys = allColumnKeys.filter((key) => !["recharged", "consumed", "lastLoginAt"].includes(key));
 
 export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserChanged?: (user: LocalUser) => void; onUserDeleted?: (userId: string) => void }) {
     const actor = useUserStore((state) => state.user);
@@ -38,14 +35,11 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
     const [createUserOpen, setCreateUserOpen] = useState(false);
     const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
     const [bulkDisabling, setBulkDisabling] = useState(false);
-    const [visibleColumns, setVisibleColumns] = useState<Set<UserColumnKey>>(() => {
-        if (typeof window === "undefined") return new Set(defaultColumnKeys);
+    const [visibleColumns, setVisibleColumns] = useState(() => {
         try {
-            const saved = JSON.parse(window.localStorage.getItem(columnStorageKey) || "[]") as UserColumnKey[];
-            const valid = saved.filter((key) => allColumnKeys.includes(key));
-            return new Set(valid.length ? [...valid, "user", "remark", "actions"] : defaultColumnKeys);
+            return loadUserColumns(typeof window === "undefined" ? undefined : window.localStorage);
         } catch {
-            return new Set(defaultColumnKeys);
+            return loadUserColumns();
         }
     });
     const requestSequence = useRef(0);
@@ -57,7 +51,7 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
     const nextUserId = detailIndex >= 0 && detailIndex < users.length - 1 ? users[detailIndex + 1]?.id : undefined;
 
     useEffect(() => {
-        window.localStorage.setItem(columnStorageKey, JSON.stringify([...visibleColumns]));
+        window.localStorage.setItem(userColumnStorageKey, JSON.stringify([...visibleColumns]));
     }, [visibleColumns]);
 
     useEffect(() => {
@@ -111,51 +105,70 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
             });
     }, [message, retry, state.filter, state.group, state.page, state.pageSize, state.status, update]);
 
-    const replaceUser = useCallback((nextUser: LocalUser | AdminManagedUser) => {
-        setUsers((items) => items.map((item) => item.id === nextUser.id ? { ...item, ...nextUser } : item));
-        onUserChanged?.(nextUser);
-    }, [onUserChanged]);
+    const replaceUser = useCallback(
+        (nextUser: LocalUser | AdminManagedUser) => {
+            setUsers((items) => items.map((item) => (item.id === nextUser.id ? { ...item, ...nextUser } : item)));
+            onUserChanged?.(nextUser);
+        },
+        [onUserChanged],
+    );
 
     const replaceCreditAccount = useCallback((account: CreditAccount) => {
-        setUsers((items) => items.map((item) => item.id === account.userId ? {
-            ...item,
-            availableMicrocredits: account.availableMicrocredits,
-            reservedMicrocredits: account.reservedMicrocredits,
-        } : item));
+        setUsers((items) =>
+            items.map((item) =>
+                item.id === account.userId
+                    ? {
+                          ...item,
+                          availableMicrocredits: account.availableMicrocredits,
+                          reservedMicrocredits: account.reservedMicrocredits,
+                      }
+                    : item,
+            ),
+        );
     }, []);
 
-    const addUser = useCallback((user: AdminUser) => {
-        setUsers((items) => [user, ...items].slice(0, state.pageSize));
-        setTotal((value) => value + 1);
-        onUserChanged?.(user);
-        setCreateUserOpen(false);
-    }, [onUserChanged, state.pageSize]);
+    const addUser = useCallback(
+        (user: AdminUser) => {
+            setUsers((items) => [user, ...items].slice(0, state.pageSize));
+            setTotal((value) => value + 1);
+            onUserChanged?.(user);
+            setCreateUserOpen(false);
+        },
+        [onUserChanged, state.pageSize],
+    );
 
-    const columns = useMemo(() => createUserColumns({
-        groups: references.userGroups,
-        actorId: actor?.id,
-        visibleColumns,
-        onView: (user) => setDetailUserId(user.id),
-        onEdit: (user) => { setCreateUserOpen(false); setEditingUser(user); },
-        onSaveRemark: async (userId, remark) => {
-            const result = await updateAdminUser(userId, { remark });
-            replaceUser(result.user);
-        },
-        onPurge: async (user) => {
-            try {
-                await purgeAdminUser(user.id);
-                setUsers((items) => items.filter((item) => item.id !== user.id));
-                setTotal((value) => Math.max(0, value - 1));
-                setSelectedUserIds((ids) => ids.filter((id) => id !== user.id));
-                if (detailUserId === user.id) setDetailUserId(null);
-                if (editingUser?.id === user.id) setEditingUser(null);
-                onUserDeleted?.(user.id);
-                message.success("用户已注销，账号及关联数据已删除");
-            } catch (error) {
-                message.error(error instanceof Error ? error.message : "注销用户失败");
-            }
-        },
-    }), [actor?.id, detailUserId, editingUser?.id, message, onUserDeleted, references.userGroups, replaceUser, visibleColumns]);
+    const columns = useMemo(
+        () =>
+            createUserColumns({
+                groups: references.userGroups,
+                actorId: actor?.id,
+                visibleColumns,
+                onView: (user) => setDetailUserId(user.id),
+                onEdit: (user) => {
+                    setCreateUserOpen(false);
+                    setEditingUser(user);
+                },
+                onSaveRemark: async (userId, remark) => {
+                    const result = await updateAdminUser(userId, { remark });
+                    replaceUser(result.user);
+                },
+                onPurge: async (user) => {
+                    try {
+                        await purgeAdminUser(user.id);
+                        setUsers((items) => items.filter((item) => item.id !== user.id));
+                        setTotal((value) => Math.max(0, value - 1));
+                        setSelectedUserIds((ids) => ids.filter((id) => id !== user.id));
+                        if (detailUserId === user.id) setDetailUserId(null);
+                        if (editingUser?.id === user.id) setEditingUser(null);
+                        onUserDeleted?.(user.id);
+                        message.success("用户已注销，账号及关联数据已删除");
+                    } catch (error) {
+                        message.error(error instanceof Error ? error.message : "注销用户失败");
+                    }
+                },
+            }),
+        [actor?.id, detailUserId, editingUser?.id, message, onUserDeleted, references.userGroups, replaceUser, visibleColumns],
+    );
 
     const resetFilters = () => {
         setFilterDraft("");
@@ -211,19 +224,37 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
                 onReset={resetFilters}
                 toolbarFilters={
                     <>
-                        <Select aria-label="筛选用户分组" className="w-36" value={state.group} options={[{ value: "all", label: "全部分组" }, { value: "default", label: "默认分组" }, ...references.userGroups.filter((group) => group.code !== "default").map((group) => ({ value: group.code, label: group.name }))]} onChange={(group) => update({ group, page: 1 })} />
+                        <Select
+                            aria-label="筛选用户分组"
+                            className="w-36"
+                            value={state.group}
+                            options={[{ value: "all", label: "全部分组" }, { value: "default", label: "默认分组" }, ...references.userGroups.filter((group) => group.code !== "default").map((group) => ({ value: group.code, label: group.name }))]}
+                            onChange={(group) => update({ group, page: 1 })}
+                        />
                         <Select
                             aria-label="筛选用户状态"
                             className="w-32"
                             value={state.status}
-                            options={[{ value: "all", label: "全部状态" }, { value: "active", label: "已启用" }, { value: "disabled", label: "已停用" }]}
+                            options={[
+                                { value: "all", label: "全部状态" },
+                                { value: "active", label: "已启用" },
+                                { value: "disabled", label: "已停用" },
+                            ]}
                             onChange={(status) => update({ status, page: 1 })}
                         />
                     </>
                 }
                 trailing={
                     <div className="flex items-center gap-2">
-                        <Button icon={<UserPlus className="size-4" />} onClick={() => { setEditingUser(null); setCreateUserOpen(true); }}>{"\u6dfb\u52a0\u7528\u6237"}</Button>
+                        <Button
+                            icon={<UserPlus className="size-4" />}
+                            onClick={() => {
+                                setEditingUser(null);
+                                setCreateUserOpen(true);
+                            }}
+                        >
+                            {"\u6dfb\u52a0\u7528\u6237"}
+                        </Button>
                         <Dropdown
                             trigger={["click"]}
                             popupRender={() => (
@@ -236,12 +267,14 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
                                                     bare
                                                     checked={option.locked || visibleColumns.has(option.key)}
                                                     disabled={option.locked}
-                                                    onChange={(event) => setVisibleColumns((current) => {
-                                                        const next = new Set(current);
-                                                        if (event.target.checked) next.add(option.key);
-                                                        else next.delete(option.key);
-                                                        return next;
-                                                    })}
+                                                    onChange={(event) =>
+                                                        setVisibleColumns((current) => {
+                                                            const next = new Set(current);
+                                                            if (event.target.checked) next.add(option.key);
+                                                            else next.delete(option.key);
+                                                            return next;
+                                                        })
+                                                    }
                                                 />
                                                 {option.label}
                                             </label>
@@ -254,7 +287,13 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
                         </Dropdown>
                     </div>
                 }
-                batchActions={<AdminBatchBar count={selectedUserIds.length} onClear={() => setSelectedUserIds([])}><Button danger size="small" icon={<Ban className="size-3.5" />} loading={bulkDisabling} onClick={bulkDisable}>批量停用</Button></AdminBatchBar>}
+                batchActions={
+                    <AdminBatchBar count={selectedUserIds.length} onClear={() => setSelectedUserIds([])}>
+                        <Button danger size="small" icon={<Ban className="size-3.5" />} loading={bulkDisabling} onClick={bulkDisable}>
+                            批量停用
+                        </Button>
+                    </AdminBatchBar>
+                }
                 skeletonColumns={Math.max(4, columns.length)}
                 table={{
                     className: "app-data-table admin-users-table",
@@ -270,9 +309,20 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
                     columns,
                     dataSource: users,
                     pagination: false,
-                    scroll: { x: 1040 },
+                    scroll: { x: 1190 },
                 }}
-                empty={loadError ? <div className="admin-inline-load-error" role="status"><span>用户数据暂不可用：{loadError}</span><Button size="small" onClick={() => setRetry((value) => value + 1)}>重试</Button></div> : <AdminTableEmpty filtered={hasFilters} />}
+                empty={
+                    loadError ? (
+                        <div className="admin-inline-load-error" role="status">
+                            <span>用户数据暂不可用：{loadError}</span>
+                            <Button size="small" onClick={() => setRetry((value) => value + 1)}>
+                                重试
+                            </Button>
+                        </div>
+                    ) : (
+                        <AdminTableEmpty filtered={hasFilters} />
+                    )
+                }
                 footer={<PaginationBar alwaysShow current={state.page} pageSize={state.pageSize} total={total} onChange={(page, pageSize) => update({ page: pageSize !== state.pageSize ? 1 : page, pageSize })} />}
             />
 

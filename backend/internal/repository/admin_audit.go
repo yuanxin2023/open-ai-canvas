@@ -32,6 +32,28 @@ type AdminUserInviter struct {
 	Username string `json:"username"`
 }
 
+func (r *Repository) AdminUserInviters(userIDs []string) (map[string]*AdminUserInviter, error) {
+	result := make(map[string]*AdminUserInviter, len(userIDs))
+	if len(userIDs) == 0 {
+		return result, nil
+	}
+	var rows []struct {
+		UserID string
+		AdminUserInviter
+	}
+	err := r.db.Model(&model.User{}).Select("referral_profiles.user_id, users.id, users.username").
+		Joins("JOIN referral_profiles ON referral_profiles.inviter_id = users.id").
+		Where("referral_profiles.user_id IN ?", userIDs).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		inviter := row.AdminUserInviter
+		result[row.UserID] = &inviter
+	}
+	return result, nil
+}
+
 func (r *Repository) AdminUserInviter(userID string) (*AdminUserInviter, error) {
 	var inviter AdminUserInviter
 	err := r.db.Model(&model.User{}).Select("users.id, users.username").

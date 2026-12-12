@@ -496,7 +496,7 @@ func newBulkUserTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.UserGroup{}, &model.UserGroupChannel{}, &model.AdminPermissionGrant{}, &model.AuthSession{}, &model.AdminAuditEvent{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.PaymentOrder{}, &model.BillingOrder{}, &model.SystemSetting{}, &model.TaskTextDelta{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.UserGroup{}, &model.UserGroupChannel{}, &model.AdminPermissionGrant{}, &model.AuthSession{}, &model.AdminAuditEvent{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.PaymentOrder{}, &model.BillingOrder{}, &model.SystemSetting{}, &model.TaskTextDelta{}, &model.ReferralProfile{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
