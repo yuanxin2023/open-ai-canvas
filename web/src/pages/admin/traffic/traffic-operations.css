@@ -1,13 +1,3 @@
-.admin-traffic-ops,
-.admin-traffic-ops-grid {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: stretch;
-    gap: calc(var(--admin-space) * 1.75);
-    color: var(--admin-text);
-}
-
 .admin-traffic-ops-panel {
     display: flex;
     min-width: 0;
@@ -25,7 +15,7 @@
     display: flex;
     min-width: 0;
     align-items: center;
-    gap: var(--admin-space);
+    gap: calc(var(--admin-space) * 0.7);
 }
 
 .admin-traffic-ops-heading {
@@ -36,43 +26,16 @@
 .admin-traffic-ops-heading h2 {
     margin: 0;
     color: var(--admin-text);
-    font-size: inherit;
+    font-size: 1rem;
     font-weight: 650;
     overflow-wrap: anywhere;
 }
 
-.admin-traffic-ops-icon {
-    --traffic-ops-accent: var(--admin-perf-accent-indigo);
-    display: inline-flex;
-    width: calc(var(--admin-space) * 4);
-    height: calc(var(--admin-space) * 4);
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--admin-radius);
-    background: color-mix(in srgb, var(--traffic-ops-accent) 12%, var(--admin-surface));
-    color: var(--traffic-ops-accent);
-}
-
-.admin-traffic-ops-icon[data-accent="cyan"] {
-    --traffic-ops-accent: var(--admin-perf-accent-cyan);
-}
-
-.admin-traffic-ops-icon[data-accent="amber"] {
-    --traffic-ops-accent: var(--admin-perf-accent-amber);
-}
-
-.admin-traffic-ops-help,
 .admin-traffic-ops-note,
 .admin-traffic-ops-notice {
     margin: 0;
     line-height: 1.6;
     overflow-wrap: anywhere;
-}
-
-.admin-traffic-ops-help {
-    color: var(--admin-text);
-    font-weight: 500;
 }
 
 .admin-traffic-ops-note {
@@ -103,68 +66,6 @@
 .admin-traffic-ops-badge[data-tone="warning"] {
     background: color-mix(in srgb, var(--admin-status-warning) 10%, var(--admin-surface));
     color: var(--admin-status-warning);
-}
-
-.admin-traffic-ops-mix {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: calc(var(--admin-space) * 2);
-    margin: var(--admin-space) 0 0;
-}
-
-.admin-traffic-ops-mix > div {
-    display: grid;
-    min-width: 0;
-    gap: calc(var(--admin-space) * 0.5);
-}
-
-.admin-traffic-ops-mix dt {
-    color: var(--admin-text-secondary);
-    font-size: 0.925em;
-}
-
-.admin-traffic-ops-mix dd {
-    display: flex;
-    min-width: 0;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--admin-space);
-    margin: 0;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-}
-
-.admin-traffic-ops-mix dd strong {
-    color: var(--admin-perf-accent-indigo);
-    font-size: 2em;
-    font-weight: 700;
-    line-height: 1.2;
-}
-
-.admin-traffic-ops-mix > div:last-child dd strong {
-    color: var(--admin-perf-accent-cyan);
-}
-
-.admin-traffic-ops-mix dd small {
-    color: var(--admin-text-secondary);
-    font-size: 0.925em;
-}
-
-.admin-traffic-ops-mix-track {
-    display: flex;
-    height: calc(var(--admin-space) * 0.75);
-    overflow: hidden;
-    border-radius: var(--admin-radius-lg);
-    background: var(--admin-surface-2);
-}
-
-.admin-traffic-ops-mix-track > span:first-child {
-    background: var(--admin-perf-accent-indigo);
-}
-
-.admin-traffic-ops-mix-track > span:last-child {
-    background: var(--admin-perf-accent-cyan);
 }
 
 .admin-traffic-ops-cell-stack {
@@ -263,82 +164,115 @@
     font-weight: 650;
 }
 
-.admin-traffic-ops-details {
-    min-width: 0;
-    margin-block-start: auto;
-    color: var(--admin-text-secondary);
-    font-size: 0.925em;
-    line-height: 1.65;
+.admin-traffic-ops-toggle button:focus-visible {
+    outline: 2px solid var(--admin-focus);
+    outline-offset: 2px;
 }
 
-.admin-traffic-ops-details summary,
-.admin-traffic-ops-details summary > span {
+.admin-traffic-visitor-mix {
     display: flex;
-    min-width: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: calc(var(--admin-space) * 2);
+    padding-block: var(--admin-space);
+}
+
+.admin-traffic-visitor-ring {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: clamp(5.75rem, 9vw, 8rem);
+    aspect-ratio: 1;
+    border-radius: 50%;
+}
+
+.admin-traffic-visitor-ring > div {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    width: 76%;
+    aspect-ratio: 1;
+    border-radius: inherit;
+    background: var(--admin-surface);
+    color: var(--admin-text-secondary);
+    line-height: 1.2;
+}
+
+.admin-traffic-visitor-ring strong {
+    color: var(--admin-text);
+    font-size: 1.6rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-traffic-visitor-legend {
+    display: grid;
+    gap: var(--admin-space);
+    margin: 0;
+}
+
+.admin-traffic-visitor-legend :is(div, dt, dd) {
+    display: flex;
     align-items: center;
     gap: calc(var(--admin-space) * 0.75);
 }
 
-.admin-traffic-ops-details summary {
-    min-height: var(--admin-control-h);
+.admin-traffic-visitor-legend div {
     justify-content: space-between;
-    list-style: none;
-    font-weight: 600;
-    cursor: pointer;
 }
 
-.admin-traffic-ops-details summary::-webkit-details-marker {
-    display: none;
+.admin-traffic-visitor-legend dt::before {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--admin-status-info);
+    content: "";
 }
 
-.admin-traffic-ops-details summary > svg {
+.admin-traffic-visitor-legend div + div dt::before {
+    background: var(--admin-chart-secondary);
+}
+
+.admin-traffic-visitor-legend dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-traffic-visitor-legend dd span {
+    min-width: 5ch;
+    color: var(--admin-text-secondary);
+    text-align: end;
+}
+
+.admin-traffic-share {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--admin-space);
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-traffic-share .admin-traffic-share-track {
+    width: min(58%, 18rem);
+    height: calc(var(--admin-space) * 0.7);
+}
+
+.admin-traffic-ops-empty {
+    margin: 0;
+    padding: calc(var(--admin-space) * 2);
+    border-radius: var(--admin-radius);
+    background: var(--admin-surface-2);
+    color: var(--admin-text-secondary);
+    text-align: center;
+}
+
+.admin-traffic-funnel-marker {
+    width: 0.75rem;
+    height: 0.75rem;
     flex: 0 0 auto;
-    color: var(--admin-text-muted);
-    transition: transform var(--admin-motion);
-}
-
-.admin-traffic-ops-details[open] summary > svg {
-    transform: rotate(180deg);
-}
-
-.admin-traffic-ops-details ul {
-    margin: var(--admin-space) 0 0;
-    padding-inline-start: calc(var(--admin-space) * 2.5);
-    overflow-wrap: anywhere;
-}
-
-.admin-traffic-ops-details li + li {
-    margin-block-start: calc(var(--admin-space) * 0.75);
-}
-
-.admin-traffic-ops-definition {
-    cursor: help;
-}
-
-.admin-traffic-ops :is(.admin-traffic-ops-toggle button, .admin-traffic-ops-details summary, .admin-traffic-ops-definition):focus:not(:focus-visible) {
-    outline: none;
-    box-shadow: none;
-}
-
-.admin-traffic-ops :is(.admin-traffic-ops-toggle button, .admin-traffic-ops-details summary, .admin-traffic-ops-definition):focus-visible {
-    outline: calc(var(--admin-space) * 0.25) solid var(--admin-focus);
-    outline-offset: calc(var(--admin-space) * 0.25);
-}
-
-[data-admin-root] .admin-traffic-ops .admin-data-table {
-    min-width: 0;
-    flex: 0 1 auto;
-}
-
-[data-admin-root] .admin-traffic-ops :is(.admin-table-frame, .admin-table-surface, .admin-table-scroll) {
-    min-width: 0;
-    max-width: 100%;
-}
-
-@media (min-width: 1280px) {
-    .admin-traffic-ops-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+    border: thin solid var(--admin-text-muted);
+    border-radius: 50%;
 }
 
 @media (max-width: 640px) {
@@ -348,8 +282,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .admin-traffic-ops-toggle button,
-    .admin-traffic-ops-details summary > svg {
+    .admin-traffic-ops-toggle button {
         transition: none;
     }
 }

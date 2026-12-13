@@ -1,10 +1,10 @@
-import { ChartNoAxesCombined, Eye, MousePointerClick } from "lucide-react";
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 
 import { siteTrafficActionLabels } from "@/lib/site-traffic";
 import type { SiteTrafficAction, SiteTrafficCounts, SiteTrafficHistoryStatus, SiteTrafficOverview, SiteTrafficToday } from "@/services/api/site-traffic";
 import { AdminEmpty } from "../components/admin-ui";
+import { TrafficHelp } from "./traffic-help";
 import { trafficEventTime } from "./traffic-range";
 
 type TrendPoint = { [Key in keyof SiteTrafficCounts]: number | null } & { date: string; partial?: boolean; historyStatus?: SiteTrafficHistoryStatus; features?: Record<SiteTrafficAction, number> | null };
@@ -19,7 +19,7 @@ const visitSeriesConfig: ReadonlyArray<{
 }> = [
     { key: "pageViews", label: "PV 浏览量", seriesTone: "pv", color: "var(--admin-perf-accent-indigo)", width: 2.5 },
     { key: "visitors", label: "UV 访客", seriesTone: "uv", color: "var(--admin-perf-accent-cyan)", width: 2.4 },
-    { key: "visits", label: "会话", seriesTone: "visits", color: "var(--admin-perf-accent-amber)", width: 2.4 },
+    { key: "visits", label: "访问次数", seriesTone: "visits", color: "var(--admin-perf-accent-violet)", width: 2.4 },
 ];
 
 const featureSeriesConfig: ReadonlyArray<{ key: SiteTrafficAction; color: string; dash?: string }> = [
@@ -32,7 +32,6 @@ const featureSeriesConfig: ReadonlyArray<{ key: SiteTrafficAction; color: string
     { key: "creation_submit_agent", color: "var(--admin-perf-accent-indigo)", dash: "3 3" },
 ];
 const coverageLabel = (status?: SiteTrafficHistoryStatus) => (status === "unknown" ? "历史覆盖未知" : status === "partial" ? "历史不足" : "保留范围内，不保证完整采集");
-const displayCount = (value: number | null) => (value === null ? "历史覆盖未知" : count.format(value));
 
 type DynamicTooltipEntry = {
     dataKey?: string | number;
@@ -47,7 +46,8 @@ function TrafficTrendTooltip({ active, label, payload, trend, hourly, features }
     const items = (payload ?? []).filter((entry) => typeof entry.name === "string" && entry.name.length > 0);
     const dateStr = typeof label === "string" ? label : "";
     const idx = trend.findIndex((point) => point.date === dateStr);
-    if (!items.length && (!features || idx < 0)) return null;
+    const unknown = trend[idx]?.historyStatus === "unknown";
+    if (!items.length && !unknown && (!features || idx < 0)) return null;
     const prevPoint = idx > 0 ? trend[idx - 1] : undefined;
     const partial = trend[idx]?.partial;
     return (
@@ -58,10 +58,10 @@ function TrafficTrendTooltip({ active, label, payload, trend, hourly, features }
                 </span>
                 <span className="admin-traffic-tooltip-tag">{partial ? "进行中" : hourly ? "上海小时" : "上海自然日"}</span>
             </div>
-            {features ? (
+            {features || unknown ? (
                 <p className="admin-traffic-status">
                     {coverageLabel(trend[idx]?.historyStatus)}
-                    {trend[idx]?.features === null ? " · 数值不可用，不视作 0" : ""}
+                    {unknown || trend[idx]?.features === null ? " · 数值不可用，不视作 0" : ""}
                 </p>
             ) : null}
             <div className="admin-traffic-tooltip-rows">
@@ -115,7 +115,6 @@ export function TrafficTrendChart({
     const [hiddenSeries, setHiddenSeries] = useState<Partial<Record<VisitSeriesKey, boolean>>>({});
     const [hiddenFeatures, setHiddenFeatures] = useState<Partial<Record<SiteTrafficAction, boolean>>>({});
     const [focusedSeries, setFocusedSeries] = useState<VisitSeriesKey | SiteTrafficAction | null>(null);
-    const [hoveredDate, setHoveredDate] = useState<string | null>(null);
     const [reducedMotion, setReducedMotion] = useState(() => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)").matches : false));
     useEffect(() => {
         if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
@@ -129,6 +128,7 @@ export function TrafficTrendChart({
     // 功能只支持范围日聚合；保留原访问/操作与日/小时两轴的选择，不造小时功能数据。
     const hourly = !features && granularity === "hourly";
     const hasData = hourly ? Boolean(today) : Boolean(overview);
+    const coverage = new Map(overview?.insights.featureTrend.map((point) => [point.date, point]));
     const trendPoints: TrendPoint[] = features
         ? (overview?.insights.featureTrend ?? []).map((point) => ({
               date: point.date,
@@ -142,13 +142,15 @@ export function TrafficTrendChart({
           }))
         : hourly
           ? (today?.hours ?? []).map((point) => ({ ...point, date: `${today!.date} ${String(point.hour).padStart(2, "0")}:00` }))
-          : (overview?.trend ?? []);
+          : (overview?.trend ?? []).map((point) => {
+                const detail = coverage.get(point.date);
+                const hasEvents = point.visitors > 0 || point.pageViews > 0 || point.visits > 0 || point.actions > 0;
+                return detail?.historyStatus === "unknown" && !hasEvents ? { ...point, pageViews: null, visitors: null, visits: null, actions: null, historyStatus: "unknown", partial: detail.partial } : { ...point, partial: detail?.partial };
+            });
     const trendTitle = features ? "功能使用日趋势" : trendView === "visits" ? "访问趋势" : "关键操作趋势";
     const activePeriods = trendPoints.filter((point) => (trendView === "visits" ? (point.pageViews ?? 0) > 0 || (point.visitors ?? 0) > 0 || (point.visits ?? 0) > 0 : (point.actions ?? 0) > 0)).length;
     const peakValue = trendPoints.reduce((max, point) => Math.max(max, (trendView === "visits" ? point.pageViews : point.actions) ?? 0), 0);
-    const unknownPeriods = features ? trendPoints.filter((point) => point.features === null).length : 0;
-    const hoveredPoint = hoveredDate ? trendPoints.find((point) => point.date === hoveredDate) : undefined;
-    const spotlightPoint = hoveredPoint ?? trendPoints.at(-1);
+    const unknownPeriods = trendPoints.filter((point) => point.historyStatus === "unknown" || point.features === null).length;
     const chartAnimated = !reducedMotion;
     const gradientId = (tone: string) => `traffic-${tone}-${gradPrefix}`;
     const toggleVisitSeries = (key: VisitSeriesKey) => {
@@ -169,180 +171,64 @@ export function TrafficTrendChart({
     return (
         <section className="admin-traffic-trend" aria-labelledby="admin-traffic-trend-title">
             <div className="admin-traffic-heading">
-                <div className="admin-traffic-heading-main">
-                    <span className="admin-traffic-section-icon" data-accent={trendView === "visits" ? "indigo" : "violet"}>
-                        <ChartNoAxesCombined className="size-4" aria-hidden="true" />
-                    </span>
-                    <div>
-                        <div className="admin-traffic-title-row">
-                            <h2 id="admin-traffic-trend-title">{trendTitle}</h2>
-                            {hasData ? (
-                                <span className="admin-traffic-section-pill">
-                                    活跃 {activePeriods} {hourly ? "小时" : "天"} · {features ? "已知日操作合计" : hourly ? "小时" : "单日"}峰值 {features && unknownPeriods === trendPoints.length ? "不可用" : count.format(peakValue)}
-                                    {features ? ` · 未知 ${unknownPeriods} 天` : ""}
-                                </span>
-                            ) : null}
-                            {spotlightPoint ? (
-                                <span className="admin-traffic-spotlight-pill" data-hovered={Boolean(hoveredPoint)}>
-                                    <span className="admin-traffic-spotlight-dot" aria-hidden="true" />
-                                    {hoveredPoint ? "焦点" : "最新"} {spotlightPoint.date.slice(hourly ? 11 : 5)}
-                                    {spotlightPoint.partial ? " · 进行中" : ""}
-                                    {trendView === "visits" ? (
-                                        <>
-                                            {" · "}PV <strong>{displayCount(spotlightPoint.pageViews)}</strong>
-                                            {" · "}UV <strong>{displayCount(spotlightPoint.visitors)}</strong>
-                                            {" · "}会话 <strong>{displayCount(spotlightPoint.visits)}</strong>
-                                        </>
-                                    ) : (
-                                        <>
-                                            {" · "}
-                                            {features ? "七项合计" : "关键操作"} <strong>{displayCount(spotlightPoint.actions)}</strong>
-                                            {features ? ` · ${coverageLabel(spotlightPoint.historyStatus)}` : ""}
-                                        </>
-                                    )}
-                                </span>
-                            ) : null}
-                            {(hourly ? todayUpdating : updating) ? (
-                                <span className="admin-traffic-section-pill" role="status">
-                                    更新中…
-                                </span>
-                            ) : null}
-                        </div>
+                <div className="admin-traffic-title-row">
+                    <h2 id="admin-traffic-trend-title">{trendTitle}</h2>
+                    <TrafficHelp label={trendTitle}>
                         <p>
                             {features
-                                ? "所选范围的七项关键操作日趋势，不随来源筛选；点击图例显隐，未知日保留断点，历史不足不冒充完整采集。没有小时功能趋势。"
+                                ? "所选范围的七项关键操作按日统计。未知日保留断点；功能数据没有小时趋势，不受来源筛选影响。"
                                 : hourly
-                                  ? `服务器今日${today ? ` ${today.date}` : ""} · 当前小时进行中，未来小时不补零；不随日期或来源筛选。`
-                                  : "上海自然日 · 每日 UV 独立去重，不能相加作为区间 UV；会话也不能逐日累加。点击图例可单独显隐曲线。"}
+                                  ? "今日小时趋势按服务器上海时间统计，当前小时进行中，未来小时不补零。"
+                                  : "按上海自然日统计。每日 UV 和会话不能相加为范围总计，未知日保留断点。点击图例可切换曲线。"}
                         </p>
-                        <p>
-                            {hourly ? "今日" : "范围"}服务器更新时间：{(hourly ? today : overview) ? trafficEventTime((hourly ? today : overview)!.asOf) : "不可用"}
-                        </p>
-                    </div>
+                        {hasData ? (
+                            <p>
+                                活跃 {activePeriods} {hourly ? "小时" : "天"} · 峰值 {unknownPeriods > 0 && unknownPeriods === trendPoints.length ? "不可用" : count.format(peakValue)}。服务器更新时间 {trafficEventTime((hourly ? today : overview)!.asOf)}。
+                            </p>
+                        ) : null}
+                    </TrafficHelp>
+                    {(hourly ? todayUpdating : updating) ? (
+                        <span className="admin-traffic-section-pill" role="status">
+                            更新中…
+                        </span>
+                    ) : null}
                 </div>
                 <div className="admin-traffic-trend-controls">
-                    <div className="admin-traffic-toggle-group" role="group" aria-label="趋势时间粒度">
-                        <button
-                            type="button"
-                            aria-pressed={!hourly}
-                            onClick={() => {
-                                setGranularity("daily");
-                                setHoveredDate(null);
-                            }}
-                        >
-                            范围日趋势
-                        </button>
-                        <button
-                            type="button"
-                            aria-pressed={hourly}
-                            disabled={features}
-                            title={features ? "功能趋势仅提供范围日聚合" : undefined}
-                            onClick={() => {
-                                setGranularity("hourly");
-                                setHoveredDate(null);
-                            }}
-                        >
-                            今日小时
-                        </button>
-                    </div>
-                    <div className="admin-traffic-legend" role="group" aria-label="趋势图例筛选">
-                        {features ? (
-                            featureSeriesConfig.map((series) => (
-                                <button
-                                    key={series.key}
-                                    type="button"
-                                    className="admin-traffic-legend-btn"
-                                    data-series={series.key}
-                                    style={{ "--legend-color": series.color } as CSSProperties}
-                                    data-muted={Boolean(hiddenFeatures[series.key])}
-                                    aria-pressed={!hiddenFeatures[series.key]}
-                                    onClick={() => toggleFeatureSeries(series.key)}
-                                    onMouseEnter={() => setFocusedSeries(series.key)}
-                                    onMouseLeave={() => setFocusedSeries(null)}
-                                    onFocus={() => setFocusedSeries(series.key)}
-                                    onBlur={() => setFocusedSeries(null)}
-                                >
-                                    <i aria-hidden="true" />
-                                    <span>{siteTrafficActionLabels[series.key]}</span>
-                                    {series.dash ? <span aria-hidden="true">┄</span> : null}
-                                </button>
-                            ))
-                        ) : trendView === "visits" ? (
-                            visitSeriesConfig.map((series) => (
-                                <button
-                                    key={series.key}
-                                    type="button"
-                                    className="admin-traffic-legend-btn"
-                                    data-series={series.seriesTone}
-                                    data-muted={Boolean(hiddenSeries[series.key])}
-                                    aria-pressed={!hiddenSeries[series.key]}
-                                    onClick={() => toggleVisitSeries(series.key)}
-                                    onMouseEnter={() => setFocusedSeries(series.key)}
-                                    onMouseLeave={() => setFocusedSeries(null)}
-                                    onFocus={() => setFocusedSeries(series.key)}
-                                    onBlur={() => setFocusedSeries(null)}
-                                >
-                                    <i aria-hidden="true" />
-                                    <span>{series.label}</span>
-                                </button>
-                            ))
-                        ) : (
-                            <span className="admin-traffic-legend-btn" data-series="actions" data-static="true">
-                                <i aria-hidden="true" />
-                                <span>关键操作</span>
-                            </span>
-                        )}
-                    </div>
                     <div className="admin-traffic-toggle-group" role="group" aria-label="趋势视图">
                         <button type="button" aria-pressed={trendView === "visits"} onClick={() => setTrendView("visits")}>
-                            <Eye className="size-4" aria-hidden="true" />
                             访问
                         </button>
                         <button type="button" aria-pressed={trendView === "actions"} onClick={() => setTrendView("actions")}>
-                            <MousePointerClick className="size-4" aria-hidden="true" />
                             关键操作
                         </button>
-                        <button
-                            type="button"
-                            aria-pressed={features}
-                            onClick={() => {
-                                setTrendView("features");
-                                setHoveredDate(null);
-                            }}
-                        >
-                            <ChartNoAxesCombined className="size-4" aria-hidden="true" />
+                        <button type="button" aria-pressed={features} onClick={() => setTrendView("features")}>
                             功能使用
+                        </button>
+                    </div>
+                    <div className="admin-traffic-toggle-group" role="group" aria-label="趋势时间粒度">
+                        <button type="button" aria-pressed={!hourly} onClick={() => setGranularity("daily")}>
+                            范围日趋势
+                        </button>
+                        <button type="button" aria-pressed={hourly} disabled={features} title={features ? "功能趋势仅提供范围日聚合" : undefined} onClick={() => setGranularity("hourly")}>
+                            今日小时
                         </button>
                     </div>
                 </div>
             </div>
-            <div className="admin-traffic-chart" role="img" aria-label={`${trendTitle}${hourly ? "今日小时" : "每日"}折线图`}>
+            {unknownPeriods > 0 ? (
+                <p className="admin-traffic-trend-status" role="status">
+                    历史覆盖未知 {unknownPeriods} 天
+                </p>
+            ) : null}
+            <div className="admin-traffic-chart" role="img" aria-label={`${trendTitle}${hourly ? "今日小时" : "每日"}平滑曲线图`}>
                 {trendPoints.length ? (
                     <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                        <ComposedChart
-                            data={trendPoints}
-                            margin={{ top: 16, right: 22, bottom: 4, left: 0 }}
-                            onMouseMove={(state: unknown) => {
-                                const activeLabel = (state as { activeLabel?: unknown } | null)?.activeLabel;
-                                if (typeof activeLabel === "string") setHoveredDate(activeLabel);
-                            }}
-                            onMouseLeave={() => setHoveredDate(null)}
-                        >
+                        <ComposedChart data={trendPoints} margin={{ top: 12, right: 20, bottom: 4, left: 0 }}>
                             <defs>
                                 <linearGradient id={gradientId("pv")} x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%" stopColor="var(--admin-perf-accent-indigo)" stopOpacity={0.28} />
                                     <stop offset="55%" stopColor="var(--admin-perf-accent-indigo)" stopOpacity={0.09} />
                                     <stop offset="96%" stopColor="var(--admin-perf-accent-indigo)" stopOpacity={0} />
-                                </linearGradient>
-                                <linearGradient id={gradientId("uv")} x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stopColor="var(--admin-perf-accent-cyan)" stopOpacity={0.25} />
-                                    <stop offset="55%" stopColor="var(--admin-perf-accent-cyan)" stopOpacity={0.08} />
-                                    <stop offset="96%" stopColor="var(--admin-perf-accent-cyan)" stopOpacity={0} />
-                                </linearGradient>
-                                <linearGradient id={gradientId("visits")} x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stopColor="var(--admin-perf-accent-amber)" stopOpacity={0.24} />
-                                    <stop offset="55%" stopColor="var(--admin-perf-accent-amber)" stopOpacity={0.07} />
-                                    <stop offset="96%" stopColor="var(--admin-perf-accent-amber)" stopOpacity={0} />
                                 </linearGradient>
                                 <linearGradient id={gradientId("actions")} x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%" stopColor="var(--admin-perf-accent-violet)" stopOpacity={0.28} />
@@ -350,9 +236,9 @@ export function TrafficTrendChart({
                                     <stop offset="96%" stopColor="var(--admin-perf-accent-violet)" stopOpacity={0} />
                                 </linearGradient>
                             </defs>
-                            <CartesianGrid stroke="var(--admin-perf-grid-line)" strokeDasharray="3 4" vertical={false} />
+                            <CartesianGrid stroke="var(--admin-perf-grid-line)" vertical={false} />
                             <XAxis dataKey="date" tickFormatter={(value: string) => value.slice(hourly ? 11 : 5)} tick={{ fontSize: 12, fill: "var(--admin-text-muted)" }} stroke="var(--admin-divider)" tickLine={false} tickMargin={8} minTickGap={24} />
-                            <YAxis allowDecimals={false} width={44} tick={{ fontSize: 12, fill: "var(--admin-text-muted)" }} axisLine={false} tickLine={false} />
+                            <YAxis allowDecimals={false} width={28} tick={{ fontSize: 12, fill: "var(--admin-text-muted)" }} axisLine={false} tickLine={false} />
                             <ChartTooltip
                                 cursor={{ stroke: trendView === "visits" ? "var(--admin-perf-accent-indigo)" : "var(--admin-perf-accent-violet)", strokeWidth: 1.5, strokeDasharray: "4 4", strokeOpacity: 0.55 }}
                                 filterNull={false}
@@ -371,7 +257,7 @@ export function TrafficTrendChart({
                                             strokeDasharray={series.dash}
                                             strokeWidth={focusedSeries === series.key ? 3.2 : 2.4}
                                             strokeOpacity={focusedSeries && focusedSeries !== series.key ? 0.3 : 1}
-                                            dot={{ r: 3.5, stroke: "var(--admin-surface)", strokeWidth: 1.5, fill: series.color }}
+                                            dot={{ r: 3, stroke: series.color, strokeWidth: 1.5, fill: "var(--admin-surface)" }}
                                             activeDot={{ r: 6, stroke: "var(--admin-surface)", strokeWidth: 2, fill: series.color }}
                                             connectNulls={false}
                                             isAnimationActive={chartAnimated}
@@ -382,7 +268,7 @@ export function TrafficTrendChart({
                             ) : trendView === "visits" ? (
                                 <>
                                     {visitSeriesConfig
-                                        .filter((series) => !hiddenSeries[series.key])
+                                        .filter((series) => series.key === "pageViews" && !hiddenSeries[series.key])
                                         .map((series) => (
                                             <Area
                                                 key={series.key}
@@ -411,7 +297,7 @@ export function TrafficTrendChart({
                                                 stroke={series.color}
                                                 strokeWidth={focusedSeries === series.key ? 3.2 : series.width}
                                                 strokeOpacity={focusedSeries && focusedSeries !== series.key ? 0.3 : 1}
-                                                dot={{ r: 3.5, stroke: "var(--admin-surface)", strokeWidth: 1.5, fill: series.color }}
+                                                dot={{ r: 3, stroke: series.color, strokeWidth: 1.5, fill: "var(--admin-surface)" }}
                                                 activeDot={{ r: 6, stroke: "var(--admin-surface)", strokeWidth: 2, fill: series.color }}
                                                 connectNulls={false}
                                                 isAnimationActive={chartAnimated}
@@ -454,6 +340,54 @@ export function TrafficTrendChart({
                     </ResponsiveContainer>
                 ) : (
                     <AdminEmpty title={hourly ? todayEmptyTitle : emptyTitle} description={hasData ? "仅展示实际上线后采集的趋势，不补造历史。" : hourly ? "今日统计读取成功后显示，不使用范围数据补零。" : "趋势将在当前范围读取成功后显示。"} />
+                )}
+            </div>
+            <div className="admin-traffic-legend" role="group" aria-label="趋势图例筛选">
+                {features ? (
+                    featureSeriesConfig.map((series) => (
+                        <button
+                            key={series.key}
+                            type="button"
+                            className="admin-traffic-legend-btn"
+                            data-series={series.key}
+                            style={{ "--legend-color": series.color } as CSSProperties}
+                            data-muted={Boolean(hiddenFeatures[series.key])}
+                            aria-pressed={!hiddenFeatures[series.key]}
+                            onClick={() => toggleFeatureSeries(series.key)}
+                            onMouseEnter={() => setFocusedSeries(series.key)}
+                            onMouseLeave={() => setFocusedSeries(null)}
+                            onFocus={() => setFocusedSeries(series.key)}
+                            onBlur={() => setFocusedSeries(null)}
+                        >
+                            <i aria-hidden="true" />
+                            <span>{siteTrafficActionLabels[series.key]}</span>
+                            {series.dash ? <span aria-hidden="true">┄</span> : null}
+                        </button>
+                    ))
+                ) : trendView === "visits" ? (
+                    visitSeriesConfig.map((series) => (
+                        <button
+                            key={series.key}
+                            type="button"
+                            className="admin-traffic-legend-btn"
+                            data-series={series.seriesTone}
+                            data-muted={Boolean(hiddenSeries[series.key])}
+                            aria-pressed={!hiddenSeries[series.key]}
+                            onClick={() => toggleVisitSeries(series.key)}
+                            onMouseEnter={() => setFocusedSeries(series.key)}
+                            onMouseLeave={() => setFocusedSeries(null)}
+                            onFocus={() => setFocusedSeries(series.key)}
+                            onBlur={() => setFocusedSeries(null)}
+                        >
+                            <i aria-hidden="true" />
+                            <span>{series.label}</span>
+                        </button>
+                    ))
+                ) : (
+                    <span className="admin-traffic-legend-btn" data-series="actions" data-static="true">
+                        <i aria-hidden="true" />
+                        <span>关键操作</span>
+                    </span>
                 )}
             </div>
         </section>

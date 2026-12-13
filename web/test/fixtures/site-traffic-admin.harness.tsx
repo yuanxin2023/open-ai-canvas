@@ -41,7 +41,7 @@ for (const [key, value] of Object.entries({
 const React = await import("react");
 const { act } = React;
 const { createRoot } = await import("react-dom/client");
-const { MemoryRouter } = await import("react-router");
+const { MemoryRouter, useLocation, useNavigate } = await import("react-router");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { App, ConfigProvider } = await import("antd");
 const downloads: Array<{ blob: Blob; fileName: string }> = [];
@@ -70,13 +70,15 @@ mock.module("recharts", () => ({
     ),
     ComposedChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => (
         <div data-chart="traffic" data-points={JSON.stringify(data)}>
-            {children}
+            {React.Children.map(children, (child) => (React.isValidElement(child) && child.type === "defs" ? <svg aria-hidden="true">{child}</svg> : child))}
         </div>
     ),
     Area: ({ dataKey, isAnimationActive, connectNulls }: { dataKey: unknown; isAnimationActive: boolean; connectNulls: boolean }) => (
         <span data-area={typeof dataKey === "string" ? dataKey : "fn"} data-animated={String(isAnimationActive)} data-connect-nulls={String(connectNulls)} />
     ),
-    Line: ({ dataKey, isAnimationActive, connectNulls }: { dataKey: string; isAnimationActive: boolean; connectNulls: boolean }) => <span data-line={dataKey} data-animated={String(isAnimationActive)} data-connect-nulls={String(connectNulls)} />,
+    Line: ({ dataKey, isAnimationActive, connectNulls, type }: { dataKey: string; isAnimationActive: boolean; connectNulls: boolean; type: string }) => (
+        <span data-curve={type} data-line={dataKey} data-animated={String(isAnimationActive)} data-connect-nulls={String(connectNulls)} />
+    ),
     CartesianGrid: () => null,
     XAxis: () => null,
     YAxis: () => null,
@@ -249,16 +251,34 @@ async function settle() {
             await new Promise((resolve) => setTimeout(resolve, 0));
         });
 }
-async function render(contents: React.ReactNode = <TrafficPage />) {
+function HistoryControls() {
+    const navigate = useNavigate();
+    const location = useLocation();
+    return (
+        <div hidden>
+            <output data-test-location>{location.search}</output>
+            <button type="button" onClick={() => navigate(-1)}>
+                测试后退
+            </button>
+            <button type="button" onClick={() => navigate(1)}>
+                测试前进
+            </button>
+        </div>
+    );
+}
+async function render(contents: React.ReactNode = <TrafficPage />, initialEntry = "/admin/traffic") {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
     await act(async () => {
         root!.render(
-            <ConfigProvider wave={{ disabled: true }} theme={{ token: { motion: false } }} button={{ autoInsertSpace: false }}>
+            <ConfigProvider getPopupContainer={() => host} wave={{ disabled: true }} theme={{ token: { motion: false } }} button={{ autoInsertSpace: false }}>
                 <App>
                     <QueryClientProvider client={client}>
-                        <MemoryRouter initialEntries={["/admin/traffic"]}>{contents}</MemoryRouter>
+                        <MemoryRouter initialEntries={[initialEntry]}>
+                            <HistoryControls />
+                            {contents}
+                        </MemoryRouter>
                     </QueryClientProvider>
                 </App>
             </ConfigProvider>,
@@ -275,11 +295,12 @@ async function unmount() {
     host?.remove();
 }
 function button(label: string, scope: ParentNode = host) {
-    const target = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((node) => node.textContent?.trim() === label);
+    const target = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((node) => node.textContent?.trim() === label || node.getAttribute("aria-label") === label);
     expect(target).toBeDefined();
     return target!;
 }
 async function click(label: string, scope: ParentNode = host) {
+    if (label !== "导出 CSV" && label.endsWith(" CSV") && button("导出 CSV").getAttribute("aria-expanded") !== "true") await click("导出 CSV");
     const target = button(label, scope);
     expect(target.disabled).toBe(false);
     await act(async () => {
@@ -288,6 +309,7 @@ async function click(label: string, scope: ParentNode = host) {
     await settle();
 }
 async function type(label: string, value: string) {
+    if (button("自定义日期范围").getAttribute("aria-expanded") !== "true") await click("自定义日期范围");
     const target = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
     expect(target).not.toBeNull();
     await act(async () => {
@@ -365,6 +387,7 @@ test("真实页从共享client读取上海日期，范围UV直接使用服务端
     expect(host.textContent).toContain("这不是准确启用时间");
     expect(host.querySelector("details")?.open).toBe(false);
     expect(host.textContent).toContain("DNT / GPC");
+    await click("导出 CSV");
     expect(host.querySelectorAll('[aria-label="导出当前成功快照 CSV"] button')).toHaveLength(3);
     for (const node of host.querySelectorAll<HTMLButtonElement>('[aria-label="导出当前成功快照 CSV"] button')) expect(node.disabled).toBe(false);
 });
@@ -408,6 +431,7 @@ test("两类趋势独立切换，只有对应曲线，真实零趋势仍绘制�
     expect(button("关键操作", host.querySelector('[aria-label="趋势视图"]')!).getAttribute("aria-pressed")).toBe("true");
     for (const line of host.querySelectorAll("[data-line]")) {
         expect(line.getAttribute("data-animated")).toBe("true");
+        expect(line.getAttribute("data-curve")).toBe("monotone");
         expect(line.getAttribute("data-connect-nulls")).toBe("false");
     }
     expect(overviewCalls()).toHaveLength(1);
@@ -466,7 +490,7 @@ test("换范围取消旧请求，迟到旧范围不会替换当前结果", async
         pending.resolve(response(old));
     });
     await settle();
-    expect(host.textContent).toContain("统计范围：2026-10-13 至 2026-11-11");
+    expect(button("自定义日期范围").textContent).toContain("2026-10-13 – 2026-11-11");
     expect(JSON.parse(host.querySelector("[data-chart]")!.getAttribute("data-points")!)[0].date).toBe("2026-10-13");
 });
 
@@ -523,18 +547,15 @@ test("四KPI等时段比较显示上期/绝对变化/增长，零基数不编百
     expect(comparisons[1]).not.toContain("%");
     expect(comparisons[2]).toContain("变化 -5增长 -50.0%");
     expect(comparisons[3]).toContain("变化 0增长 0.0%");
-    expect(host.textContent).toContain("等时段比较");
-    expect(host.textContent).toContain("含今日按已过去时长截取");
+    await click("统计日期与快照说明");
+    expect(host.textContent).toContain("含今日时按已过去时长截取");
 });
 
 test("比较不足/保留窗外不编0或百分比，零分母参与度明确暂无访问会话", async () => {
     patch = { engagement: { visits: 0, engagedVisits: 0, rate: null } };
     await render();
     expect(host.querySelector("#admin-traffic-engagement-title")!.closest("article")!.textContent).toContain("暂无访问会话");
-    for (const node of host.querySelectorAll(".admin-traffic-comparison")) {
-        expect(node.textContent).toBe("历史不足，暂不可比");
-        expect(node.textContent).not.toContain("%");
-    }
+    expect(host.querySelector(".admin-traffic-anomaly-status")?.textContent).toBe("历史不足，暂不可比");
     reply = (config) => {
         const result = response(config);
         result.data.data.comparison = { ...result.data.data.comparison, status: "outside_retention", kpi: null };
@@ -542,7 +563,7 @@ test("比较不足/保留窗外不编0或百分比，零分母参与度明确暂
         return result;
     };
     await click("刷新");
-    expect(host.querySelector(".admin-traffic-comparison")!.textContent).toBe("上期超出保留窗口，暂不可比");
+    expect(host.querySelector(".admin-traffic-anomaly-status")!.textContent).toBe("上期超出保留窗口，暂不可比");
     expect(host.textContent).not.toMatch(/NaN|Infinity/);
 });
 
@@ -561,6 +582,7 @@ test("今日小时与访问/操作正交，使用服务端今天且不随日期�
     expect(points).toHaveLength(1);
     expect(points[0]).toMatchObject({ date: "2026-11-12 00:00", hour: 0, partial: true, pageViews: 7 });
     expect(host.textContent).toContain("进行中");
+    await click("近 5 分钟活跃访客说明");
     expect(host.textContent).toContain("非准确在线人数");
     expect(host.textContent).toContain("2026-11-12 00:02");
     await click("关键操作", host.querySelector('[aria-label="趋势视图"]')!);
@@ -577,7 +599,7 @@ test("今日小时与访问/操作正交，使用服务端今天且不随日期�
     await click("PV 浏览量", host.querySelector('[aria-label="趋势图例筛选"]')!);
     expect(lines()).toEqual(["visitors", "visits"]);
     await click("UV 访客", host.querySelector('[aria-label="趋势图例筛选"]')!);
-    await click("会话", host.querySelector('[aria-label="趋势图例筛选"]')!);
+    await click("访问次数", host.querySelector('[aria-label="趋势图例筛选"]')!);
     expect(lines()).toEqual(["visits"]);
 });
 
@@ -603,7 +625,7 @@ test("近期失败清空旧活跃值/小时图但不影响范围；范围失败�
     expect(host.querySelector("[data-chart]")).toBeNull();
 });
 
-test("每日明细默认收起，复用日趋势前端分页并标记早期零值历史覆盖未知", async () => {
+test("每日明细进入即展示倒序表，前端分页并标记进行中和早期历史未知", async () => {
     reply = (config) => {
         const result = response(config);
         const start = Date.parse(`${config.params.from}T00:00:00Z`);
@@ -613,20 +635,21 @@ test("每日明细默认收起，复用日趋势前端分页并标记早期零�
     };
     await render();
     await click("30 天");
-    const daily = host.querySelector<HTMLDetailsElement>('[aria-label="每日明细"]')!;
-    expect(daily.open).toBe(false);
+    expect(host.querySelector(".admin-traffic-daily")).toBeNull();
+    await click("每日明细");
+    const daily = host.querySelector(".admin-traffic-daily")!;
     expect(daily.querySelectorAll("tbody .ant-table-row")).toHaveLength(10);
-    expect(daily.querySelector("tbody .ant-table-row")!.textContent).toContain("2026-10-13历史覆盖未知");
+    expect(daily.querySelector("tbody .ant-table-row")!.textContent).toContain("2026-11-11进行中");
     const before = calls.length;
     await act(async () => {
         daily.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!.click();
     });
     await settle();
-    expect(daily.querySelector("tbody .ant-table-row")!.textContent).toContain("2026-10-23");
+    expect(daily.querySelector("tbody .ant-table-row")!.textContent).toContain("2026-11-01历史覆盖未知");
     expect(daily.querySelectorAll("tbody .ant-table-row")).toHaveLength(10);
     expect(calls).toHaveLength(before);
+    await click("总览");
     expect(kpis()).toEqual(["9", "17", "5", "4"]);
-    expect(daily.textContent).toContain("会话不能累计冒充范围总计");
 });
 
 test("动态默认关闭，统一15s单飞并保留背景快照，隐藏及卸载取消两路请求", async () => {
@@ -724,9 +747,11 @@ test("热力图固定168格，真零/未知/无窗口分开且键盘提示包含
         const zero = result.data.data.insights.heatmap.find((cell: SiteTrafficHeatmapCell) => cell.hours > 0 && !cell.partial)!;
         zero.historyStatus = "retained";
         zero.pageViews = 0;
+        result.data.data.insights.heatmap.reverse();
         return result;
     };
     await render();
+    await click("时段热力图");
     const panel = host.querySelector(".admin-traffic-heatmap")!;
     const cells = panel.querySelectorAll<HTMLButtonElement>(".admin-traffic-heatmap-cell");
     expect(cells).toHaveLength(168);
@@ -754,6 +779,9 @@ test("热力图固定168格，真零/未知/无窗口分开且键盘提示包含
     expect(panel.querySelector('[role="tooltip"]')!.textContent).toContain("不可用，不视作 0");
     expect(calls).toHaveLength(before);
     expect(panel.querySelector('[role="region"]')!.getAttribute("tabindex")).toBe("0");
+    const index = Number(unknown.dataset.index);
+    await act(async () => unknown.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Home", bubbles: true })));
+    expect(document.activeElement).toBe(cells[index - (index % 24)]);
 });
 
 test("七项功能日趋势保留未知断点、图例与减少动画，切回原视图仍是独立今日小时", async () => {
@@ -890,13 +918,13 @@ test("深度紧凑分布固定三档并用自己的会话分母，零分母不�
         return result;
     };
     await render();
+    await click("访问深度");
     const panel = host.querySelector(".admin-traffic-depth")!;
-    expect(panel.textContent).toContain("分布内 10 个访问会话");
-    expect(panel.textContent).toContain("不是独立页数或跳出率");
+    expect(panel.textContent).toContain("10纳入分布的会话");
     expect(panel.querySelectorAll("li")).toHaveLength(3);
-    expect(Array.from(panel.querySelectorAll("li strong")).map((node) => node.textContent)).toEqual(["1 PV", "2–3 PV", "4+ PV"]);
-    expect(Array.from(panel.querySelectorAll<HTMLElement>(".admin-traffic-depth-bar span")).map((node) => node.style.width)).toEqual(["40%", "30%", "30%"]);
-    expect(kpis()).toHaveLength(4);
+    expect(Array.from(panel.querySelectorAll("li strong")).map((node) => node.textContent)).toEqual(["1 次 PV", "2–3 次 PV", "4 次及以上 PV"]);
+    expect(Array.from(panel.querySelectorAll<HTMLElement>(".admin-traffic-depth-bar i")).map((node) => node.style.width)).toEqual(["40%", "30%", "30%"]);
+    expect(kpis()).toHaveLength(0);
     reply = (config) => {
         const result = response(config);
         result.data.data.insights.depth = {
@@ -940,7 +968,8 @@ test("三类CSV点击捕获成功快照，每日导出全部日期且来源仅�
     await render();
     await click("30 天");
     await selectSource(siteTrafficPageLabels.create);
-    const daily = host.querySelector('[aria-label="每日明细"]')!;
+    await click("每日明细");
+    const daily = host.querySelector(".admin-traffic-daily")!;
     await act(async () => {
         daily.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!.click();
     });
@@ -965,17 +994,17 @@ test("CSV未成功/错误/无效日期禁用，刷新可导成功旧快照带asO
     const pending = deferred<AxiosResponse>();
     reply = () => pending.promise;
     await render();
-    const exportButtons = () => Array.from(host.querySelectorAll<HTMLButtonElement>('[aria-label="导出当前成功快照 CSV"] button'));
-    expect(exportButtons().every((node) => node.disabled)).toBe(true);
+    const exportButton = () => button("导出 CSV");
+    expect(exportButton().disabled).toBe(true);
     await act(async () => {
         pending.resolve(response(overviewCalls()[0]!));
     });
     await settle();
-    expect(exportButtons().every((node) => !node.disabled)).toBe(true);
+    expect(!exportButton().disabled).toBe(true);
     const refreshing = deferred<AxiosResponse>();
     reply = () => refreshing.promise;
     await click("刷新");
-    expect(exportButtons().every((node) => !node.disabled)).toBe(true);
+    expect(!exportButton().disabled).toBe(true);
     await click("每日明细 CSV");
     expect((await downloadedCsv(0))[0]!.asOf).toBe(new Date(NOW).toISOString());
     const newer = response(overviewCalls().at(-1)!);
@@ -988,16 +1017,40 @@ test("CSV未成功/错误/无效日期禁用，刷新可导成功旧快照带asO
     expect((await downloadedCsv(0))[0]!.pageViews).toBe("7");
     code = 1;
     reply = response;
+    await click("时段热力图");
     await click("刷新");
-    expect(exportButtons().every((node) => node.disabled)).toBe(true);
+    expect(exportButton().disabled).toBe(true);
     expect(host.querySelector(".admin-traffic-heatmap-cell")).toBeNull();
     code = 0;
     await click("重试");
     await type("访问统计开始日期", "2025-11-11");
-    expect(exportButtons().every((node) => node.disabled)).toBe(true);
+    expect(exportButton().disabled).toBe(true);
     await click("应用日期");
-    expect(exportButtons().every((node) => node.disabled)).toBe(true);
+    expect(exportButton().disabled).toBe(true);
     expect(downloads).toHaveLength(1);
 });
 
 registerTrafficOperationsCases({ host: () => host, requestCount: () => calls.length, render, click, selectSource });
+
+test("七视图直达、键盘切换与浏览历史共用已应用日期和成功快照", async () => {
+    await render(<TrafficPage />, "/admin/traffic?view=depth&origin=test");
+    expect(host.querySelector('[aria-selected="true"]')?.textContent).toBe("访问深度");
+    expect(host.querySelector("#admin-traffic-depth-title")).not.toBeNull();
+    await click("30 天");
+    const before = calls.length;
+    const nextTab = host.querySelector('[aria-selected="true"]')!;
+    await act(async () => nextTab.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    await settle();
+    expect(host.querySelector('[aria-selected="true"]')?.textContent).toBe("时段热力图");
+    expect(host.querySelector("[data-test-location]")?.textContent).toBe("?view=heatmap&origin=test");
+    await click("每日明细");
+    await click("测试后退");
+    expect(host.querySelector("#admin-traffic-heatmap-title")).not.toBeNull();
+    await click("测试前进");
+    expect(host.querySelector("#admin-traffic-daily-title")).not.toBeNull();
+    for (const tab of ["会话首末观察页", "相邻观察路径", "创作意图漏斗", "总览"]) await click(tab);
+    expect(host.querySelector("[data-test-location]")?.textContent).toBe("?origin=test");
+    expect(host.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
+    expect(button("自定义日期范围").textContent).toContain("2026-10-13 – 2026-11-11");
+    expect(calls).toHaveLength(before);
+});

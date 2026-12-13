@@ -80,7 +80,7 @@ test("页面私有样式无普通卡片装饰边框，复用既有admin token并
     for (const match of css.matchAll(/box-shadow:\s*([^;]+);/g)) expect(match[1]!.trim()).toBe("none");
     expect(css).toContain("@media (max-width: 640px)");
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
-    expect(css).toContain("height: calc(var(--admin-space) * 35)");
+    expect(css).toContain("height: clamp(13rem, 18vw, 18rem)");
     expect(css).toContain("overflow: hidden");
 });
 
@@ -94,7 +94,7 @@ test("五项扩展局限本页，热力图键盘/范围边界、七功能断点�
     expect(csv.split("\n").length).toBeLessThan(500);
     expect(page).toContain("<TrafficHeatmap cells={data?.insights.heatmap}");
     expect(heatmap).toContain("aria-describedby={tooltipId}");
-    expect(heatmap).toContain("onFocus={() => setActiveKey(key)}");
+    expect(heatmap).toContain("onKeyDown={(event) => moveFocus(event, cellIndex)}");
     expect(heatmap).toContain("cell.pageViews === null");
     expect(heatmap).toContain("outside_range");
     expect(chart).toContain("dataKey={`features.${series.key}`}");
@@ -113,24 +113,23 @@ test("五项扩展局限本页，热力图键盘/范围边界、七功能断点�
     expect(css).toContain("admin-traffic-heatmap-cell, .admin-traffic-heatmap-scroll):focus-visible");
 });
 
-test("运营分析只展示原概览数据，五项帮助/原生折叠/局部样式及无新副作用保持", async () => {
+test("运营分析从共享概览读取，按独立视图显示并复用局部说明", async () => {
     const page = await Bun.file(new URL("../src/pages/admin/traffic/traffic-page.tsx", import.meta.url)).text();
     const operations = await Bun.file(new URL("../src/pages/admin/traffic/traffic-operations.tsx", import.meta.url)).text();
     const journeys = await Bun.file(new URL("../src/pages/admin/traffic/traffic-journeys.tsx", import.meta.url)).text();
     const css = await Bun.file(new URL("../src/pages/admin/traffic/traffic-operations.css", import.meta.url)).text();
     const tokens = await Bun.file(new URL("../src/pages/admin/theme/admin-tokens.css", import.meta.url)).text();
     const pageCss = await Bun.file(new URL("../src/pages/admin/traffic/traffic-page.css", import.meta.url)).text();
-    expect(page).toMatch(/<TrafficOperations\s+data=\{data\?\.insights\.operations\}/);
-    expect(page).toMatch(/<TrafficJourneys\s+data=\{data\?\.insights\.operations\}/);
+    expect(page).toContain("data: data?.insights.operations");
+    for (const component of ["TrafficVisitorMix", "TrafficEndpoints", "TrafficPaths", "TrafficFunnel", "TrafficAnomalies"]) expect(page).toContain(`<${component} {...operationsProps}`);
     for (const source of [operations, journeys]) {
         expect(source.split("\n").length).toBeLessThan(500);
         expect(source).not.toMatch(/useQuery|setInterval|fetch\(|localStorage|createTrafficCsv/);
-        expect(source).toContain("口径与运营建议");
-        expect(source).toContain("运营帮助：");
+        expect(source).toContain("<TrafficHelp");
+        expect(source).not.toContain("<details");
     }
     expect(journeys).toContain('aria-pressed={endpoint === "first"}');
     expect(journeys).toContain('aria-pressed={endpoint === "last"}');
-    expect((operations + journeys).match(/<details /g)).toHaveLength(5);
     const definitions = new Set([...(tokens + pageCss).matchAll(/(--admin-[\w-]+)\s*:/g)].map((match) => match[1]));
     for (const match of (pageCss + css).matchAll(/var\((--admin-[\w-]+)\)/g)) expect(definitions.has(match[1]!)).toBe(true);
     expect(css).toContain("@media (max-width: 640px)");

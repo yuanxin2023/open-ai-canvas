@@ -360,6 +360,7 @@ function AdminShellLayout() {
 
 export function AdminPageFrame({
     title,
+    titleSuffix,
     description,
     actions,
     back,
@@ -368,6 +369,7 @@ export function AdminPageFrame({
     children,
 }: {
     title: string;
+    titleSuffix?: ReactNode;
     description?: ReactNode;
     actions?: ReactNode;
     back?: { label: string; onClick: () => void };
@@ -407,6 +409,7 @@ export function AdminPageFrame({
                                     </>
                                 ) : null}
                                 <h1 className="admin-page-title truncate">{title}</h1>
+                                {titleSuffix}
                             </nav>
                             {description ? <p className="admin-page-description">{description}</p> : null}
                         </div>
