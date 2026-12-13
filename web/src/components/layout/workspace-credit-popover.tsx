@@ -1,5 +1,5 @@
-import { Button, ConfigProvider, Input, Popover } from "antd";
-import { ArrowRight, Coins, CreditCard, Gift, Info, LockKeyhole, Sparkles, X } from "lucide-react";
+import { Button, ConfigProvider, Input, Popover, type PopoverProps } from "antd";
+import { ArrowRight, CreditCard, Gift, Info, Sparkles, X } from "lucide-react";
 import { cloneElement, useEffect, useState, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,11 +14,11 @@ import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 const HOVER_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 const workspaceCreditTheme = getWorkspaceAntThemeConfig();
 
-function CreditInfo({ label, open, onOpenChange, children }: { label: string; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
+function CreditInfo({ label, open, onOpenChange, children, placement = "bottomRight" }: { label: string; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode; placement?: PopoverProps["placement"] }) {
     return (
         <Popover
             trigger={["hover", "focus", "click"]}
-            placement="bottomRight"
+            placement={placement}
             align={{ overflow: { adjustX: true, adjustY: true, shiftX: true } }}
             rootClassName="workspace-credit-help-popover"
             getPopupContainer={(anchor) => anchor.closest<HTMLElement>(".workspace-credit-panel") || document.body}
@@ -40,14 +40,15 @@ function CreditInfo({ label, open, onOpenChange, children }: { label: string; op
 export function WorkspaceCreditPopover({ userId, variant, trigger = "hover", children }: { userId: string; variant?: "topbar"; trigger?: "hover" | "click"; children?: ReactElement<ButtonHTMLAttributes<HTMLButtonElement>> }) {
     const { t } = useTranslation();
     const topbar = variant === "topbar";
-    const { availableMicrocredits, reservedMicrocredits, policy } = useWalletBalance(userId);
+    const { availableMicrocredits, reservedMicrocredits, checkinAvailableMicrocredits, policy } = useWalletBalance(userId);
     const [open, setOpen] = useState(false);
-    const [activeInfo, setActiveInfo] = useState<"frozen" | "daily" | null>(null);
+    const [activeInfo, setActiveInfo] = useState<"available" | "frozen" | "daily" | "checkin" | null>(null);
     const popoverRef = usePopoverAnchorAlign(open);
     const [canHover, setCanHover] = useState(() => typeof window !== "undefined" && window.matchMedia(HOVER_POINTER_QUERY).matches);
     const { code, setCode, normalizedCode, redeeming, redeem } = useCreditRedemption(userId);
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits);
     const frozenBalance = reservedMicrocredits === null ? "--" : formatCredits(reservedMicrocredits);
+    const checkinBalance = checkinAvailableMicrocredits === null ? "--" : formatCredits(checkinAvailableMicrocredits, 2);
     const dailyBonus = policy === null ? "--" : formatCredits(policy.checkinBonusMicrocredits, 2);
     useEffect(() => {
         const media = window.matchMedia(HOVER_POINTER_QUERY);
@@ -102,17 +103,31 @@ export function WorkspaceCreditPopover({ userId, variant, trigger = "hover", chi
                         <div className="workspace-credit-summary">
                             <div className="workspace-credit-summary-item" aria-label={`可用积分 ${balance}`}>
                                 <span>
-                                    <Coins aria-hidden />
                                     可用积分
+                                    <CreditInfo label="可用积分说明" open={open && activeInfo === "available"} onOpenChange={(next) => setActiveInfo((current) => (next ? "available" : current === "available" ? null : current))}>
+                                        <p>包含充值、兑换积分和签到积分。</p>
+                                    </CreditInfo>
                                 </span>
                                 <strong>{balance}</strong>
                             </div>
+                            <div className="workspace-credit-summary-item" aria-label={`签到积分 ${checkinBalance}`}>
+                                <span>
+                                    签到积分
+                                    <CreditInfo label="签到积分余额说明" open={open && activeInfo === "checkin"} onOpenChange={(next) => setActiveInfo((current) => (next ? "checkin" : current === "checkin" ? null : current))}>
+                                        <p>执行生成任务会优先扣除签到积分。</p>
+                                    </CreditInfo>
+                                </span>
+                                <strong>{checkinBalance}</strong>
+                            </div>
                             <div className="workspace-credit-summary-item workspace-credit-summary-frozen" aria-label={`冻结积分 ${frozenBalance}`}>
                                 <span>
-                                    <LockKeyhole aria-hidden />
                                     冻结积分
-                                    <CreditInfo label="冻结积分说明" open={open && activeInfo === "frozen"} onOpenChange={(next) => setActiveInfo((current) => (next ? "frozen" : current === "frozen" ? null : current))}>
-                                        <p>生图失败后积分冻结，管理员审核后释放。</p>
+                                    <CreditInfo label="冻结积分说明" placement="right" open={open && activeInfo === "frozen"} onOpenChange={(next) => setActiveInfo((current) => (next ? "frozen" : current === "frozen" ? null : current))}>
+                                        <p>
+                                            生图失败后积分冻结，
+                                            <br />
+                                            管理员审核后释放。
+                                        </p>
                                     </CreditInfo>
                                 </span>
                                 <strong>{frozenBalance}</strong>

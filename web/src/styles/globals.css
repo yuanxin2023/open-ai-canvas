@@ -2725,7 +2725,7 @@
 
     .workspace-credit-summary {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         padding: var(--space-2) 0;
         background: var(--credit-surface);
         border-radius: var(--r-lg);
@@ -2734,7 +2734,7 @@
     .workspace-credit-summary-item {
         display: grid;
         gap: var(--space-1);
-        padding-inline: var(--space-3);
+        padding-inline: var(--space-2);
         color: var(--credit-ink);
         min-width: 0;
     }
@@ -2742,7 +2742,8 @@
     .workspace-credit-summary-item > span {
         display: flex;
         align-items: center;
-        gap: var(--space-2);
+        gap: var(--space-1);
+        white-space: nowrap;
         color: var(--credit-muted);
         font-size: var(--fs-caption);
     }
@@ -2755,8 +2756,11 @@
         overflow-wrap: anywhere;
     }
 
-    .workspace-credit-summary-frozen {
+    .workspace-credit-summary-item + .workspace-credit-summary-item {
         border-inline-start: 1px solid var(--credit-divider);
+    }
+
+    .workspace-credit-summary-frozen {
         color: var(--credit-muted);
     }
 
@@ -2830,7 +2834,8 @@
     }
 
     .workspace-credit-popover .workspace-credit-help-popover .ant-popover-container {
-        width: min(260px, calc(100vw - 32px)) !important;
+        width: max-content !important;
+        max-width: min(260px, calc(100vw - 32px));
         padding: var(--space-3) !important;
         border-radius: var(--r-lg) !important;
     }
@@ -2839,6 +2844,7 @@
         color: var(--text-secondary);
         font-size: var(--fs-caption);
         line-height: 1.6;
+        overflow-wrap: anywhere;
     }
 
     .workspace-credit-help-content p {

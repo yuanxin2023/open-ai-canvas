@@ -18,6 +18,7 @@ const ledgerTitleKeys = {
     signup_bonus: "account.wallet.ledger.signupBonus",
     team_transfer: "account.wallet.ledger.teamTransfer",
     checkin_bonus: "account.wallet.ledger.checkinBonus",
+    checkin_expire: "account.wallet.ledger.checkinExpire",
 } satisfies Record<WalletCreditEntry["type"], string>;
 
 export function WalletHistoryRow({ entry }: { entry: WalletHistoryEntry }) {

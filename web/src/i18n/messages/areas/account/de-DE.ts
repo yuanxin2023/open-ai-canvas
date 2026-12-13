@@ -250,6 +250,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
             adminAdjustment: "Admin-Anpassung",
             signupBonus: "Registrierungsbonus",
             teamTransfer: "Team-Guthabentransfer",
+            checkinExpire: "Check-in-Guthaben abgelaufen",
             checkinBonus: "Anmeldebonus",
             actualCharge: "Tatsächliche Kosten: {{amount}} Credits",
             releasedDetail: "Ursprünglich {{reserved}} reserviert; die ungenutzten {{released}} wurden freigegeben.",

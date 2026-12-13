@@ -61,7 +61,7 @@ func (r *Repository) WalletHistory(userID string, entryType string, limit int, o
 		}, model.CreditLedgerTeamTransfer)
 		orders = orders.Where("1 = 0")
 	case "expenses":
-		ledger = ledger.Where("(type IN ? OR (type = ? AND amount_microcredits < 0))", []model.CreditLedgerType{model.CreditLedgerConsume, model.CreditLedgerRefund}, model.CreditLedgerTeamTransfer)
+		ledger = ledger.Where("(type IN ? OR (type = ? AND amount_microcredits < 0))", []model.CreditLedgerType{model.CreditLedgerConsume, model.CreditLedgerRefund, checkinExpirationType}, model.CreditLedgerTeamTransfer)
 	case "consume":
 		ledger = ledger.Where("type = ?", model.CreditLedgerConsume)
 		orders = orders.Where("status = ?", model.BillingStatusSettled)

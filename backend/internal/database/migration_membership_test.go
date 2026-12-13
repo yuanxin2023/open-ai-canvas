@@ -15,6 +15,7 @@ func createPreMembershipTables(t *testing.T, db *gorm.DB) {
 		"CREATE TABLE users (id text PRIMARY KEY,user_group text)",
 		"CREATE TABLE topup_products (id text PRIMARY KEY,kind text)",
 		"CREATE TABLE payment_orders (id text PRIMARY KEY,product_kind text,credits_microcredits bigint)",
+		"CREATE TABLE credit_ledger_entries (id text PRIMARY KEY,amount_microcredits bigint)",
 	} {
 		if err := db.Exec(sql).Error; err != nil {
 			t.Fatal(err)

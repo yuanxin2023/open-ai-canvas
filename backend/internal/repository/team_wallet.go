@@ -198,6 +198,15 @@ func (r *Repository) transferTeamCredits(transfer model.CreditTransfer) (*TeamCr
 			return nil, err
 		}
 	}
+	var source model.CreditAccount
+	if err := r.db.First(&source, "id = ?", transfer.SourceAccountID).Error; err != nil {
+		return nil, err
+	}
+	if source.Kind == model.CreditAccountPersonal {
+		if err := requirePermanentCredits(r.db, source.UserID, transfer.AmountMicrocredits); err != nil {
+			return nil, err
+		}
+	}
 	if err := r.db.Create(&transfer).Error; err != nil {
 		return nil, err
 	}

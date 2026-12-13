@@ -371,6 +371,12 @@ SQLite 写事务与 PostgreSQL 行锁串行化同一对话的修订检查；读�
 
 历史 Schema 92 `storage_products` 及其校验信息保留。`topup_products`、`payment_orders` 的 `kind` / `product_kind`、`storage_bytes`、`storage_duration_days` 列，以及 `user_storage_grants`、`user_storage_states` 表不删除；存储字段不再作为商品和订单响应权益返回，扩容表仅留作历史与迁移。
 
+附属账本第 7 项 `product_deletion` 为 `topup_products` 增加可空、带索引的 `deleted_at`。删除积分商品时在商品行锁内设置时间、关闭销售并原子记录管理员审计；后台和购买列表排除已删除商品，旧编辑入口不能恢复商品，新下单在锁内再次拒绝。内部订单查询保留原商品，用于库存释放、迟到支付及历史履约；不删除订单、积分或签到权益。会员卡使用独立配置入口停用。升级需先备份并在副本迁移核对。
+
+附属账本第 8 项 `checkin_credit_expiration` 为商品和支付订单增加 `checkin_credit_expiry_days`（默认 0，永久有效，最多 3650 天）；订单快照不因商品编辑而变化。积分流水增加 `checkin_expires_at`（可空、带索引）、`checkin_remaining_microcredits`（默认 0）和 `checkin_allocations`（默认 `{}` 的内部 JSON，按计费订单记录预留与已消费额度）。仅新领取的限时签到奖励写入到期时间；历史流水保持永久有效。
+
+限时签到积分在通用积分消费中优先按最早到期顺序使用，保留原有图片/视频专享积分的优先规则。账户行锁串行化发放、扣减、预留、退款与过期；任务预留部分可继续结算，退回未用部分沿用原期限，到期则立即清除。每分钟批量清理，余额读取和计费写入也检查过期，扣除未用部分并新增 `checkin_expire` 流水，不删除原奖励流水、不扣充值余额。个人转团队、模块管理员生成兑换码仅可使用永久积分，防止限时奖励转为永久余额。
+
 Schema 113 `storage_grants_to_user_quota` 在事务内处理迁移时仍有效的管理员赠送：将原生效文件额度加有效赠送容量，写入 `user_resource_quotas.overrides_json.storedFileGB`。保留其他覆盖项、全局值和原更新人；转换后额度不再到期。写入 `storage_grants.migrate_to_quota` 系统审计，记录前后覆盖、基础与最终额度和赠送 ID；固定审计 ID 防止重复折入，不伪造管理员身份，不修改赠送历史。
 
 会员模块使用独立的 `yingce_schema_migrations` 第 5 项 `membership_cards`。新增 `topup_products.membership_days/membership_group`，会员商品类型为 `membership`；`payment_orders` 保存相同字段并在到账时写入 `membership_starts_at/membership_ends_at`。生效区间包含起点、不含终点。按用户行锁顺延时段，更新 `users.membership_until`（最后一个已购时段的终点），以 `membership_bonus` 记赠分，与支付终态同事务提交。历史用户的期限为空，`users.user_group` 始终保存基础组。开关使用 `system_settings.membership_sales`（键名，布尔 JSON 值）；缺省关闭。有关联卡、待发放订单或未到期时段的分组禁止删除。

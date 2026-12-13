@@ -250,6 +250,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
             adminAdjustment: "Ajustement administratif",
             signupBonus: "Récompense d’inscription",
             teamTransfer: "Transfert de crédits d’équipe",
+            checkinExpire: "Crédits de connexion expirés",
             checkinBonus: "Récompense de connexion",
             actualCharge: "Coût réel : {{amount}} crédits",
             releasedDetail: "Réservation initiale de {{reserved}} ; les {{released}} non utilisés ont été libérés.",

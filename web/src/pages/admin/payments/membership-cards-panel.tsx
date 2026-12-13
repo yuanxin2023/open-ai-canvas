@@ -5,7 +5,7 @@ import { getMembership, membershipTerms, saveMembershipCard, setMembershipSales,
 import type { TopupProduct, PaymentCurrency } from "@/services/api/payments";
 import { listMembershipGroups, type MembershipGroupChoice } from "@/services/api/membership";
 
-type Values = { price: number; currency: PaymentCurrency; membershipGroup: string; credits: number; enabled: boolean; dailyCheckin: number; checkinDays: number };
+type Values = { price: number; currency: PaymentCurrency; membershipGroup: string; credits: number; enabled: boolean; dailyCheckin: number; checkinDays: number; checkinCreditExpiryDays: number };
 
 function CardForm({ term, product, groups, defaultCurrency, reload }: { term: MembershipTerm; product?: TopupProduct; groups: MembershipGroupChoice[]; defaultCurrency: PaymentCurrency; reload: () => Promise<void> }) {
     const { message } = App.useApp();
@@ -21,6 +21,7 @@ function CardForm({ term, product, groups, defaultCurrency, reload }: { term: Me
                 creditsMicrocredits: Math.round(values.credits * 1_000_000),
                 dailyCheckinMicrocredits: Math.round(values.dailyCheckin * 1_000_000),
                 checkinDurationDays: values.dailyCheckin > 0 ? values.checkinDays : 0,
+                checkinCreditExpiryDays: values.dailyCheckin > 0 ? values.checkinCreditExpiryDays : 0,
             });
             await reload();
             message.success(`${membershipTerms[term]}已保存`);
@@ -47,6 +48,7 @@ function CardForm({ term, product, groups, defaultCurrency, reload }: { term: Me
                     enabled: product?.enabled ?? false,
                     dailyCheckin: (product?.dailyCheckinMicrocredits ?? 0) / 1_000_000,
                     checkinDays: product?.checkinDurationDays ?? 0,
+                    checkinCreditExpiryDays: product?.checkinCreditExpiryDays ?? 0,
                 }}
             >
                 <Form.Item label="售价" name="price" rules={[{ required: true }]}>
@@ -76,6 +78,9 @@ function CardForm({ term, product, groups, defaultCurrency, reload }: { term: Me
                         ({ getFieldValue }) => ({ validator: (_, value) => (getFieldValue("dailyCheckin") > 0 && !(value >= 1) ? Promise.reject(new Error("请填写 1 至 3650 天")) : Promise.resolve()) }),
                     ]}
                 >
+                    <InputNumber min={0} max={3650} precision={0} />
+                </Form.Item>
+                <Form.Item label="签到积分有效期（天，0 为永久）" name="checkinCreditExpiryDays" rules={[{ required: true, type: "integer", min: 0, max: 3650 }]}>
                     <InputNumber min={0} max={3650} precision={0} />
                 </Form.Item>
                 <Button htmlType="submit" loading={busy}>

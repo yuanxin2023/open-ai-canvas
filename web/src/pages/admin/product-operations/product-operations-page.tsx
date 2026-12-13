@@ -12,7 +12,7 @@ import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty } from "@/pages/admin/components/admin-ui";
 import { Switch } from "@/pages/admin/ui/controls";
 import { AdminModal } from "@/pages/admin/ui/overlays";
-import { createAdminTopupProduct, listAdminTopupProducts, updateAdminTopupProduct, type TopupProduct } from "@/services/api/payments";
+import { createAdminTopupProduct, deleteAdminTopupProduct, listAdminTopupProducts, updateAdminTopupProduct, type TopupProduct } from "@/services/api/payments";
 
 import "./product-operations-page.css";
 import { MembershipCardsPanel } from "../payments/membership-cards-panel";
@@ -35,6 +35,7 @@ type ProductFormValues = {
     credits: number;
     dailyCheckin: number;
     checkinDays: number;
+    checkinCreditExpiryDays: number;
     enabled: boolean;
     sortOrder: number;
     saleStrategy: TopupProduct["saleStrategy"];
@@ -51,6 +52,8 @@ export default function ProductOperationsPage() {
     const [loading, setLoading] = useState(true);
     const [productDrawer, setProductDrawer] = useState<TopupProduct | null | undefined>();
     const [productSaving, setProductSaving] = useState(false);
+    const [deleteTarget, setDeleteTarget] = useState<TopupProduct | null>(null);
+    const [deleting, setDeleting] = useState(false);
     const [editorTab, setEditorTab] = useState("copy");
     const [activeTab, setActiveTab] = useState("products");
     const [promotionReloadKey, setPromotionReloadKey] = useState(0);
@@ -122,6 +125,7 @@ export default function ProductOperationsPage() {
                       credits: product.creditsMicrocredits / 1_000_000,
                       dailyCheckin: (product.dailyCheckinMicrocredits ?? 0) / 1_000_000,
                       checkinDays: product.checkinDurationDays ?? 0,
+                      checkinCreditExpiryDays: product.checkinCreditExpiryDays ?? 0,
                       enabled: product.enabled,
                       sortOrder: product.sortOrder,
                       saleStrategy: product.saleStrategy || "unlimited",
@@ -140,6 +144,7 @@ export default function ProductOperationsPage() {
                       credits: 10,
                       dailyCheckin: 0,
                       checkinDays: 0,
+                      checkinCreditExpiryDays: 0,
                       quotaCaption: "到账积分",
                       actionText: "立即购买",
                       saleStrategy: "unlimited",
@@ -156,7 +161,7 @@ export default function ProductOperationsPage() {
         } catch (error) {
             const firstField = (error as { errorFields?: { name: (string | number)[] }[] }).errorFields?.[0]?.name[0];
             if (firstField) {
-                const pricingFields = ["amountYuan", "compareAmountYuan", "credits", "dailyCheckin", "checkinDays"];
+                const pricingFields = ["amountYuan", "compareAmountYuan", "credits", "dailyCheckin", "checkinDays", "checkinCreditExpiryDays"];
                 const salesFields = ["saleStrategy", "periodDays", "periodPurchaseLimit", "stockTotal", "saleStartAt", "saleEndAt", "sortOrder", "enabled"];
                 setEditorTab(pricingFields.includes(String(firstField)) ? "pricing" : salesFields.includes(String(firstField)) ? "sales" : "copy");
             }
@@ -179,6 +184,7 @@ export default function ProductOperationsPage() {
             creditsMicrocredits: Math.round(values.credits * 1_000_000),
             dailyCheckinMicrocredits: Math.round(values.dailyCheckin * 1_000_000),
             checkinDurationDays: values.dailyCheckin > 0 ? values.checkinDays : 0,
+            checkinCreditExpiryDays: values.dailyCheckin > 0 ? values.checkinCreditExpiryDays : 0,
             enabled: values.enabled,
             sortOrder: values.sortOrder || 0,
             saleStrategy: values.saleStrategy || "unlimited",
@@ -199,6 +205,21 @@ export default function ProductOperationsPage() {
             message.error(error instanceof Error ? error.message : "保存充值商品失败");
         } finally {
             setProductSaving(false);
+        }
+    };
+
+    const deleteProduct = async () => {
+        if (!deleteTarget || deleting) return;
+        setDeleting(true);
+        try {
+            await deleteAdminTopupProduct(deleteTarget.id);
+            setProducts((current) => current.filter((product) => product.id !== deleteTarget.id));
+            setDeleteTarget(null);
+            message.success("商品已删除");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "删除商品失败");
+        } finally {
+            setDeleting(false);
         }
     };
 
@@ -253,12 +274,17 @@ export default function ProductOperationsPage() {
         {
             title: "操作",
             key: "actions",
-            width: 90,
+            width: 150,
             align: "center",
             render: (_, product) => (
-                <Button size="small" onClick={() => openProduct(product)}>
-                    编辑
-                </Button>
+                <div className="flex items-center justify-center gap-2">
+                    <Button size="small" onClick={() => openProduct(product)}>
+                        编辑
+                    </Button>
+                    <Button size="small" danger onClick={() => setDeleteTarget(product)}>
+                        删除
+                    </Button>
+                </div>
             ),
         },
     ];
@@ -307,6 +333,25 @@ export default function ProductOperationsPage() {
                 ]}
             />
 
+            <AdminModal
+                title="删除商品"
+                open={deleteTarget !== null}
+                okText="确认删除"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                confirmLoading={deleting}
+                closable={!deleting}
+                maskClosable={!deleting}
+                keyboard={!deleting}
+                cancelButtonProps={{ disabled: deleting }}
+                onCancel={() => {
+                    if (!deleting) setDeleteTarget(null);
+                }}
+                onOk={() => void deleteProduct()}
+            >
+                <p>确认删除商品“{deleteTarget?.name}”？删除后将从商品列表移除，无法再次购买。</p>
+                <p>已有订单继续处理，已到账积分和已购权益不受影响。</p>
+            </AdminModal>
             <AdminModal
                 centered
                 title={
@@ -464,7 +509,15 @@ export default function ProductOperationsPage() {
                                                             <InputNumber className="w-full" min={0} max={3650} precision={0} />
                                                         </Form.Item>
                                                     </div>
-                                                    <p className="admin-payment-product-hint">此处仅控制签到发放，不自动向用户卡片添加说明。已购权益继续按订单快照履约。</p>
+                                                    <Form.Item
+                                                        name="checkinCreditExpiryDays"
+                                                        label="签到积分有效期（天）"
+                                                        extra="0 表示永久有效。每次签到领取后开始计时，到期清除未使用的签到积分，不影响充值积分。"
+                                                        rules={[{ required: true, type: "integer", min: 0, max: 3650 }]}
+                                                    >
+                                                        <InputNumber className="w-full" min={0} max={3650} precision={0} />
+                                                    </Form.Item>
+                                                    <p className="admin-payment-product-hint">签到权益天数控制可领取期限，积分有效期控制领取后的保留期限。已购权益继续按订单快照履约，修改不影响已有订单。</p>
                                                 </section>
                                             </>
                                         ),

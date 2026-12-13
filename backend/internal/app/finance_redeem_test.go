@@ -300,7 +300,7 @@ func TestScopedRedeemFundingSummaryRejectsAccountMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.CreditAccount{}, &model.RedeemBatch{}, &model.RedeemCode{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.RedeemBatch{}, &model.RedeemCode{}); err != nil {
 		t.Fatal(err)
 	}
 	module := &model.User{ID: "module", Username: "module", Role: model.UserRoleAdmin, AdminLevel: model.AdminLevelScoped, AdminPermissions: []model.AdminPermission{model.AdminPermissionRedeemCodes}, Status: model.UserStatusActive}

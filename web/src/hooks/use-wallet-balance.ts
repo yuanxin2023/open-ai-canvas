@@ -11,6 +11,7 @@ const WALLET_STALE_TIME_MS = 5 * 60_000;
 const walletBalanceQueryKey = (userId: string) => (workspaceTeamId ? (["wallet-balance", userId, workspaceTeamId] as const) : (["wallet-balance", userId] as const));
 
 export type WalletSnapshot = {
+    checkinAvailableMicrocredits: number | null;
     availableMicrocredits: number;
     reservedMicrocredits: number;
     account: CreditAccount | null;
@@ -27,11 +28,17 @@ export function useWalletBalance(userId?: string, enabled = true) {
         queryFn: async ({ signal }): Promise<WalletSnapshot> => {
             if (workspaceTeamId) {
                 const { myAccount } = await getTeamWallet(workspaceTeamId, signal);
-                return { availableMicrocredits: myAccount.availableMicrocredits, reservedMicrocredits: myAccount.reservedMicrocredits, account: null, policy: null };
+                return { availableMicrocredits: myAccount.availableMicrocredits, reservedMicrocredits: myAccount.reservedMicrocredits, checkinAvailableMicrocredits: null, account: null, policy: null };
             }
             const wallet = await getWallet(1, 1);
             if (wallet.account.userId !== activeUserId) throw new Error("积分账户与当前用户不一致");
-            return { availableMicrocredits: totalAvailableMicrocredits(wallet.account), reservedMicrocredits: totalReservedMicrocredits(wallet.account), account: wallet.account, policy: wallet.policy };
+            return {
+                availableMicrocredits: totalAvailableMicrocredits(wallet.account),
+                reservedMicrocredits: totalReservedMicrocredits(wallet.account),
+                checkinAvailableMicrocredits: wallet.checkinAvailableMicrocredits,
+                account: wallet.account,
+                policy: wallet.policy,
+            };
         },
         staleTime: WALLET_STALE_TIME_MS,
         refetchOnWindowFocus: false,
@@ -51,6 +58,7 @@ export function useWalletBalance(userId?: string, enabled = true) {
     }, [query.error]);
 
     return {
+        checkinAvailableMicrocredits: query.data?.checkinAvailableMicrocredits ?? null,
         availableMicrocredits: query.data?.availableMicrocredits ?? null,
         reservedMicrocredits: query.data?.reservedMicrocredits ?? null,
         account: query.data?.account ?? null,

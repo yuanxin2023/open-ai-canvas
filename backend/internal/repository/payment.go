@@ -36,7 +36,7 @@ type PaymentEvidence struct {
 
 func (r *Repository) TopupProducts(includeDisabled bool) ([]model.TopupProduct, error) {
 	var products []model.TopupProduct
-	query := r.db.Where("kind IN ?", []model.TopupProductKind{model.TopupProductKindCredits, model.TopupProductKindMembership, ""}).Order("sort_order asc, amount_fen asc, created_at asc")
+	query := r.db.Where("deleted_at IS NULL AND kind IN ?", []model.TopupProductKind{model.TopupProductKindCredits, model.TopupProductKindMembership, ""}).Order("sort_order asc, amount_fen asc, created_at asc")
 	if !includeDisabled {
 		query = query.Where("enabled = ?", true)
 	}
@@ -51,6 +51,27 @@ func (r *Repository) TopupProduct(id string) (*model.TopupProduct, error) {
 
 func (r *Repository) CreateTopupProduct(product *model.TopupProduct) error {
 	return r.db.Create(product).Error
+}
+
+func (r *Repository) DeleteTopupProduct(id, actorID string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		product, err := lockTopupProduct(tx, strings.TrimSpace(id))
+		if err != nil {
+			return err
+		}
+		if product.Kind != "" && product.Kind != model.TopupProductKindCredits {
+			return ErrTopupUnavailable
+		}
+		if product.DeletedAt != nil {
+			return nil
+		}
+		now := time.Now()
+		// Keep the row readable by order closure and late payment inventory handling.
+		if err := tx.Model(product).Updates(map[string]any{"deleted_at": now, "enabled": false, "updated_at": now, "updated_by": actorID}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&model.AdminAuditEvent{ID: newRepositoryID(), ActorUserID: actorID, Action: "topup_product.delete", TargetType: "topup_product", TargetID: product.ID, Summary: "删除充值商品", MetadataJSON: "{}", CreatedAt: now}).Error
+	})
 }
 
 // UpdateTopupProduct locks the product row and derives the new values from the
@@ -86,6 +107,9 @@ func (r *Repository) UpdateTopupProduct(id string, build func(existing *model.To
 		if err != nil {
 			return err
 		}
+		if existing.DeletedAt != nil {
+			return gorm.ErrRecordNotFound
+		}
 		// Builders may mutate their argument. Keep the locked identity and
 		// original strategy intact for the reservation checks below.
 		draft := *existing
@@ -113,7 +137,8 @@ func (r *Repository) UpdateTopupProduct(id string, build func(existing *model.To
 			"kind": product.Kind, "storage_bytes": product.StorageBytes, "storage_duration_days": product.StorageDurationDays,
 			"credits_microcredits": product.CreditsMicrocredits, "enabled": product.Enabled,
 			"daily_checkin_microcredits": product.DailyCheckinMicrocredits, "checkin_duration_days": product.CheckinDurationDays,
-			"sort_order": product.SortOrder, "sale_strategy": product.SaleStrategy,
+			"checkin_credit_expiry_days": product.CheckinCreditExpiryDays,
+			"sort_order":                 product.SortOrder, "sale_strategy": product.SaleStrategy,
 			"period_days": product.PeriodDays, "period_purchase_limit": product.PeriodPurchaseLimit,
 			"stock_total": product.StockTotal, "stock_remaining": product.StockRemaining,
 			"sale_start_at": product.SaleStartAt, "sale_end_at": product.SaleEndAt,
@@ -186,7 +211,7 @@ func (r *Repository) CreatePaymentOrderWithProductReservation(order *model.Payme
 				return ErrTopupUnavailable
 			}
 		}
-		if _, canPurchase := product.SaleAvailability(now); !canPurchase {
+		if _, canPurchase := product.SaleAvailability(now); product.DeletedAt != nil || !canPurchase {
 			return ErrTopupUnavailable
 		}
 		if strategy == model.TopupSaleStrategyPeriodic && product.PeriodDays > 0 && product.PeriodPurchaseLimit > 0 {

@@ -238,6 +238,7 @@ export const zhCN = {
             adminAdjustment: "后台调整",
             signupBonus: "注册奖励",
             teamTransfer: "团队积分划转",
+            checkinExpire: "签到积分到期",
             checkinBonus: "签到奖励",
             redeem: "兑换码充值",
             referral: "推广返佣",

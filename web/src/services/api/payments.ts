@@ -26,6 +26,7 @@ export type TopupProductKind = "credits" | "membership";
 export type TopupProduct = {
     dailyCheckinMicrocredits?: number;
     checkinDurationDays?: number;
+    checkinCreditExpiryDays?: number;
     currency?: PaymentCurrency;
     membershipGroup?: string;
     membershipDays?: number;
@@ -109,6 +110,7 @@ export type PaymentOrderStatus = "created" | "pending" | "closing" | "closed" | 
 export type PaymentOrder = {
     dailyCheckinMicrocredits?: number;
     checkinDurationDays?: number;
+    checkinCreditExpiryDays?: number;
     checkinStartsAt?: string;
     checkinEndsAt?: string;
     referralPolicyVersionId?: string;
@@ -219,12 +221,17 @@ export function listAdminTopupProducts() {
     return http.get<{ products: TopupProduct[] }>("/admin/payments/products");
 }
 
+export function deleteAdminTopupProduct(id: string) {
+    return http.delete<Record<string, never>>(`/admin/payments/products/${encodeURIComponent(id)}`);
+}
+
 export type TopupProductInput = Pick<
     TopupProduct,
     "name" | "amountFen" | "creditsMicrocredits" | "enabled" | "sortOrder" | "ribbonText" | "badgeText" | "compareAmountFen" | "priceCaption" | "quotaCaption" | "quotaDetail" | "actionText" | "accentColor" | "featured"
 > & {
     dailyCheckinMicrocredits: number;
     checkinDurationDays: number;
+    checkinCreditExpiryDays: number;
     description?: string;
     benefits?: string;
     saleStrategy?: TopupSaleStrategy;

@@ -5,6 +5,12 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 签到积分有效期
+
+- 配置与订单快照：`model/checkin.go`、`app/checkin.go`、`repository/payment.go`、`repository/membership.go`。
+- 发放、消费分配及过期：`app/credit_policy.go`、`repository/checkin.go`、`repository/checkin_expiration.go`、`repository/finance_billing_pools.go`、`app/redeem_expiration_worker.go`（以上路径位于 `backend/internal/`）。
+- 附属迁移第 8 项：`backend/internal/database/migration_checkin_expiration.go`；商品与会员卡页面、钱包流水位于对应 `web/src/pages/admin/` 和 `web/src/components/layout/`。
+
 ## v1.8.1 整合新增入口
 
 - 技能后台由 `app/admin_skills.go` 进入 `internal/skills`，使用官方管理合同和本站细分权限。

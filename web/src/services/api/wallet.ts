@@ -30,7 +30,8 @@ export function totalReservedMicrocredits(account?: Pick<CreditAccount, "reserve
 export type CreditLedgerEntry = {
     id: string;
     userId: string;
-    type: "redeem" | "payment_topup" | "membership_bonus" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "referral" | "team_transfer";
+    type: "redeem" | "payment_topup" | "membership_bonus" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "checkin_expire" | "referral" | "team_transfer";
+    checkinExpiresAt?: string;
     amountMicrocredits: number;
     availableAfterMicrocredits: number;
     reservedAfterMicrocredits: number;
@@ -76,6 +77,7 @@ export type WalletHistoryEntry = WalletBillingEntry | WalletCreditEntry;
 export type WalletHistoryType = "all" | "income" | "expenses" | "consume" | "refund";
 
 export type WalletSummary = {
+    checkinAvailableMicrocredits: number;
     account: CreditAccount;
     entries: WalletHistoryEntry[];
     total: number;

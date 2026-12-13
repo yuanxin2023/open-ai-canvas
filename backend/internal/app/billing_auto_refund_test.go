@@ -107,7 +107,12 @@ func TestBillingAutoRefundScanAdvancesPastFailuresAndBacksOff(t *testing.T) {
 	attempts := 0
 	if err := db.Callback().Update().Before("gorm:update").Register("test:refund_attempts", func(tx *gorm.DB) {
 		if tx.Statement.Table == "credit_accounts" {
-			attempts++
+			// Count refund balance writes, excluding SQLite account-lock updates.
+			if updates, ok := tx.Statement.Dest.(map[string]any); ok {
+				if _, refund := updates["reserved_microcredits"]; refund {
+					attempts++
+				}
+			}
 		}
 	}); err != nil {
 		t.Fatal(err)

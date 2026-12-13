@@ -22,6 +22,18 @@ var yingceSchemaMigrations = []migration{
 	{version: 4, name: "official_recommendation_consent", checksum: "sha256:official-recommendation-consent-v64-20261031", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.OfficialAssetRecommendation{}) }},
 	{version: 5, name: "membership_cards", checksum: "sha256:yingce-membership-cards-v1", apply: migrateMembershipCards},
 	{version: 6, name: "product_checkin", checksum: "sha256:yingce-product-checkin-v1", apply: migrateProductCheckin},
+	{version: 7, name: "product_deletion", checksum: "sha256:yingce-product-deletion-v1", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasColumn(&model.TopupProduct{}, "DeletedAt") {
+			if err := tx.Migrator().AddColumn(&model.TopupProduct{}, "DeletedAt"); err != nil {
+				return err
+			}
+		}
+		if !tx.Migrator().HasIndex(&model.TopupProduct{}, "DeletedAt") {
+			return tx.Migrator().CreateIndex(&model.TopupProduct{}, "DeletedAt")
+		}
+		return nil
+	}},
+	{version: 8, name: "checkin_credit_expiration", checksum: "sha256:yingce-checkin-credit-expiration-v1", apply: migrateCheckinExpiration},
 }
 
 // The independent catalog ledger never moves or renumbers the site's primary history.

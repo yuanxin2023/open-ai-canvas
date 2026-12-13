@@ -249,7 +249,7 @@ CAN-09 已确认按官方方式接入 `previs_scene_read`、`previs_scene_create
 
 ## 用户积分历史
 
-`GET /api/wallet` 使用登录 Cookie，仅返回当前用户的账户、积分策略与历史，响应为 `data={account,entries,total,page,pageSize,policy}`。`page` 从 1 开始，`pageSize` 默认 30、最大 100。
+`GET /api/wallet` 使用登录 Cookie，仅返回当前用户的账户、积分策略与历史，响应为 `data={account,checkinAvailableMicrocredits,entries,total,page,pageSize,policy}`。`page` 从 1 开始，`pageSize` 默认 30、最大 100。`checkinAvailableMicrocredits` 是未使用、未到期且未预留的限时签到积分余额，已经计入账户可用积分，不能重复相加；不包含永久有效及历史签到奖励。总余额和签到余额在同一账户锁内处理过期后读取，不新增数据表或迁移。
 
 消费历史按计费订单合并，服务端在分页前将每个 `billing_orders` 订单投影为一条 `type="billing"` 记录；该订单对应的冻结、实收和释放流水不再单独占行。充值、兑换、赠送、推广返佣及其他没有关联计费订单的积分变动仍独立展示。`total` 为合并后的记录数，按订单创建时间或独立流水创建时间倒序排列，同一时间按 ID 倒序稳定分页。
 
@@ -1050,6 +1050,10 @@ Agent 的聊天列表缓存只负责 UI 恢复；运行、技能快照、审批�
 ## 充值套餐商品
 
 `GET /api/payments/products` 返回 `{ products, promotion, serverTime }`。商品包含交易字段 `amountFen`、`creditsMicrocredits`，以及卡片展示字段 `name`、`description`、`benefits`、`ribbonText`、`badgeText`、`compareAmountFen`、`priceCaption`、`quotaCaption`、`quotaDetail`、`actionText`、`accentColor`、`featured`。`benefits` 按换行分为权益项；未配置 `priceCaption` 时卡片根据当前成交价和积分显示每 100 积分价格。`accentColor` 必须是 `#RRGGBB`，驱动推荐套餐的外置顶栏、描边、角标和购买按钮。
+
+`DELETE /api/admin/payments/products/:id` 要求 `admin.commerce.products` 权限，逻辑删除积分商品并记录审计，成功返回空对象信封。重复删除已删除商品成功且不重复记录；不存在商品返回 404，会员卡返回 400。删除后后台和购买列表不再返回该商品，禁止新下单和编辑恢复；已有订单继续处理、库存回收和迟到支付仍可读取内部商品，已购权益保留。
+
+商品及会员卡配置新增 `checkinCreditExpiryDays`：整数 0–3650，0 表示签到积分永久有效；关闭签到时此值须为 0。区别于可签到领取的 `checkinDurationDays`，该字段控制每次领取后的保留天数，按连续 24 小时计算。支付订单保存购买时快照；多个有效权益取每日额度最高的一项，同额度优先永久有效，其次保留天数最长。编辑商品不追改旧订单和已领积分。限时奖励按未使用余额到期清除，钱包新增负数 `checkin_expire` 流水；原始签到流水可返回 `checkinExpiresAt`。余额读取、消费及每分钟清理均处理到期，不影响充值积分。
 
 商品记录中的 `amountFen` 是售价/活动价，`compareAmountFen` 非零时同时作为非活动期常规成交价，且必须高于活动价。全局促销活动进行中，公共商品响应返回活动价和划线常规价；其他时间把常规价投影为 `amountFen` 并把公开 `compareAmountFen` 置零。未配置常规价的商品始终使用原售价。创建订单只提交商品 ID，服务端按自己的当前时间再次计算成交价并写入订单快照；已创建订单及同一幂等键重试不随活动边界改价。
 

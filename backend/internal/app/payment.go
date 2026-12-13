@@ -181,7 +181,7 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		return nil, err
 	}
 	product, err := s.repo.TopupProduct(productID)
-	if err != nil || !product.Enabled {
+	if err != nil || product.DeletedAt != nil || !product.Enabled {
 		return nil, BadAuthRequest("充值商品不存在或已停用")
 	}
 	if topupProductKind(product.Kind) != model.TopupProductKindCredits && product.Kind != model.TopupProductKindMembership {

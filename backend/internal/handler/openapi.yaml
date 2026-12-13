@@ -55,6 +55,37 @@ tags:
 - name: discover
   description: 发现广场公开浏览、点赞、模板复刻与管理员上架管理
 paths:
+  /wallet:
+    get:
+      tags: [payments]
+      summary: 查询当前登录用户的积分余额与历史
+      description: data 返回 account、checkinAvailableMicrocredits、entries、total、page、pageSize、policy。签到余额为未用、未到期、未预留的限时签到积分，已包含在 account 可用余额中，不能重复相加；永久及历史签到奖励不单独统计。
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "401":
+          $ref: "#/components/responses/Error"
+  /admin/payments/products/{id}:
+    delete:
+      tags: [admin]
+      summary: 逻辑删除积分商品（需要 admin.commerce.products 权限）
+      description: 从管理和购买列表移除并禁止新下单，保留历史订单及库存处理。重复删除成功。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /admin/resources/delete-preview:
     post:
       tags: [admin, resources]
@@ -7582,6 +7613,11 @@ paths:
                   minimum: 0
                   maximum: 3650
                   description: 到账起连续有效天数，开启权益时至少为 1；多个有效权益取最高额度
+                checkinCreditExpiryDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 3650
+                  description: 每次签到领取积分后保留的连续天数，0 永久有效；到期只清除未使用部分，订单按购买时快照履约
                 creditsMicrocredits:
                   type: integer
                   format: int64

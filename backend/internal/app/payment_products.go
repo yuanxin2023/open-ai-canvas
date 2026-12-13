@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/repository"
 )
@@ -17,6 +18,23 @@ type PaymentCatalog struct {
 	Products   []model.TopupProduct   `json:"products"`
 	Promotion  PublicPaymentPromotion `json:"promotion"`
 	ServerTime time.Time              `json:"serverTime"`
+}
+
+func (s *Service) DeleteTopupProduct(actor *model.User, id string) error {
+	if err := s.RequireAdminPermission(actor, model.AdminPermissionProducts); err != nil {
+		return err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return BadAuthRequest("商品 ID 不能为空")
+	}
+	if err := s.repo.DeleteTopupProduct(id, actor.ID); errors.Is(err, repository.ErrTopupUnavailable) {
+		return BadAuthRequest("仅支持删除积分商品，会员卡请在会员卡配置中停用")
+	} else if errors.Is(err, gorm.ErrRecordNotFound) {
+		return NewAppError(http.StatusNotFound, "商品不存在")
+	} else {
+		return err
+	}
 }
 
 func (s *Service) TopupProducts(actor *model.User) (*PaymentCatalog, error) {
@@ -165,6 +183,9 @@ func (s *Service) UpdateTopupProduct(actor *model.User, id string, request Topup
 	})
 	if errors.Is(err, repository.ErrTopupReservationsPending) {
 		return nil, NewAppError(http.StatusConflict, err.Error())
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NewAppError(http.StatusNotFound, "商品不存在或已删除")
 	}
 	if err != nil {
 		return nil, err

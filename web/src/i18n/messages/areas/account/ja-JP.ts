@@ -250,6 +250,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
             adminAdjustment: "管理者による調整",
             signupBonus: "登録報酬",
             teamTransfer: "チームとのクレジット振替",
+            checkinExpire: "チェックインポイント失効",
             checkinBonus: "チェックイン報酬",
             actualCharge: "実際の消費額 {{amount}} クレジット",
             releasedDetail: "当初の確保額は {{reserved}}、未使用の {{released}} は解除されました。",

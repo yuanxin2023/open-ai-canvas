@@ -159,6 +159,14 @@ func orderReservedAllocation(order model.BillingOrder, reservedTotal int64) pool
 }
 
 func applyAccountPoolDeltas(tx *gorm.DB, order model.BillingOrder, availDelta poolAllocation, resDelta poolAllocation, requireAvailNonNegative bool, requireResNonNegative bool) (model.CreditAccount, error) {
+	if order.TeamID == "" {
+		if err := expireCheckinCredits(tx, order.UserID, time.Now()); err != nil {
+			return model.CreditAccount{}, err
+		}
+		if err := adjustCheckinLots(tx, order.UserID, order.ID, availDelta.General, resDelta.General); err != nil {
+			return model.CreditAccount{}, err
+		}
+	}
 	query := billingAccountQuery(tx, order)
 	updates := map[string]any{
 		"version":    gorm.Expr("version + 1"),
@@ -227,6 +235,11 @@ func allocateFromPools(account model.CreditAccount, pools []creditPool, amount i
 }
 
 func reserveAccountForOrder(tx *gorm.DB, order *model.BillingOrder) (model.CreditAccount, poolAllocation, error) {
+	if order.TeamID == "" {
+		if err := expireCheckinCredits(tx, order.UserID, time.Now()); err != nil {
+			return model.CreditAccount{}, poolAllocation{}, err
+		}
+	}
 	var account model.CreditAccount
 	if err := billingAccountQuery(tx, *order).Clauses(clause.Locking{Strength: "UPDATE"}).First(&account).Error; err != nil {
 		return account, poolAllocation{}, err
@@ -258,6 +271,11 @@ func reserveAccountForOrder(tx *gorm.DB, order *model.BillingOrder) (model.Credi
 }
 
 func adjustOrderReservation(tx *gorm.DB, order model.BillingOrder, oldReserved, newReserved int64) (model.CreditAccount, poolAllocation, poolAllocation, error) {
+	if order.TeamID == "" {
+		if err := expireCheckinCredits(tx, order.UserID, time.Now()); err != nil {
+			return model.CreditAccount{}, poolAllocation{}, poolAllocation{}, err
+		}
+	}
 	delta := newReserved - oldReserved
 	var account model.CreditAccount
 	if err := billingAccountQuery(tx, order).Clauses(clause.Locking{Strength: "UPDATE"}).First(&account).Error; err != nil {
@@ -336,6 +354,11 @@ type poolSettlementResult struct {
 }
 
 func settleOrderPools(tx *gorm.DB, order model.BillingOrder, reservedTotal int64, actualTotal int64, allowOverdraft bool, inconsistentErrMsg string, insufficientSupplementMsg string) (poolSettlementResult, error) {
+	if order.TeamID == "" {
+		if err := expireCheckinCredits(tx, order.UserID, time.Now()); err != nil {
+			return poolSettlementResult{}, err
+		}
+	}
 	var result poolSettlementResult
 	var account model.CreditAccount
 	if err := billingAccountQuery(tx, order).Clauses(clause.Locking{Strength: "UPDATE"}).First(&account).Error; err != nil {
@@ -417,6 +440,11 @@ func refundReservedOrderPools(tx *gorm.DB, order model.BillingOrder) (model.Cred
 }
 
 func chargeRestoredOrderPools(tx *gorm.DB, order model.BillingOrder, actualTotal int64) (model.CreditAccount, poolAllocation, error) {
+	if order.TeamID == "" {
+		if err := expireCheckinCredits(tx, order.UserID, time.Now()); err != nil {
+			return model.CreditAccount{}, poolAllocation{}, err
+		}
+	}
 	var account model.CreditAccount
 	if err := billingAccountQuery(tx, order).Clauses(clause.Locking{Strength: "UPDATE"}).First(&account).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

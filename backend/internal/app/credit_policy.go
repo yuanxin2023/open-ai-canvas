@@ -132,15 +132,20 @@ func (s *Service) CheckinCredits(user *model.User) (*model.CreditAccount, bool, 
 		return nil, false, err
 	}
 	now := time.Now().UTC()
-	amount, err := s.repo.ActiveCheckinAmount(user.ID, now)
+	terms, err := s.repo.ActiveCheckinTerms(user.ID, now)
 	if err != nil {
 		return nil, false, err
 	}
-	if amount <= 0 {
+	if terms.DailyCheckinMicrocredits <= 0 {
 		return nil, false, BadAuthRequest("当前没有有效的商品签到权益")
 	}
 	day := now.Format("2006-01-02")
-	return s.repo.GrantCreditsOnce(user.ID, model.CreditLedgerCheckinBonus, amount, "checkin:"+user.ID+":"+day, "商品权益每日签到奖励")
+	var expiresAt *time.Time
+	if terms.CheckinCreditExpiryDays > 0 {
+		expires := now.Add(time.Duration(terms.CheckinCreditExpiryDays) * 24 * time.Hour)
+		expiresAt = &expires
+	}
+	return s.repo.GrantCreditsOnce(user.ID, model.CreditLedgerCheckinBonus, terms.DailyCheckinMicrocredits, "checkin:"+user.ID+":"+day, "商品权益每日签到奖励", expiresAt)
 }
 
 func (s *Service) publicCreditPolicy(userID string) (PublicCreditPolicy, error) {

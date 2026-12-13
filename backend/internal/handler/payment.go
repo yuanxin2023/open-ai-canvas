@@ -312,6 +312,18 @@ func RegisterPaymentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"product": product})
 	})
+	admin.DELETE("/products/:id", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if err := svc.DeleteTopupProduct(user, c.Param("id")); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{})
+	})
 	admin.GET("/promotion", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {

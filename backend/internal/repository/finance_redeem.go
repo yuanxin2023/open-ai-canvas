@@ -20,6 +20,14 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 			return err
 		}
 		accountQuery := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID)
+		if err := expireCheckinCredits(tx, userID, time.Now()); err != nil {
+			return err
+		}
+		if amount < 0 {
+			if err := adjustCheckinLots(tx, userID, "", amount, 0); err != nil {
+				return err
+			}
+		}
 		if amount < 0 {
 			accountQuery = accountQuery.Where("available_microcredits + ? >= 0", amount)
 		}
@@ -63,6 +71,9 @@ func (r *Repository) CreateRedeemBatch(batch *model.RedeemBatch, codes []model.R
 		if batch.FundingSource == model.RedeemBatchFundingModuleAdmin {
 			current := model.CreditAccount{UserID: batch.CreatedBy}
 			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&current).Error; err != nil {
+				return err
+			}
+			if err := requirePermanentCredits(tx, batch.CreatedBy, totalMicrocredits); err != nil {
 				return err
 			}
 			updated := tx.Model(&model.CreditAccount{}).

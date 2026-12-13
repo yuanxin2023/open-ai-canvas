@@ -244,6 +244,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
             adminAdjustment: "Admin adjustment",
             signupBonus: "Sign-up reward",
             teamTransfer: "Team credit transfer",
+            checkinExpire: "Check-in credits expired",
             checkinBonus: "Check-in reward",
             redeem: "Code redemption",
             referral: "Referral commission",

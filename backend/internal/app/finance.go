@@ -41,12 +41,13 @@ type WalletSummary struct {
 }
 
 type WalletHistorySummary struct {
-	Account model.CreditAccount             `json:"account"`
-	Entries []repository.WalletHistoryEntry `json:"entries"`
-	Total   int64                           `json:"total"`
-	Page    int                             `json:"page"`
-	Limit   int                             `json:"pageSize"`
-	Policy  PublicCreditPolicy              `json:"policy"`
+	CheckinAvailableMicrocredits int64                           `json:"checkinAvailableMicrocredits"`
+	Account                      model.CreditAccount             `json:"account"`
+	Entries                      []repository.WalletHistoryEntry `json:"entries"`
+	Total                        int64                           `json:"total"`
+	Page                         int                             `json:"page"`
+	Limit                        int                             `json:"pageSize"`
+	Policy                       PublicCreditPolicy              `json:"policy"`
 }
 
 type RedeemBatchPage struct {
@@ -189,7 +190,7 @@ func (s *Service) Wallet(user *model.User, entryType string, page int, limit int
 	if err := s.settleExpiredRedeemCodesForScope(user.ID); err != nil {
 		return nil, err
 	}
-	account, err := s.repo.CreditAccount(user.ID)
+	account, checkinAvailable, err := s.repo.CreditAccountWithCheckinBalance(user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +210,7 @@ func (s *Service) Wallet(user *model.User, entryType string, page int, limit int
 	if err != nil {
 		return nil, err
 	}
-	return &WalletHistorySummary{Account: *account, Entries: entries, Total: total, Page: page, Limit: limit, Policy: policy}, nil
+	return &WalletHistorySummary{Account: *account, CheckinAvailableMicrocredits: checkinAvailable, Entries: entries, Total: total, Page: page, Limit: limit, Policy: policy}, nil
 }
 
 func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string) (*model.CreditAccount, error) {

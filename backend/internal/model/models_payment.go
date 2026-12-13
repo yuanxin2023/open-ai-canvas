@@ -78,6 +78,7 @@ type TopupProduct struct {
 	UpdatedBy           string            `json:"updatedBy" gorm:"index;size:36"`
 	CreatedAt           time.Time         `json:"createdAt"`
 	UpdatedAt           time.Time         `json:"updatedAt"`
+	DeletedAt           *time.Time        `json:"-" gorm:"index"`
 	SaleStrategy        TopupSaleStrategy `json:"saleStrategy" gorm:"size:24;index"`
 	PeriodDays          int               `json:"periodDays,omitempty"`
 	PeriodPurchaseLimit int               `json:"periodPurchaseLimit,omitempty"`

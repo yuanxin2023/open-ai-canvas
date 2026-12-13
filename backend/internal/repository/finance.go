@@ -12,7 +12,7 @@ import (
 )
 
 // 先抢占唯一业务键再更新账户，确保注册和签到奖励在多实例并发下只入账一次。
-func (r *Repository) GrantCreditsOnce(userID string, entryType model.CreditLedgerType, amount int64, referenceKey string, note string) (*model.CreditAccount, bool, error) {
+func (r *Repository) GrantCreditsOnce(userID string, entryType model.CreditLedgerType, amount int64, referenceKey string, note string, expiry ...*time.Time) (*model.CreditAccount, bool, error) {
 	var account model.CreditAccount
 	granted := false
 	err := r.db.Transaction(func(tx *gorm.DB) error {
@@ -21,6 +21,13 @@ func (r *Repository) GrantCreditsOnce(userID string, entryType model.CreditLedge
 			return err
 		}
 		entry := model.CreditLedgerEntry{ID: newRepositoryID(), UserID: userID, Type: entryType, AmountMicrocredits: amount, ReferenceKey: &referenceKey, Note: note}
+		if err := expireCheckinCredits(tx, userID, time.Now()); err != nil {
+			return err
+		}
+		if entryType == model.CreditLedgerCheckinBonus && len(expiry) > 0 && expiry[0] != nil {
+			entry.CheckinExpiresAt = expiry[0]
+			entry.CheckinRemainingMicrocredits = amount
+		}
 		created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "reference_key"}}, DoNothing: true}).Create(&entry)
 		if created.Error != nil {
 			return created.Error
@@ -61,6 +68,9 @@ type RedeemFundingSnapshot struct {
 }
 
 func (r *Repository) CreditAccount(userID string) (*model.CreditAccount, error) {
+	if err := r.ExpireCheckinCredits(userID, time.Now()); err != nil {
+		return nil, err
+	}
 	var account model.CreditAccount
 	err := r.db.First(&account, "user_id = ?", userID).Error
 	if err == nil {

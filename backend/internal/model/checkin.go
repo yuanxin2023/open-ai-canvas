@@ -4,4 +4,5 @@ package model
 type CheckinTerms struct {
 	DailyCheckinMicrocredits int64 `json:"dailyCheckinMicrocredits" gorm:"not null;default:0"`
 	CheckinDurationDays      int   `json:"checkinDurationDays" gorm:"not null;default:0"`
+	CheckinCreditExpiryDays  int   `json:"checkinCreditExpiryDays" gorm:"not null;default:0"`
 }

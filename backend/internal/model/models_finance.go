@@ -20,37 +20,40 @@ type CreditAccount struct {
 }
 
 type CreditLedgerEntry struct {
-	ID                         string           `json:"id" gorm:"primaryKey;size:36"`
-	AccountID                  string           `json:"accountId" gorm:"size:80;index"`
-	TeamID                     string           `json:"teamId,omitempty" gorm:"size:36;index"`
-	MembershipID               string           `json:"membershipId,omitempty" gorm:"size:36;index"`
-	TransferID                 string           `json:"transferId,omitempty" gorm:"size:36;index"`
-	UserID                     string           `json:"userId" gorm:"size:36;index;index:idx_credit_ledger_user_created,priority:1;index:idx_credit_ledger_user_type,priority:1"`
-	Type                       CreditLedgerType `json:"type" gorm:"size:32;index;index:idx_credit_ledger_user_type,priority:2"`
-	AmountMicrocredits         int64            `json:"amountMicrocredits"`
-	AvailableDeltaMicrocredits int64            `json:"availableDeltaMicrocredits"`
-	ReservedDeltaMicrocredits  int64            `json:"reservedDeltaMicrocredits"`
-	AvailableAfterMicrocredits int64            `json:"availableAfterMicrocredits"`
-	ReservedAfterMicrocredits  int64            `json:"reservedAfterMicrocredits"`
-	BillingOrderID             string           `json:"billingOrderId,omitempty" gorm:"index;size:36"`
-	PaymentOrderID             string           `json:"paymentOrderId,omitempty" gorm:"index;size:36"`
-	RedeemCodeID               string           `json:"redeemCodeId,omitempty" gorm:"index;size:36"`
-	RedeemBatchID              string           `json:"redeemBatchId,omitempty" gorm:"index;size:36"`
-	ActorUserID                string           `json:"actorUserId,omitempty" gorm:"index;size:36"`
-	Model                      string           `json:"model,omitempty" gorm:"size:120;index"`
-	ChannelID                  string           `json:"channelId,omitempty" gorm:"size:36;index"`
-	Scene                      string           `json:"scene,omitempty" gorm:"size:80;index"`
-	Note                       string           `json:"note,omitempty" gorm:"size:500"`
-	ReferenceKey               *string          `json:"referenceKey,omitempty" gorm:"size:180;uniqueIndex"`
-	CreatedAt                  time.Time        `json:"createdAt" gorm:"index:idx_credit_ledger_user_created,priority:2"`
-	BillingMode                string           `json:"billingMode,omitempty" gorm:"-"`
-	ReservedAmountMicrocredits int64            `json:"reservedAmountMicrocredits,omitempty" gorm:"-"`
-	ActualAmountMicrocredits   int64            `json:"actualAmountMicrocredits,omitempty" gorm:"-"`
-	RefundedAmountMicrocredits int64            `json:"refundedAmountMicrocredits,omitempty" gorm:"-"`
-	InputTokens                int64            `json:"inputTokens,omitempty" gorm:"-"`
-	OutputTokens               int64            `json:"outputTokens,omitempty" gorm:"-"`
-	CachedTokens               int64            `json:"cachedTokens,omitempty" gorm:"-"`
-	UsageAvailable             bool             `json:"usageAvailable,omitempty" gorm:"-"`
+	CheckinExpiresAt             *time.Time       `json:"checkinExpiresAt,omitempty" gorm:"index"`
+	CheckinRemainingMicrocredits int64            `json:"-" gorm:"not null;default:0"`
+	CheckinAllocations           string           `json:"-" gorm:"type:text;not null;default:'{}'"`
+	ID                           string           `json:"id" gorm:"primaryKey;size:36"`
+	AccountID                    string           `json:"accountId" gorm:"size:80;index"`
+	TeamID                       string           `json:"teamId,omitempty" gorm:"size:36;index"`
+	MembershipID                 string           `json:"membershipId,omitempty" gorm:"size:36;index"`
+	TransferID                   string           `json:"transferId,omitempty" gorm:"size:36;index"`
+	UserID                       string           `json:"userId" gorm:"size:36;index;index:idx_credit_ledger_user_created,priority:1;index:idx_credit_ledger_user_type,priority:1"`
+	Type                         CreditLedgerType `json:"type" gorm:"size:32;index;index:idx_credit_ledger_user_type,priority:2"`
+	AmountMicrocredits           int64            `json:"amountMicrocredits"`
+	AvailableDeltaMicrocredits   int64            `json:"availableDeltaMicrocredits"`
+	ReservedDeltaMicrocredits    int64            `json:"reservedDeltaMicrocredits"`
+	AvailableAfterMicrocredits   int64            `json:"availableAfterMicrocredits"`
+	ReservedAfterMicrocredits    int64            `json:"reservedAfterMicrocredits"`
+	BillingOrderID               string           `json:"billingOrderId,omitempty" gorm:"index;size:36"`
+	PaymentOrderID               string           `json:"paymentOrderId,omitempty" gorm:"index;size:36"`
+	RedeemCodeID                 string           `json:"redeemCodeId,omitempty" gorm:"index;size:36"`
+	RedeemBatchID                string           `json:"redeemBatchId,omitempty" gorm:"index;size:36"`
+	ActorUserID                  string           `json:"actorUserId,omitempty" gorm:"index;size:36"`
+	Model                        string           `json:"model,omitempty" gorm:"size:120;index"`
+	ChannelID                    string           `json:"channelId,omitempty" gorm:"size:36;index"`
+	Scene                        string           `json:"scene,omitempty" gorm:"size:80;index"`
+	Note                         string           `json:"note,omitempty" gorm:"size:500"`
+	ReferenceKey                 *string          `json:"referenceKey,omitempty" gorm:"size:180;uniqueIndex"`
+	CreatedAt                    time.Time        `json:"createdAt" gorm:"index:idx_credit_ledger_user_created,priority:2"`
+	BillingMode                  string           `json:"billingMode,omitempty" gorm:"-"`
+	ReservedAmountMicrocredits   int64            `json:"reservedAmountMicrocredits,omitempty" gorm:"-"`
+	ActualAmountMicrocredits     int64            `json:"actualAmountMicrocredits,omitempty" gorm:"-"`
+	RefundedAmountMicrocredits   int64            `json:"refundedAmountMicrocredits,omitempty" gorm:"-"`
+	InputTokens                  int64            `json:"inputTokens,omitempty" gorm:"-"`
+	OutputTokens                 int64            `json:"outputTokens,omitempty" gorm:"-"`
+	CachedTokens                 int64            `json:"cachedTokens,omitempty" gorm:"-"`
+	UsageAvailable               bool             `json:"usageAvailable,omitempty" gorm:"-"`
 }
 
 type BillingOrder struct {

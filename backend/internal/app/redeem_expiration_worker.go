@@ -46,6 +46,9 @@ func (s *Service) clearExpiredRedeemCodeSecrets() {
 }
 
 func (s *Service) settleExpiredRedeemCodes() {
+	if err := s.repo.ExpireDueCheckinCredits(time.Now()); err != nil {
+		log.Printf("checkin credit expiration failed: %v", err)
+	}
 	for range 10 {
 		expired, refunded, err := s.repo.SettleExpiredRedeemCodes(time.Now(), "", 100)
 		if err != nil {
