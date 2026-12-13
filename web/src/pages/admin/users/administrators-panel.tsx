@@ -14,6 +14,7 @@ import { useTableUrlState } from "../lib/use-table-url-state";
 import { AdministratorCreateDrawer } from "./administrator-create-drawer";
 import { AdministratorEditModal } from "./administrator-edit-modal";
 import { administratorColumnOptions, createAdministratorColumns, type AdministratorColumnKey } from "./administrators-columns";
+import "./users-table.css";
 
 const columnStorageKey = "admin-administrators-visible-columns-v1";
 const allColumnKeys = administratorColumnOptions.map((item) => item.key);
@@ -229,7 +230,7 @@ export default function AdministratorsPanel({ onUserChanged, onUserDeleted }: { 
                     </div>
                 }
                 skeletonColumns={Math.max(4, columns.length)}
-                table={{ className: "app-data-table admin-users-table", size: "small", rowKey: "id", loading, columns, dataSource: users, pagination: false, scroll: { x: 1120 } }}
+                table={{ className: "app-data-table admin-users-table admin-users-adaptive-table", tableLayout: "auto", size: "small", rowKey: "id", loading, columns, dataSource: users, pagination: false, scroll: { x: true } }}
                 empty={
                     loadError ? (
                         <div className="admin-inline-load-error" role="status">

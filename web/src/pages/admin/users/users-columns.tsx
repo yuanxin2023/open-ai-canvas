@@ -34,14 +34,16 @@ export function createUserColumns({
             title: "用户",
             dataIndex: "username",
             render: (_, user) => (
-                <div>
-                    <div className="flex items-center gap-1.5">
-                        <button type="button" className="admin-table-primary-link font-medium" onClick={() => onView(user)}>
+                <div className="w-max max-w-[20ch]">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                        <button type="button" className="admin-table-primary-link min-w-0 truncate font-medium" title={user.username} onClick={() => onView(user)}>
                             {user.username}
                         </button>
                         <IdentityProviderBadge user={user} />
                     </div>
-                    <div className="text-xs text-foreground/45">@{user.username}</div>
+                    <div className="truncate text-xs text-foreground/45" title={`@${user.username}`}>
+                        @{user.username}
+                    </div>
                 </div>
             ),
         },
@@ -49,17 +51,43 @@ export function createUserColumns({
             key: "remark",
             title: "备注",
             dataIndex: "remark",
-            width: 180,
-            ellipsis: true,
-            render: (_, user) => <UserRemarkCell key={user.id} user={user} onSave={onSaveRemark} />,
+            render: (_, user) => (
+                <div className="w-max min-w-[5ch] max-w-[24ch]">
+                    <UserRemarkCell key={user.id} user={user} onSave={onSaveRemark} />
+                </div>
+            ),
         },
-        { key: "email", title: "邮箱", dataIndex: "email", align: "center", render: (email) => email || <span className="text-foreground/40">未填写</span> },
-        { key: "inviter", title: "邀请人", width: 150, align: "center", ellipsis: true, render: (_, user) => (user.inviter ? user.inviter.username : <span className="text-foreground/40">无</span>) },
+        {
+            key: "email",
+            title: "邮箱",
+            dataIndex: "email",
+            align: "center",
+            render: (email) =>
+                email ? (
+                    <span className="inline-block max-w-[28ch] truncate align-middle" title={email}>
+                        {email}
+                    </span>
+                ) : (
+                    <span className="text-foreground/40">未填写</span>
+                ),
+        },
+        {
+            key: "inviter",
+            title: "邀请人",
+            align: "center",
+            render: (_, user) =>
+                user.inviter ? (
+                    <span className="inline-block max-w-[20ch] truncate align-middle" title={user.inviter.username}>
+                        {user.inviter.username}
+                    </span>
+                ) : (
+                    <span className="text-foreground/40">无</span>
+                ),
+        },
         {
             key: "credits",
             title: "当前积分",
             dataIndex: "availableMicrocredits",
-            width: 130,
             align: "center",
             render: (value, user) => (
                 <div className="tabular-nums">
@@ -75,7 +103,6 @@ export function createUserColumns({
         {
             key: "group",
             title: "分组",
-            width: 130,
             align: "center",
             render: (_, user) => {
                 const code = userGroupCode(user.userGroup);
@@ -88,22 +115,20 @@ export function createUserColumns({
                 );
             },
         },
-        { key: "recharged", title: "累计充值", dataIndex: "rechargedMicrocredits", width: 130, align: "center", render: (value?: number) => <span className="tabular-nums">{value === undefined ? "—" : formatCredits(value)}</span> },
-        { key: "consumed", title: "累计消耗", dataIndex: "consumedMicrocredits", width: 130, align: "center", render: (value?: number) => <span className="tabular-nums">{value === undefined ? "—" : formatCredits(value)}</span> },
+        { key: "recharged", title: "累计充值", dataIndex: "rechargedMicrocredits", align: "center", render: (value?: number) => <span className="tabular-nums">{value === undefined ? "—" : formatCredits(value)}</span> },
+        { key: "consumed", title: "累计消耗", dataIndex: "consumedMicrocredits", align: "center", render: (value?: number) => <span className="tabular-nums">{value === undefined ? "—" : formatCredits(value)}</span> },
         {
             key: "lastLoginAt",
             title: "最近登录",
             dataIndex: "lastLoginAt",
-            width: 150,
             align: "center",
             render: (value?: string) => (value ? <span title={formatTime(value)}>{formatTime(value)}</span> : <span className="text-foreground/40">从未登录</span>),
         },
-        { key: "status", title: "状态", dataIndex: "status", width: 110, align: "center", render: (status) => <AdminStatusBadge label={status === "active" ? "已启用" : "已停用"} tone={status === "active" ? "success" : "neutral"} /> },
+        { key: "status", title: "状态", dataIndex: "status", align: "center", render: (status) => <AdminStatusBadge label={status === "active" ? "已启用" : "已停用"} tone={status === "active" ? "success" : "neutral"} /> },
         {
             key: "createdAt",
             title: "注册时间",
             dataIndex: "createdAt",
-            width: 112,
             align: "center",
             render: (value) => (
                 <span className="tabular-nums" title={formatTime(value)}>
@@ -114,7 +139,6 @@ export function createUserColumns({
         {
             key: "actions",
             title: "操作",
-            width: 230,
             align: "center",
             render: (_, user) => (
                 <AdminRowActions

@@ -42,27 +42,40 @@ export function createAdministratorColumns({
             title: "管理员",
             dataIndex: "username",
             render: (_, user) => (
-                <div>
-                    <div className="flex items-center gap-1.5">
-                        <button type="button" className="admin-table-primary-link font-medium" onClick={() => onView(user)}>
+                <div className="w-max max-w-[20ch]">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                        <button type="button" className="admin-table-primary-link min-w-0 truncate font-medium" title={user.username} onClick={() => onView(user)}>
                             {user.username}
                         </button>
                         <IdentityProviderBadge user={user} />
                     </div>
-                    <div className="text-xs text-foreground/45">@{user.username}</div>
+                    <div className="truncate text-xs text-foreground/45" title={`@${user.username}`}>
+                        @{user.username}
+                    </div>
                 </div>
             ),
         },
-        { key: "remark", title: "备注", dataIndex: "remark", width: 180, ellipsis: true, render: (remark) => remark || <span className="text-foreground/40">未备注</span> },
+        {
+            key: "remark",
+            title: "备注",
+            dataIndex: "remark",
+            render: (remark) =>
+                remark ? (
+                    <span className="inline-block max-w-[24ch] truncate align-middle" title={remark}>
+                        {remark}
+                    </span>
+                ) : (
+                    <span className="text-foreground/40">未备注</span>
+                ),
+        },
         {
             key: "email",
             title: "邮箱",
             dataIndex: "email",
-            width: 210,
             align: "center",
             render: (email) =>
                 email ? (
-                    <span className="block max-w-full truncate whitespace-nowrap" title={email}>
+                    <span className="inline-block max-w-[28ch] truncate align-middle" title={email}>
                         {email}
                     </span>
                 ) : (
@@ -73,7 +86,6 @@ export function createAdministratorColumns({
             key: "level",
             title: "管理员级别",
             dataIndex: "adminAccess",
-            width: 130,
             align: "center",
             render: (access) => <AdminStatusBadge label={access?.level === "full" ? "全权限管理员" : "模块管理员"} tone="info" />,
         },
@@ -81,20 +93,21 @@ export function createAdministratorColumns({
             key: "permissions",
             title: "模块权限",
             dataIndex: "adminAccess",
-            width: 220,
-            ellipsis: true,
             render: (access) => {
                 if (access?.level === "full") return <span className="text-foreground/65">全部当前及未来权限</span>;
                 const labels = (access?.permissions || []).map((permission: string) => permissionLabels.get(permission) || permission);
-                return <span title={labels.join("、")}>{labels.length ? `${labels.slice(0, 3).join("、")}${labels.length > 3 ? ` 等 ${labels.length} 项` : ""}` : "未配置"}</span>;
+                return (
+                    <span className="inline-block max-w-[28ch] truncate align-middle" title={labels.join("、")}>
+                        {labels.length ? `${labels.slice(0, 3).join("、")}${labels.length > 3 ? ` 等 ${labels.length} 项` : ""}` : "未配置"}
+                    </span>
+                );
             },
         },
-        { key: "status", title: "状态", dataIndex: "status", width: 100, align: "center", render: (status) => <AdminStatusBadge label={status === "active" ? "已启用" : "已停用"} tone={status === "active" ? "success" : "neutral"} /> },
+        { key: "status", title: "状态", dataIndex: "status", align: "center", render: (status) => <AdminStatusBadge label={status === "active" ? "已启用" : "已停用"} tone={status === "active" ? "success" : "neutral"} /> },
         {
             key: "createdAt",
             title: "创建时间",
             dataIndex: "createdAt",
-            width: 112,
             align: "center",
             render: (value) => (
                 <span className="tabular-nums" title={formatTime(value)}>
@@ -105,14 +118,13 @@ export function createAdministratorColumns({
         {
             key: "actions",
             title: "操作",
-            width: 260,
             align: "center",
             render: (_, user) => (
                 <AdminRowActions
-                    primary={{ label: "详情", icon: <Eye className="size-3.5" />, iconOnly: true, onClick: () => onView(user) }}
+                    primary={{ label: "详情", icon: <Eye className="size-3.5" />, onClick: () => onView(user) }}
                     visibleActionCount={2}
                     actions={[
-                        { key: "manage", label: "管理", icon: <SlidersHorizontal className="size-3.5" />, iconOnly: true, onClick: () => onEdit(user) },
+                        { key: "manage", label: "管理", icon: <SlidersHorizontal className="size-3.5" />, onClick: () => onEdit(user) },
                         {
                             key: "demote",
                             label: "降级",

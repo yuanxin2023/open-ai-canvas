@@ -15,6 +15,97 @@
     justify-self: start;
 }
 
+.admin-request-logs .admin-log-adaptive-table .ant-table-cell {
+    white-space: nowrap;
+}
+
+.admin-request-logs .admin-log-adaptive-table .admin-record-time {
+    min-width: max-content;
+    grid-template-columns: max-content;
+}
+
+.admin-request-logs .admin-log-adaptive-table .ant-table-cell > .admin-log-stack,
+.admin-request-logs .admin-log-adaptive-table .ant-table-cell > .admin-record-cell {
+    width: max-content;
+    max-width: 26ch;
+}
+
+[data-admin-root] .admin-request-logs .admin-log-adaptive-table .ant-table-thead > tr > th,
+[data-admin-root] .admin-request-logs .admin-log-adaptive-table .ant-table-tbody > tr > td {
+    padding-inline: var(--space-2) !important;
+}
+
+.admin-request-logs .admin-log-all-table {
+    --admin-row-h: auto;
+    --admin-row-padding: var(--space-2);
+}
+
+/* 共享内容列宽，将剩余宽度均分到列间，避免原生表格按比例拉宽各列。 */
+.admin-request-logs .admin-log-all-table .ant-table-content > table {
+    display: grid;
+    grid-template-columns: repeat(var(--admin-log-column-count), max-content);
+    justify-content: space-between;
+    width: 100% !important;
+    min-width: max-content !important;
+}
+
+.admin-request-logs .admin-log-all-table table > colgroup,
+.admin-request-logs .admin-log-all-table .ant-table-measure-row {
+    display: none;
+}
+
+.admin-request-logs .admin-log-all-table table > thead,
+.admin-request-logs .admin-log-all-table table > tbody {
+    display: contents;
+}
+
+.admin-request-logs .admin-log-all-table .ant-table-thead > tr,
+.admin-request-logs .admin-log-all-table .ant-table-tbody > tr {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: stretch;
+}
+
+.admin-request-logs .admin-log-all-table .ant-table-placeholder > td {
+    grid-column: 1 / -1;
+}
+
+.admin-request-logs .admin-log-all-table .ant-table-thead > tr {
+    background: var(--admin-surface-2);
+}
+
+.admin-request-logs .admin-log-all-table .ant-table-row {
+    border-bottom: var(--stroke-1) solid var(--admin-row-border);
+}
+
+[data-admin-root] .admin-request-logs .admin-log-all-table .ant-table-thead > tr > th {
+    background: transparent !important;
+}
+
+[data-admin-root] .admin-request-logs .admin-log-all-table .ant-table-tbody > tr > td {
+    border-bottom: 0 !important;
+}
+
+.admin-request-logs .admin-log-all-table .ant-table-row:hover {
+    background: var(--admin-row-hover);
+}
+
+.admin-request-logs .admin-log-all-table .ant-table-row-selected {
+    background: var(--admin-surface-2);
+}
+
+.admin-request-logs .admin-log-all-table .admin-log-stack,
+.admin-request-logs .admin-log-all-table .admin-record-cell,
+.admin-request-logs .admin-log-all-table .admin-record-time {
+    gap: var(--space-half);
+    line-height: var(--lh-heading);
+}
+
+[data-admin-root] .admin-request-logs .admin-log-all-table .ant-table-tbody > tr > td {
+    vertical-align: top;
+}
+
 .admin-request-logs .admin-log-inline,
 .admin-request-logs .admin-log-time-heading {
     display: flex;

@@ -1,21 +1,11 @@
 import { Button } from "antd";
-import { Activity, Columns3, ListFilter, ReceiptText } from "lucide-react";
+import { ListFilter } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminFilterChip } from "../components/admin-ui";
-import type { LogView } from "./log-view";
-
-const views = [
-    { value: "overview", label: "概览", icon: Columns3 },
-    { value: "troubleshoot", label: "排障", icon: Activity },
-    { value: "billing", label: "计费", icon: ReceiptText },
-    { value: "all", label: "全部字段", icon: Columns3 },
-] as const;
 
 type LogToolbarProps = {
-    view: LogView;
-    onViewChange: (view: LogView) => void;
     keyword: string;
     onSearch: (value: string) => void;
     activeFilters: { key: string; label: string; onRemove: () => void }[];
@@ -23,24 +13,13 @@ type LogToolbarProps = {
     children: ReactNode;
 };
 
-export function LogToolbar({ view, onViewChange, keyword, onSearch, activeFilters, onReset, children }: LogToolbarProps) {
+export function LogToolbar({ keyword, onSearch, activeFilters, onReset, children }: LogToolbarProps) {
     const [open, setOpen] = useState(false);
     const filtersId = useId();
 
     return (
         <div className="admin-log-toolbar">
             <div className="admin-log-toolbar-line">
-                <div className="admin-log-views" role="radiogroup" aria-label="请求明细视图">
-                    {views.map(({ value, label, icon: Icon }) => (
-                        <label className="admin-log-view" key={value}>
-                            <input type="radio" className="sr-only" name="request-log-view" checked={view === value} value={value} onChange={() => onViewChange(value)} />
-                            <span>
-                                <Icon className="size-4" aria-hidden="true" />
-                                {label}
-                            </span>
-                        </label>
-                    ))}
-                </div>
                 <div className="admin-log-query">
                     <AdminSearchInput aria-label="搜索请求明细" placeholder="搜索用户、模型或请求号" title="支持搜索用户、渠道、模型、路径和请求号" value={keyword} onValueChange={onSearch} />
                     <Button className="admin-log-filter-toggle" aria-expanded={open} aria-controls={filtersId} icon={<ListFilter className="size-4" aria-hidden="true" />} onClick={() => setOpen((current) => !current)}>

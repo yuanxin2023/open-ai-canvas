@@ -16,6 +16,7 @@ import { loadUserColumns, userColumnOptions, userColumnStorageKey } from "./user
 import { AdminUserCreateDrawer, AdminUserEditModal } from "./users-drawer";
 import { Select } from "@/components/ui/base/select";
 import { useAdminContext } from "../admin-context";
+import "./users-table.css";
 
 export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserChanged?: (user: LocalUser) => void; onUserDeleted?: (userId: string) => void }) {
     const actor = useUserStore((state) => state.user);
@@ -296,11 +297,13 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
                 }
                 skeletonColumns={Math.max(4, columns.length)}
                 table={{
-                    className: "app-data-table admin-users-table",
+                    className: "app-data-table admin-users-table admin-users-adaptive-table",
+                    tableLayout: "auto",
                     size: "small",
                     rowKey: "id",
                     loading,
                     rowSelection: {
+                        columnWidth: 48,
                         selectedRowKeys: selectedUserIds,
                         preserveSelectedRowKeys: false,
                         onChange: (keys) => setSelectedUserIds(keys.map(String)),
@@ -309,7 +312,7 @@ export default function UsersPanel({ onUserChanged, onUserDeleted }: { onUserCha
                     columns,
                     dataSource: users,
                     pagination: false,
-                    scroll: { x: 1190 },
+                    scroll: { x: true },
                 }}
                 empty={
                     loadError ? (

@@ -16,7 +16,9 @@ test("inviter column follows email and renders username or no inviter", () => {
     expect(index).toBe(visible.findIndex((column) => column.key === "email") + 1);
     const render = visible[index].render!;
     const withInviter = { inviter: { id: "sender", username: "alice" } } as AdminUser;
-    expect(renderToStaticMarkup(<>{render(undefined, withInviter, 0) as ReactNode}</>)).toBe("alice");
+    const inviterMarkup = renderToStaticMarkup(<>{render(undefined, withInviter, 0) as ReactNode}</>);
+    expect(inviterMarkup).toContain(">alice</span>");
+    expect(inviterMarkup).toContain('title="alice"');
     expect(renderToStaticMarkup(<>{render(undefined, { inviter: null } as AdminUser, 0) as ReactNode}</>)).toContain("无");
 });
 

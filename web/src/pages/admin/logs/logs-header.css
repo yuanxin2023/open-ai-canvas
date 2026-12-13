@@ -76,55 +76,11 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0 var(--space-4);
+    gap: var(--space-2);
     padding-inline: var(--space-4);
     border-bottom: var(--stroke-1) solid var(--admin-divider);
 }
 
-.admin-log-views {
-    display: flex;
-    min-width: 0;
-    align-self: stretch;
-    gap: var(--space-4);
-}
-
-.admin-log-view {
-    position: relative;
-    display: flex;
-    min-height: 44px;
-    align-items: center;
-    color: var(--admin-text-secondary);
-    cursor: pointer;
-}
-
-.admin-log-view > span {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1);
-    border-radius: var(--admin-radius-sm);
-    font-size: var(--fs-ui);
-    white-space: nowrap;
-}
-
-.admin-log-view:hover > span,
-.admin-log-view input:checked + span {
-    color: var(--admin-text);
-}
-
-.admin-log-view input:checked + span {
-    font-weight: 600;
-}
-
-.admin-log-view input:checked + span::after {
-    position: absolute;
-    inset: auto 0 0;
-    height: 2px;
-    background: var(--admin-accent);
-    content: "";
-}
-
-.admin-log-view input:focus-visible + span,
 .admin-log-page .admin-page-theme-toggle:focus-visible {
     outline: var(--focus-ring-width) solid var(--admin-text-secondary);
     outline-offset: 2px;
@@ -133,7 +89,7 @@
 .admin-log-query {
     display: flex;
     min-width: 0;
-    flex: 0 1 370px;
+    flex: 0 1 480px;
     align-items: center;
     gap: var(--space-2);
     padding-block: var(--space-2);
@@ -269,13 +225,8 @@
         padding-inline: var(--space-3);
     }
 
-    .admin-log-views {
-        gap: var(--space-3);
-    }
-
     .admin-log-query {
         flex-basis: 100%;
-        border-top: var(--stroke-1) solid var(--admin-divider);
     }
 
     .admin-log-filter-fields:not([hidden]) {

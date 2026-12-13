@@ -6,7 +6,7 @@ import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { CalendarDays, ChevronDown, Download, Eye, Play, RefreshCw, Search } from "lucide-react";
 import { saveAs } from "file-saver";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useSearchParams } from "react-router";
 
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
@@ -21,7 +21,7 @@ import { AdminBatchBar, AdminDataTable, AdminExportButton, AdminTableEmpty } fro
 import { AdminTooltip } from "../ui/controls";
 import { downloadLogMedia, getLogColumns } from "./log-columns";
 import { LogFilterField, LogToolbar } from "./log-toolbar";
-import { capabilityText, normalizeLogView, readLogViewPreference, videoRecoveryAvailable, writeLogViewPreference } from "./log-view";
+import { capabilityText, videoRecoveryAvailable } from "./log-view";
 import "./logs-page.css";
 import "./logs-header.css";
 import { Select } from "@/components/ui/base/select";
@@ -44,7 +44,6 @@ export default function LogsPage() {
     const currentUserId = useUserStore((state) => state.user?.id);
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("filter") || "";
-    const view = normalizeLogView(searchParams.get("view") ?? readLogViewPreference(currentUserId));
     const status = normalizeStatus(searchParams.get("status"));
     const recordType = searchParams.get("recordType") === "download" ? "download" : searchParams.get("recordType") === "all" ? "all" : "request";
     const capability = normalizeCapability(searchParams.get("capability"));
@@ -96,10 +95,6 @@ export default function LogsPage() {
     const searchParamsRef = useRef(searchParams);
     const pendingKeywordUrlRef = useRef<string | null>(null);
     const skipKeywordUrlCommitRef = useRef(false);
-
-    useEffect(() => {
-        writeLogViewPreference(currentUserId, view);
-    }, [currentUserId, view]);
 
     useEffect(() => {
         const preference = readAutoRefreshPreference(currentUserId);
@@ -228,15 +223,7 @@ export default function LogsPage() {
 
     const autoRefreshMenuItems: MenuProps["items"] = [{ key: "enabled", label: "启用自动刷新" }, { type: "divider" }, ...autoRefreshIntervals.map((seconds) => ({ key: String(seconds), label: `${seconds} 秒` }))];
 
-    const columns = useMemo(() => {
-        const definitions = getLogColumns(view, setDetailLogId, setPreviewLog);
-        const flexibleWidth = definitions.reduce((total, column) => total + column.width, 0);
-        return definitions.map((column) => ({
-            ...column,
-            ellipsis: true,
-            width: `${(column.width / flexibleWidth) * 100}%`,
-        }));
-    }, [view]);
+    const columns = useMemo(() => getLogColumns(setDetailLogId, setPreviewLog), []);
 
     const applyDateRange = (start: Dayjs | null, end: Dayjs | null) => {
         if (start && end && end.diff(start, "day") + 1 > MAX_RANGE_DAYS) {
@@ -345,7 +332,7 @@ export default function LogsPage() {
                     }
                 />
             ) : null}
-            <LogToolbar view={view} onViewChange={(value) => updateUrl({ view: value })} keyword={keywordDraft} onSearch={setKeywordDraft} activeFilters={activeFilters} onReset={resetFilters}>
+            <LogToolbar keyword={keywordDraft} onSearch={setKeywordDraft} activeFilters={activeFilters} onReset={resetFilters}>
                 <LogFilterField label="请求日期（UTC）">
                     <DatePicker.RangePicker
                         aria-label="请求日期范围"
@@ -435,7 +422,8 @@ export default function LogsPage() {
                 }
                 skeletonColumns={columns.length + 1}
                 table={{
-                    className: "app-data-table",
+                    className: "app-data-table admin-log-adaptive-table admin-log-all-table",
+                    style: { "--admin-log-column-count": columns.length + 1 } as CSSProperties,
                     size: "small",
                     rowKey: "id",
                     loading,
@@ -448,7 +436,8 @@ export default function LogsPage() {
                         className: "admin-table-clickable-row",
                     }),
                     columns,
-                    tableLayout: "fixed",
+                    tableLayout: "auto",
+                    scroll: { x: true },
                     dataSource: logs,
                     pagination: false,
                 }}
