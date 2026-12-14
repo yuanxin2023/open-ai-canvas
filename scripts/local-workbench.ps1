@@ -132,7 +132,8 @@ if ($Action -eq 'RunBackend' -or $Action -eq 'RunWeb') {
         & (Join-Path $repoRoot '.local/bin/air.exe') -c .air.windows.toml
     } else {
         Set-Location -LiteralPath (Join-Path $repoRoot 'web')
-        & bun run dev --host 127.0.0.1 --port 3143 --strictPort
+        $webBindHost = if ([string]::IsNullOrWhiteSpace($env:WORKBENCH_WEB_HOST)) { '127.0.0.1' } else { $env:WORKBENCH_WEB_HOST }
+        & bun run dev --host $webBindHost --port 3143 --strictPort
     }
     exit $LASTEXITCODE
 }

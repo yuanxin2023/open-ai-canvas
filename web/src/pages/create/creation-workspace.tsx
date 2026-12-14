@@ -84,7 +84,9 @@ import { imageQualityLabel } from "@/lib/image-quality";
 import { modelQuoteDescription, modelQuoteRequest } from "@/lib/model-pricing";
 import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-models";
 import { resolveResourceUrl, resourceFileUrl } from "@/services/api/resources";
-import { modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
+import { modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
+import { PROMPT_HUBS_BATCH_PROTOCOL, creationImageBatchCount } from "./prompt-hubs-image-batch";
+import { PromptHubsBatchCount } from "./prompt-hubs-batch-count";
 import { useUserStore } from "@/stores/use-user-store";
 import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch-limit";
 import type { PromptOptimizerProvider } from "@/lib/plugins/plugin-types";
@@ -623,7 +625,7 @@ export function CreationComposer(props: ComposerProps) {
     const userId = useUserStore((state) => state.user?.id);
     const priceChannel = resolveModelChannel(props.config, props.model);
     // 实际提交单数与 index.tsx 的 taskCount 同样 clamp。
-    const imageTaskCount = Math.max(1, Math.min(imageBatchLimit, Math.floor(Number(props.count)) || 1));
+    const imageTaskCount = creationImageBatchCount(resolveModelRequestConfig(props.config, props.model).interfaceType, props.count, imageBatchLimit, imageBatchLimit);
     // 服务端按单任务报价，图片按每单 1 张询价，显示时再乘实际单数。
     const quoteRequirements = useMemo(() => (props.mode === "image" ? { ...props.modelRequirements, options: { ...props.modelRequirements.options, count: 1 } } : props.modelRequirements), [props.mode, props.modelRequirements]);
     const quoteRequest = useMemo(() => modelQuoteRequest(props.config, props.model, props.mode, quoteRequirements), [props.config, props.mode, props.model, quoteRequirements]);
@@ -1232,6 +1234,7 @@ function ModePicker({ mode, onModeChange }: { mode: CreationMode; onModeChange: 
 
 function GenerationSettingsMenu(props: ComposerProps) {
     const [open, setOpen] = useState(false);
+    const imageProtocol = resolveModelRequestConfig(props.config, props.model).interfaceType;
     // 张数上限与发送时的实际单数保持一致。
     const imageBatchLimit = Math.min(15, useGenerationBatchLimit());
     const activeQualityOptions = props.imageProfile.quality.values.map((value) => qualityOptions.find((item) => item.value === value) || { value, label: imageQualityLabel(value), description: "模型支持的质量/分辨率" });
@@ -1263,6 +1266,7 @@ function GenerationSettingsMenu(props: ComposerProps) {
             <div className="creation-parameter-menu max-h-[65vh] overflow-y-auto">
                 <ImageParameterFields
                     profile={props.imageProfile}
+                    showCount={imageProtocol !== PROMPT_HUBS_BATCH_PROTOCOL}
                     config={{ ...props.config, size: props.ratio, quality: props.quality, imageResolution: props.imageResolution, imageParameters: props.imageParameters, count: props.count }}
                     onChange={(key, value) => {
                         const setters = {
@@ -1276,6 +1280,7 @@ function GenerationSettingsMenu(props: ComposerProps) {
                         setters[key](value);
                     }}
                 />
+                <PromptHubsBatchCount protocol={imageProtocol} count={props.count} activeTaskLimit={imageBatchLimit} onChange={props.setCount} />
             </div>
         ) : (
             <div className="creation-parameter-menu max-h-[65vh] overflow-y-auto">

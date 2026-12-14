@@ -11,6 +11,11 @@ description: 从产品功能快速定位主要代码入口
 - 发放、消费分配及过期：`app/credit_policy.go`、`repository/checkin.go`、`repository/checkin_expiration.go`、`repository/finance_billing_pools.go`、`app/redeem_expiration_worker.go`（以上路径位于 `backend/internal/`）。
 - 附属迁移第 8 项：`backend/internal/database/migration_checkin_expiration.go`；商品与会员卡页面、钱包流水位于对应 `web/src/pages/admin/` 和 `web/src/components/layout/`。
 
+## Prompt Hubs 原生图片插件
+
+- 协议与使用说明：`plugin-packages/prompt-hubs-gpt-image-native/manifest.json`、`README.md`、`docs/interface.md`；独立包 `plugin-packages/prompt-hubs-gpt-image-native.yingce-plugin`。不依赖新增宿主协议分支。
+- 离线回归：`backend/internal/protocol/prompt_hubs_native_test.go`，覆盖包与源码一致性、旧宿主不支持的表达式依赖检测、原生模型参数、JSON 参考图、格式限制、异步状态、Base64 格式恢复和本地模拟 HTTP 生命周期。沿用 `internal/protocol` 声明式执行器、宿主资源校验及分离任务调度。
+
 ## v1.8.1 整合新增入口
 
 - 技能后台由 `app/admin_skills.go` 进入 `internal/skills`，使用官方管理合同和本站细分权限。

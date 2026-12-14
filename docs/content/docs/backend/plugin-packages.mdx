@@ -56,6 +56,16 @@ AutoDL 当前分发只提供视频。旧音频与 IndexTTS2 配置数据保留�
 
 本插件依赖配套宿主 SVG 校验和保存能力，不能仅上传到旧版后端。宿主检查完整静态 SVG XML、有效尺寸、元素及本地引用，拒绝脚本、事件、外部资源、动画和内嵌位图；通过后按 `image/svg+xml`、`.svg` 和实际宽高保留原始字节。沿用资源归属、生成配额、保存恢复及附件/sandbox 分发；忽略 SVG 参数而返回位图时明确失败。不提供位图转矢量或矢量路径编辑，不修改 API、数据表、账务和既有协议。真实上游生成、浏览器与对象存储验收见待测试文档。
 
+## Prompt Hubs GPT Image 原生模型
+
+`plugin-packages/prompt-hubs-gpt-image-native/` 提供独立声明式插件，插件与 Provider ID 均为 `prompt-hubs-gpt-image-native`。1.0.1 使用基础表达式直接读取请求，去除 requestBindings 与新增正则运算符依赖，修复旧宿主合法质量被误拒绝的问题。本版只接受 `gpt-image-2.6-sunburst`、`gpt-image-2.6-flare`；支持原生 1K/2K/4K、五档质量、16 种画幅、单张输出、最多 14 张参考图和 PNG/JPEG/WebP/GIF/SVG。透明底限 PNG/WebP，蒙版不在平台公开合同中。
+
+默认连接 `https://newapi.prompt-hubs.com`，纯文字与参考图均请求 JSON `POST /v1/images/generations`；单参考图使用 image，多参考图使用按顺序排列的 images，优先完整 data URL。独立协议 ID 不进入标准 OpenAI 的对象存储参考图策略，仍保留宿主读取、归属与出站校验。自定义像素尺寸须将分辨率设为 auto，平台推断档位；不承诺精确像素交付。
+
+异步提交使用 `Prefer: respond-async` 与宿主稳定幂等键，查询 `GET /v1/tasks/{id}`，由宿主分离式调度控制回查间隔（当前通常 15 秒）。取得任务 ID 后恢复只查询原任务。支持同步直接结果、URL 与 Base64，缺少图片的 completed 视为失败；结果及时保存，GIF/SVG 沿用宿主原格式处理和安全检查。不声明取消接口。
+
+上传包为 `prompt-hubs-gpt-image-native.yingce-plugin`；交付副本使用带版本文件名。管理员须手动启用，并单独配置渠道、精确模型 ID、动态参数、参考图上限、价格和公开模型关联，关闭蒙版。不会自动变更数据库、既有协议或账务。离线专项与真实上游、对象存储、生成效果和计费验收分别记录在待测试文档。
+
 ## 支付插件升级
 
 新单使用启用的支付渠道；暂停只停止新单，旧单仍可查单、关单和验签。存在仍占库存或限购名额的未确认订单时，升级和卸载受到保护，同版本替换为不同内容也不能绕过检查。

@@ -104,6 +104,7 @@ import { CreationAgentEntry } from "./creation-agent-entry";
 import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
 import { creationVideoConfig, creationVideoSettings } from "./creation-generation-config";
+import { creationImageBatchCount, creationImageTaskConfig } from "./prompt-hubs-image-batch";
 import { useWorkspaceAuth } from "@/components/auth/workspace-auth-context";
 import { discardCreationLoginDraft, readCreationLoginDraft, saveCreationLoginDraft } from "./creation-login-draft";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
@@ -356,10 +357,10 @@ function CreationPageContent() {
                 mode === "image"
                     ? (imageParameterRequest(
                           modelCapabilityConfigFor(config, preferredModel).image!,
-                          { ...config, size: ratio, imageResolution, quality, count, imageParameters },
+                          creationImageTaskConfig({ ...config, size: ratio, imageResolution, quality, count, imageParameters }, resolveModelRequestConfig(config, preferredModel).interfaceType),
                           false,
                           resolveModelRequestConfig(config, preferredModel).interfaceType,
-                      ) ?? { size: ratio, imageResolution, quality, count: Number(count), transparentBackground: config.transparentBackground === "true" })
+                      ) ?? { size: ratio, imageResolution, quality, count: Number(creationImageTaskConfig({ count }, resolveModelRequestConfig(config, preferredModel).interfaceType).count), transparentBackground: config.transparentBackground === "true" })
                     : mode === "video"
                       ? { size: ratio, videoSeconds: Number(seconds), vquality: videoQuality }
                       : {},
@@ -372,7 +373,7 @@ function CreationPageContent() {
             mode === "video"
                 ? creationVideoConfig(config, selectedModel, { ratio, seconds, videoQuality })
                 : mode === "image"
-                  ? { ...config, model: selectedModel, imageModel: selectedModel, size: ratio, quality, imageResolution, imageParameters, count }
+                  ? creationImageTaskConfig({ ...config, model: selectedModel, imageModel: selectedModel, size: ratio, quality, imageResolution, imageParameters, count }, resolveModelRequestConfig(config, selectedModel).interfaceType)
                   : config,
         [config, mode, ratio, seconds, selectedModel, videoQuality, quality, imageResolution, imageParameters, count],
     );
@@ -476,7 +477,7 @@ function CreationPageContent() {
         setImageResolution(normalized.imageResolution || imageProfile.resolution.default);
         setImageParameters(normalized.imageParameters || "{}");
         // 恢复上次张数时按账号同时任务数 clamp，不再被单模型 maxOutputs(=1) 压回 1。
-        setCount(String(Math.max(1, Math.min(imageBatchLimit, Math.floor(Number(saved?.count || count)) || 1))));
+        setCount(String(creationImageBatchCount(resolveModelRequestConfig(config, selectedModel).interfaceType, saved?.count || count, imageBatchLimit, imageBatchLimit)));
     }, [composerPreferencesHydrated, composerPreferencesInitialized, mode, selectedModel, imageProfile]);
 
     useEffect(() => {
@@ -1372,12 +1373,12 @@ function CreationPageContent() {
                 if (!result.text?.trim()) throw new Error(t("create.page.noTextResult"));
                 updateOriginAssistant((item) => ({ ...item, content: result.text || "", reasoning: result.reasoning }));
             } else if (mode === "image") {
-                const taskCount = Math.max(1, Math.min(imageBatchLimit, Math.floor(Number(count) || 1)));
+                const taskCount = creationImageBatchCount(resolveModelRequestConfig(config, selectedModel).interfaceType, count, imageBatchLimit, imageBatchLimit);
                 const settled = await runtime.runGenerationOperationOnce(retryContext?.clientOperationId, () =>
                     runtime.runBackendGenerationTaskBatch({
                         mode: "image",
                         prompt: expandedPrompt,
-                        config: { ...requestConfig, count: "1" },
+                        config: creationImageTaskConfig({ ...requestConfig, count: "1" }, resolveModelRequestConfig(config, selectedModel).interfaceType),
                         referenceImages,
                         signal: requestLifecycle.signal,
                         metadata: { source: "create-page", conversationId: activeConversation.id, messageId: assistantMessage.id, ...referenceMetadata },
