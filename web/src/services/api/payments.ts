@@ -205,6 +205,10 @@ export function closePaymentOrder(id: string) {
     return http.post<{ order: PaymentOrder }>(`/payments/orders/${encodeURIComponent(id)}/close`);
 }
 
+export function deletePaymentOrder(id: string) {
+    return http.delete<Record<string, never>>(`/payments/orders/${encodeURIComponent(id)}`);
+}
+
 export function refreshPaymentCheckout(id: string) {
     return http.post<{ order: PaymentOrder }>(`/payments/orders/${encodeURIComponent(id)}/checkout/refresh`);
 }

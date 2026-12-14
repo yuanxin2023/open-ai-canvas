@@ -5863,7 +5863,7 @@ paths:
           $ref: '#/components/responses/Error'
     get:
       summary: 当前用户的积分、扩容与会员订单
-      description: 按创建时间倒序分页；仅返回当前登录用户的订单，不接受指定用户。订单含当前状态及仍有效的支付入口，可通过既有单笔接口继续支付、查询或关闭。
+      description: 按创建时间倒序分页；仅返回当前登录用户未从列表删除的订单。订单含当前状态及仍有效的支付入口，可通过既有单笔接口继续支付、查询或关闭。
       parameters:
       - in: query
         name: page
@@ -5885,6 +5885,18 @@ paths:
           description: 未登录
         '400':
           description: 分页参数无效
+  /payments/orders/{id}:
+    delete:
+      summary: 从当前用户的订单列表删除已关闭订单
+      description: 重复删除仍处于关闭状态的本人订单会成功。保留支付记录；迟到付款成功入账后订单恢复显示。
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: 删除成功，data 为空对象
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /admin/api-logs:
     get:
       tags: [admin]

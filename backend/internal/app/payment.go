@@ -294,6 +294,21 @@ func (s *Service) PaymentOrder(actor *model.User, id string) (*PaymentOrderView,
 	return &view, nil
 }
 
+func (s *Service) HideClosedPaymentOrder(actor *model.User, id string) error {
+	if actor == nil {
+		return Unauthorized("请先登录")
+	}
+	err := s.repo.HideClosedPaymentOrderForUser(actor.ID, id)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return NotFound("订单不存在")
+	case errors.Is(err, repository.ErrPaymentOrderStateConflict):
+		return NewAppError(http.StatusConflict, "仅可删除已关闭的订单，请刷新后重试")
+	default:
+		return err
+	}
+}
+
 func (s *Service) PaymentOrderPage(actor *model.User, status string, page, limit int) (*PaymentOrderPage, error) {
 	if actor == nil {
 		return nil, Unauthorized("请先登录")

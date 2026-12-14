@@ -123,6 +123,18 @@ func RegisterPaymentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"order": order})
 	})
+	r.DELETE("/payments/orders/:id", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if err := svc.HideClosedPaymentOrder(user, c.Param("id")); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{})
+	})
 	r.POST("/payments/orders/:id/query", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {

@@ -146,6 +146,7 @@ type PaymentOrder struct {
 	ProviderPaidAt            *time.Time         `json:"providerPaidAt,omitempty" gorm:"index"`
 	CreditedAt                *time.Time         `json:"creditedAt,omitempty" gorm:"index"`
 	ClosedAt                  *time.Time         `json:"closedAt,omitempty" gorm:"index"`
+	UserHiddenAt              *time.Time         `json:"-"`
 	LastQueriedAt             *time.Time         `json:"lastQueriedAt,omitempty"`
 	LastError                 string             `json:"lastError,omitempty" gorm:"size:1000"`
 	CreatedAt                 time.Time          `json:"createdAt" gorm:"index"`

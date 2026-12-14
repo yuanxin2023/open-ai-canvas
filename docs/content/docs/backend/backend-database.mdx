@@ -375,6 +375,8 @@ SQLite 写事务与 PostgreSQL 行锁串行化同一对话的修订检查；读�
 
 附属账本第 8 项 `checkin_credit_expiration` 为商品和支付订单增加 `checkin_credit_expiry_days`（默认 0，永久有效，最多 3650 天）；订单快照不因商品编辑而变化。积分流水增加 `checkin_expires_at`（可空、带索引）、`checkin_remaining_microcredits`（默认 0）和 `checkin_allocations`（默认 `{}` 的内部 JSON，按计费订单记录预留与已消费额度）。仅新领取的限时签到奖励写入到期时间；历史流水保持永久有效。
 
+附属账本第 9 项 `hide_closed_payment_orders` 增加可空的 `payment_orders.user_hidden_at`。历史订单初始可见。用户删除本人已关闭订单时写入该列，只有个人列表按此过滤；迟到付款成功入账时在同一事务清空该列，支付记录及其结算依据持续保留。
+
 限时签到积分在通用积分消费中优先按最早到期顺序使用，保留原有图片/视频专享积分的优先规则。账户行锁串行化发放、扣减、预留、退款与过期；任务预留部分可继续结算，退回未用部分沿用原期限，到期则立即清除。每分钟批量清理，余额读取和计费写入也检查过期，扣除未用部分并新增 `checkin_expire` 流水，不删除原奖励流水、不扣充值余额。个人转团队、模块管理员生成兑换码仅可使用永久积分，防止限时奖励转为永久余额。
 
 Schema 113 `storage_grants_to_user_quota` 在事务内处理迁移时仍有效的管理员赠送：将原生效文件额度加有效赠送容量，写入 `user_resource_quotas.overrides_json.storedFileGB`。保留其他覆盖项、全局值和原更新人；转换后额度不再到期。写入 `storage_grants.migrate_to_quota` 系统审计，记录前后覆盖、基础与最终额度和赠送 ID；固定审计 ID 防止重复折入，不伪造管理员身份，不修改赠送历史。

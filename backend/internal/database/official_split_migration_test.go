@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+
+	"infinite-canvas/backend/internal/model"
 )
 
 func TestSplitOfficialMigrationLedger(t *testing.T) {
@@ -77,5 +79,36 @@ func TestSplitOfficialMigrationLedger(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestClosedPaymentOrderVisibilityMigrationPreservesHistory(t *testing.T) {
+	db := isolatedMigrationDB(t)
+	if err := MigrateSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE payment_orders DROP COLUMN user_hidden_at").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("DELETE FROM yingce_schema_migrations WHERE version = 9").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO payment_orders (id, status, amount_fen) VALUES (?, ?, ?)", "old", model.PaymentOrderClosed, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := MigrateSchema(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RequireSchemaVersion(db); err != nil {
+		t.Fatal(err)
+	}
+	var saved model.PaymentOrder
+	if err := db.Select("id", "status", "amount_fen", "user_hidden_at").First(&saved, "id = ?", "old").Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.Status != model.PaymentOrderClosed || saved.AmountFen != 100 || saved.UserHiddenAt != nil {
+		t.Fatalf("old closed order changed: %+v", saved)
 	}
 }

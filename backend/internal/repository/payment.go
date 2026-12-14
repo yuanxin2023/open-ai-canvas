@@ -309,6 +309,22 @@ func (r *Repository) PaymentOrderForUser(userID, id string) (*model.PaymentOrder
 	return &order, r.db.First(&order, "id = ? AND user_id = ?", strings.TrimSpace(id), strings.TrimSpace(userID)).Error
 }
 
+func (r *Repository) HideClosedPaymentOrderForUser(userID, id string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		order, err := lockPaymentOrder(tx, "id = ? AND user_id = ?", strings.TrimSpace(id), strings.TrimSpace(userID))
+		if err != nil {
+			return err
+		}
+		if order.Status != model.PaymentOrderClosed {
+			return ErrPaymentOrderStateConflict
+		}
+		if order.UserHiddenAt != nil {
+			return nil
+		}
+		return tx.Model(order).UpdateColumn("user_hidden_at", time.Now()).Error
+	})
+}
+
 func (r *Repository) PaymentOrderByIdempotency(userID, idempotencyKey string) (*model.PaymentOrder, error) {
 	var order model.PaymentOrder
 	return &order, r.db.First(&order, "user_id = ? AND idempotency_key = ?", strings.TrimSpace(userID), strings.TrimSpace(idempotencyKey)).Error
@@ -528,7 +544,7 @@ func (r *Repository) completePaymentOrder(providerID, merchantOrderNo string, ev
 			"checkin_starts_at": checkinStart, "checkin_ends_at": checkinEnd,
 			"status": model.PaymentOrderCredited, "stock_reserved": false, "inventory_oversold": oversold, "provider_trade_no": &tradeNo,
 			"provider_status": evidence.ProviderStatus, "provider_paid_at": &paidAt,
-			"credited_at": &now, "last_error": "", "updated_at": now,
+			"credited_at": &now, "user_hidden_at": nil, "last_error": "", "updated_at": now,
 		})
 		if updated.Error != nil {
 			return updated.Error
@@ -542,6 +558,7 @@ func (r *Repository) completePaymentOrder(providerID, merchantOrderNo string, ev
 			}
 		}
 		granted = true
+		order.UserHiddenAt = nil
 		return tx.First(&order, "id = ?", order.ID).Error
 	})
 	if err == nil && !granted && order.ID != "" {
@@ -773,7 +790,7 @@ func (r *Repository) paymentOrderQuery(filter PaymentOrderFilter) *gorm.DB {
 func (r *Repository) UserPaymentOrders(userID string, statuses []model.PaymentOrderStatus, limit, offset int) ([]model.PaymentOrder, int64, error) {
 	var items []model.PaymentOrder
 	var total int64
-	query := r.db.Model(&model.PaymentOrder{}).Where("user_id = ?", strings.TrimSpace(userID))
+	query := r.db.Model(&model.PaymentOrder{}).Where("user_id = ? AND user_hidden_at IS NULL", strings.TrimSpace(userID))
 	if len(statuses) > 0 {
 		query = query.Where("status IN ?", statuses)
 	}

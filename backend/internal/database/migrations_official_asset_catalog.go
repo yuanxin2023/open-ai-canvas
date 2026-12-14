@@ -34,6 +34,12 @@ var yingceSchemaMigrations = []migration{
 		return nil
 	}},
 	{version: 8, name: "checkin_credit_expiration", checksum: "sha256:yingce-checkin-credit-expiration-v1", apply: migrateCheckinExpiration},
+	{version: 9, name: "hide_closed_payment_orders", checksum: "sha256:yingce-hide-closed-payment-orders-v1", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.PaymentOrder{}, "UserHiddenAt") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.PaymentOrder{}, "UserHiddenAt")
+	}},
 }
 
 // The independent catalog ledger never moves or renumbers the site's primary history.
