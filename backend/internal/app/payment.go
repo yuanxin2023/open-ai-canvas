@@ -197,12 +197,16 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	if !ok {
 		return nil, BadAuthRequest("未知支付渠道")
 	}
-	view, config, err := s.paymentProviderView(provider.Descriptor())
+	descriptor := provider.Descriptor()
+	view, config, err := s.paymentProviderView(descriptor)
 	if err != nil {
 		return nil, err
 	}
 	if !view.Enabled || !view.Configured || config == nil {
 		return nil, Forbidden("支付渠道未启用或尚未配置")
+	}
+	if config.PluginID != descriptor.PluginID {
+		return nil, NewAppError(http.StatusConflict, "支付渠道配置与当前插件不匹配，请联系管理员核对")
 	}
 	activeCount, err := s.repo.ActivePaymentOrderCount(actor.ID)
 	if err != nil {
@@ -231,10 +235,10 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		MembershipTerms: product.MembershipTerms,
 		ID:              newID(), UserID: actor.ID, IdempotencyKey: idempotencyKey, MerchantOrderNo: newID(),
 		ProductID: product.ID, ProductName: product.Name, ProductKind: topupProductKind(product.Kind),
-		ProviderID: provider.Descriptor().ID,
-		PluginID:   provider.Descriptor().PluginID, PluginVersion: provider.Descriptor().PluginVersion, ProviderConfigID: config.ID, ProviderConfigVersion: config.Version,
+		ProviderID: descriptor.ID,
+		PluginID:   descriptor.PluginID, PluginVersion: descriptor.PluginVersion, ProviderConfigID: config.ID, ProviderConfigVersion: config.Version,
 		AmountFen: quoteAmount(*product, now), Currency: "CNY", CreditsMicrocredits: product.CreditsMicrocredits,
-		Status: model.PaymentOrderCreated, CheckoutMode: provider.Descriptor().CheckoutMode,
+		Status: model.PaymentOrderCreated, CheckoutMode: descriptor.CheckoutMode,
 		ExpiresAt: now.Add(time.Duration(config.CloseAfterMinutes) * time.Minute),
 	}
 	order, created, err := s.repo.CreatePaymentOrderWithProductReservation(order, quoteAmount)
@@ -627,21 +631,34 @@ func (s *Service) applyPaymentResult(providerID string, result payment.Result) (
 
 func (s *Service) paymentRuntimeForOrder(order *model.PaymentOrder) (payment.Provider, *model.PaymentProviderConfig, payment.Config, error) {
 	if order == nil {
-		return nil, nil, nil, errors.New("支付订单不存在")
+		return nil, nil, nil, NotFound("支付订单不存在")
 	}
 	provider, ok := s.paymentRegistry.Get(order.ProviderID)
 	if !ok {
-		return nil, nil, nil, errors.New("支付宿主适配器不存在")
+		return nil, nil, nil, NewAppError(http.StatusServiceUnavailable, "订单对应的支付插件不可用，请联系管理员检查插件")
+	}
+	// 配置记录的是保存时的插件版本。下单时插件可能已经升级，订单记录的才是实际执行版本。
+	descriptor := provider.Descriptor()
+	// 关闭后允许升级的订单仍需通过同一插件补查晚到账款项。
+	versionMismatch := order.Status != model.PaymentOrderClosed && order.PluginVersion != "" && descriptor.PluginVersion != order.PluginVersion
+	if descriptor.PluginID != order.PluginID || versionMismatch {
+		return nil, nil, nil, WrapAppError(http.StatusConflict, "当前支付插件与下单时不一致，请联系管理员核对插件版本", repository.ErrPaymentOrderStateConflict)
 	}
 	config, err := s.repo.PaymentProviderConfig(order.ProviderConfigID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil, nil, WrapAppError(http.StatusConflict, "订单绑定的支付配置不存在，请联系管理员核对", err)
+	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if config.ProviderID != order.ProviderID || config.PluginID != order.PluginID || (config.PluginVersion != "" && order.PluginVersion != "" && config.PluginVersion != order.PluginVersion) || config.Version != order.ProviderConfigVersion {
-		return nil, nil, nil, repository.ErrPaymentOrderStateConflict
+	if config.ProviderID != order.ProviderID || config.PluginID != order.PluginID || config.Version != order.ProviderConfigVersion {
+		return nil, nil, nil, WrapAppError(http.StatusConflict, "支付配置与订单不匹配，请联系管理员核对", repository.ErrPaymentOrderStateConflict)
 	}
 	values, err := s.decryptPaymentConfig(config)
-	return provider, config, values, err
+	if err != nil {
+		return nil, nil, nil, WrapAppError(http.StatusInternalServerError, "无法读取订单绑定的支付配置，请联系管理员检查配置和加密密钥", err)
+	}
+	return provider, config, values, nil
 }
 
 // topupProductKind 把迁移前或未填写的类型视为积分商品。
