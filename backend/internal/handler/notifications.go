@@ -32,6 +32,7 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 				return
 			}
 		}
+		req.RemoteIP = c.ClientIP()
 		result, err := svc.StartVerification(c.Request.Context(), actor, req, sessionCookie(c))
 		if err != nil {
 			failService(c, err)

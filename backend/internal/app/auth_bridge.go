@@ -23,6 +23,9 @@ type (
 	AuthUser                    = auth.AuthUser
 	RegistrationSettingRequest  = auth.RegistrationSettingRequest
 	PublicRegistrationSetting   = auth.PublicRegistrationSetting
+	CaptchaSettingRequest       = auth.CaptchaSettingRequest
+	PublicCaptchaSetting        = auth.PublicCaptchaSetting
+	EmailCodeRequest            = auth.EmailCodeRequest
 	PasswordResetRequest        = auth.PasswordResetRequest
 	EmailSettingRequest         = auth.EmailSettingRequest
 	PublicEmailSetting          = auth.PublicEmailSetting
@@ -45,8 +48,6 @@ type (
 	TapNowImportIssue           = auth.TapNowImportIssue
 	TapNowImportMetadata        = auth.TapNowImportMetadata
 	TapNowImportWarning         = auth.TapNowImportWarning
-	TurnstileSettingRequest     = auth.TurnstileSettingRequest
-	PublicTurnstileSetting      = auth.PublicTurnstileSetting
 	EmailLogQuery               = auth.EmailLogQuery
 	EmailLogPage                = auth.EmailLogPage
 	LibTVConnectStartRequest    = auth.LibTVConnectStartRequest
@@ -207,20 +208,20 @@ func (s *Service) UpdateRegistrationSetting(actor *model.User, req RegistrationS
 	return s.authDomain().UpdateRegistrationSetting(actor, req)
 }
 
-func (s *Service) AdminTurnstileSetting(actor *model.User) (*PublicTurnstileSetting, error) {
-	return s.authDomain().AdminTurnstileSetting(actor)
+func (s *Service) AdminCaptchaSetting(actor *model.User) (*PublicCaptchaSetting, error) {
+	return s.authDomain().AdminCaptchaSetting(actor)
 }
 
-func (s *Service) UpdateTurnstileSetting(actor *model.User, req TurnstileSettingRequest) (*PublicTurnstileSetting, error) {
-	return s.authDomain().UpdateTurnstileSetting(actor, req)
+func (s *Service) UpdateCaptchaSetting(actor *model.User, req CaptchaSettingRequest) (*PublicCaptchaSetting, error) {
+	return s.authDomain().UpdateCaptchaSetting(actor, req)
 }
 
 func (s *Service) RegistrationEnabled() (bool, error) {
 	return s.authDomain().RegistrationEnabled()
 }
 
-func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
-	return s.authDomain().SendPasswordResetEmailCode(rawEmail)
+func (s *Service) SendPasswordResetEmailCode(req EmailCodeRequest) error {
+	return s.authDomain().SendPasswordResetEmailCode(req)
 }
 
 func (s *Service) ResetPassword(req PasswordResetRequest) error {
@@ -239,8 +240,8 @@ func (s *Service) EmailEnabled() (bool, error) {
 	return s.authDomain().EmailEnabled()
 }
 
-func (s *Service) SendRegistrationEmailCode(rawEmail string) error {
-	return s.authDomain().SendRegistrationEmailCode(rawEmail)
+func (s *Service) SendRegistrationEmailCode(req EmailCodeRequest) error {
+	return s.authDomain().SendRegistrationEmailCode(req)
 }
 
 func (s *Service) VerifyRegistrationEmailCode(email string, rawCode string) (*model.EmailVerificationCode, error) {

@@ -177,6 +177,64 @@ func TestAlipayRejectsNonOfficialGateway(t *testing.T) {
 	}
 }
 
+func TestAlipayQueryOrderRequiresSignedResponse(t *testing.T) {
+	merchantPrivate, merchantPublic := testRSAKeyPair(t)
+	alipayPrivate, alipayPublic := testRSAKeyPair(t)
+	config := testAlipayConfig(merchantPrivate, alipayPublic)
+	const orderNo = "0123456789abcdef0123456789abcdef"
+	const signedBody = `{"code":"10000","out_trade_no":"` + orderNo + `","trade_no":"alipay-order","trade_status":"TRADE_SUCCESS","total_amount":"1.23"}`
+	signature, err := rsaSHA256Sign(alipayPrivate, []byte(signedBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		body      string
+		signature string
+		wantError string
+	}{
+		{name: "signed", body: signedBody, signature: signature},
+		{name: "missing signature", body: signedBody, wantError: "支付宝响应缺少签名"},
+		{name: "modified amount", body: strings.Replace(signedBody, "1.23", "9.99", 1), signature: signature, wantError: "支付宝响应验签失败"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			envelope, err := json.Marshal(map[string]any{
+				"alipay_trade_query_response": json.RawMessage(tc.body),
+				"sign":                        tc.signature,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := &http.Client{Transport: zpayRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+				if err := request.ParseForm(); err != nil {
+					t.Fatal(err)
+				}
+				params := request.PostForm
+				if params.Get("method") != "alipay.trade.query" || params.Get("biz_content") != `{"out_trade_no":"`+orderNo+`"}` {
+					t.Fatalf("unexpected query parameters: %v", params)
+				}
+				requestSignature := params.Get("sign")
+				params.Del("sign")
+				if err := rsaSHA256Verify(merchantPublic, []byte(canonicalAlipayParams(params)), requestSignature); err != nil {
+					t.Fatalf("query request signature: %v", err)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(envelope)))}, nil
+			})}
+			result, err := NewAlipayProvider(client).QueryOrder(context.Background(), config, QueryRequest{MerchantOrderNo: orderNo})
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || result.Paid {
+					t.Fatalf("query result = %+v, error = %v, want %q", result, err, tc.wantError)
+				}
+				return
+			}
+			if err != nil || !result.Paid || result.MerchantOrderNo != orderNo || result.AmountFen != 123 || result.Currency != "CNY" {
+				t.Fatalf("query result = %+v, error = %v", result, err)
+			}
+		})
+	}
+}
+
 func TestAlipayNotificationVerifiesMerchantAndAmount(t *testing.T) {
 	merchantPrivate, _ := testRSAKeyPair(t)
 	alipayPrivate, alipayPublic := testRSAKeyPair(t)

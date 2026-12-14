@@ -24,7 +24,7 @@ func newProjectSettingsTestService(t *testing.T) (*Service, *gorm.DB) {
 		&model.CanvasProject{}, &model.EcommerceProject{}, &model.StyleProfile{}, &model.ProjectAssetCandidate{}, &model.WorkflowInstance{}, &model.WorkflowStepInstance{},
 		&model.CanvasSnapshot{}, &model.CanvasSnapshotResource{},
 		&model.Shot{}, &model.ShotArtifact{}, &model.VoiceProfile{},
-		&model.Task{}, &model.TaskLog{}, &model.Result{}, &model.ApiCallLog{},
+		&model.Task{}, &model.TaskResourceReference{}, &model.TaskLog{}, &model.Result{}, &model.ApiCallLog{},
 		&model.CreationRun{}, &model.CreationSubmission{},
 		&model.UserFeedback{}, &model.FeedbackResourceReference{},
 		&model.CreationConversationResource{},

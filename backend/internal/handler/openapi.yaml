@@ -17,6 +17,8 @@ info:
 
     自由画布、素材和资源、创作对话、任务和文本 SSE 在 `/api/teams/{teamId}/workspace` 下使用相同的路径、请求和响应。该前缀只接受有效成员；团队资源不签发公开地址。团队提交任务前须确认报价，只从发起成员的团队额度扣费。
 
+    画布迁移接口同样支持团队空间前缀，仅团队拥有者可操作，并按目标空间校验容量和素材配额。全部数据库备份接口仅允许全权限管理员访问，定时备份默认关闭。
+
     '
 servers:
   - url: /api
@@ -65,6 +67,302 @@ paths:
           $ref: "#/components/responses/Envelope"
         "401":
           $ref: "#/components/responses/Error"
+  /admin/settings/database-backup:
+    get:
+      tags: [admin]
+      summary: 读取数据库备份计划与能力
+      description: 仅全权限管理员。data={setting,capability,key,nextRunAt}。默认关闭、每日03点Asia/Shanghai、本地3份、远端7份、5MiB/s、60分钟。key仅含configured/fingerprint/exported，不含恢复私钥。
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [admin]
+      summary: 保存数据库备份计划
+      description: 使用revision乐观锁。启用须先生成并导出恢复密钥，验证数据库能力和存储目的地。本地0份只允许使用远端存储；独立密钥留空保留。平台存储仅复用，不修改平台配置。保存返回与GET同形。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DatabaseBackupSettingRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /admin/settings/database-backup/test-storage:
+    post:
+      tags: [admin]
+      summary: 验证备份对象存储读写删除权限
+      description: body.storage沿用备份配置的storage结构。只创建专用命名空间的小型测试对象并回源读取删除；不修改平台存储。
+      responses:
+        '200': { description: 'data={ok:true}' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/key:
+    post:
+      tags: [admin]
+      summary: 初始化独立数据库备份恢复密钥
+      description: 已有密钥不覆盖。私钥保存在数据目录专用文件，不入数据库、不随备份上传；响应data.key只有指纹与状态。
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/key/download:
+    get:
+      tags: [admin]
+      summary: 下载恢复私钥并登记导出
+      description: 仅全权限管理员，raw text/plain，Cache-Control:no-store。请离线保管；密钥丢失后无法恢复加密备份。
+      responses:
+        '200': { description: age X25519 recovery identity }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups:
+    get:
+      tags: [admin]
+      summary: 查看数据库备份记录
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses:
+        '200': { description: 'data={items,nextRunAt}；记录含状态、大小、校验和、时间、可用副本、目的地描述与恢复密钥指纹，不含路径或凭据' }
+    post:
+      tags: [admin]
+      summary: 手动排队创建加密数据库备份
+      description: 单任务，已有排队或执行中任务返回409。受理时冻结存储目的地。单份上限4GiB。将一致数据库快照与已有的.settings-key打包，用独立恢复公钥加密。失败时保留旧成功备份。
+      responses:
+        '202': { description: 'data={backup}，status=queued' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/{id}/cancel:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      summary: 取消排队或执行中的备份
+      description: 排队立即取消；正在执行的任务在租约心跳或传输取消检查时结束。不会删除已有成功备份。
+      responses:
+        '200': { description: 'data={backup}' }
+  /admin/database-backups/{id}/download:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: 下载加密备份
+      description: raw application/octet-stream，no-store。优先当前实例本地密文，否则从记录的历史存储位置回源代理；不返回CDN或签名URL。
+      responses:
+        '200': { description: encrypted .zip.age artifact }
+        '404': { $ref: '#/components/responses/Error' }
+  /canvas-transfers/exports:
+    get:
+      tags: [canvas]
+      summary: 列出当前空间的画布导出记录
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+    post:
+      tags: [canvas]
+      summary: 创建站内转交凭证或完整画布包
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [canvasIds, mode]
+              properties:
+                canvasIds: { type: array, minItems: 1, items: { type: string } }
+                mode: { type: string, enum: [internal, portable] }
+                drawings: { type: object, additionalProperties: true }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /canvas-transfers/exports/{id}/file:
+    parameters: &canvasTransferID
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [canvas]
+      summary: 下载完整画布包
+      description: 站内包由客户端根据导出响应中的领取清单打包。
+      responses:
+        '200':
+          description: ZIP 归档
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+  /canvas-transfers/exports/{id}:
+    parameters: *canvasTransferID
+    delete:
+      tags: [canvas]
+      summary: 关闭画布导出并撤销未使用的领取凭证
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+  /canvas-transfers/imports:
+    get:
+      tags: [canvas]
+      summary: 列出当前空间的导入记录
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+    post:
+      tags: [canvas]
+      summary: 校验画布包清单并准备导入
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, manifest, target]
+              properties:
+                requestId: { type: string }
+                manifest:
+                  type: object
+                  required: [format, schemaVersion, mode]
+                  properties:
+                    format: { type: string, enum: [pixelshort.canvas-transfer] }
+                    schemaVersion: { type: integer, enum: [1] }
+                    mode: { type: string, enum: [internal, portable] }
+                    exportedAt: { type: string, format: date-time }
+                    snapshot: { type: object, additionalProperties: true, description: 完整包快照 }
+                    ticket: { type: object, additionalProperties: true, description: 站内包领取凭证 }
+                target: { $ref: '#/components/schemas/CanvasTransferTarget' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /canvas-transfers/imports/{id}:
+    parameters: *canvasTransferID
+    get:
+      tags: [canvas]
+      summary: 查看导入状态和已上传文件
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+  /canvas-transfers/imports/{id}/files/{fileId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: fileId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [canvas]
+      summary: 按清单校验并暂存媒体文件
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+  /canvas-transfers/imports/{id}/commit:
+    parameters: *canvasTransferID
+    post:
+      tags: [canvas]
+      summary: 提交导入并核对目标空间的权限和配额
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /canvas-transfers/imports/{id}/target:
+    parameters: *canvasTransferID
+    patch:
+      tags: [canvas]
+      summary: 更新导入目标与目标画布修订号
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CanvasTransferTarget' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+  /canvas-transfers/imports/{id}/cancel:
+    parameters: *canvasTransferID
+    post:
+      tags: [canvas]
+      summary: 取消待提交的导入
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+  /admin/payments/reconciliations:
+    get:
+      tags: [admin, payments]
+      summary: 分页查询支付对账批次
+      parameters:
+        - { name: providerId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, default: 30 } }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [admin, payments]
+      summary: 执行或恢复指定渠道和账单日的对账
+      description: 自动补发前使用原支付配置签名查单，并按原订单入账事务幂等处理。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [providerId, billDate]
+              properties:
+                providerId: { type: string }
+                billDate: { type: string, format: date }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/payments/reconciliations/{id}/items:
+    get:
+      tags: [admin, payments]
+      summary: 分页查询对账明细
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: result, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, default: 50 } }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/payments/orders/export.csv:
+    get:
+      tags: [admin, payments]
+      summary: 导出订单 CSV
+      parameters:
+        - { name: providerId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: keyword, in: query, schema: { type: string } }
+        - { name: timeField, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses: &paymentCSVResponses
+        '200':
+          description: UTF-8 CSV 附件
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/payments/reconciliations/export.csv:
+    get:
+      tags: [admin, payments]
+      summary: 导出对账批次 CSV
+      parameters:
+        - { name: providerId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses: *paymentCSVResponses
+  /admin/payments/reconciliations/{id}/items/export.csv:
+    get:
+      tags: [admin, payments]
+      summary: 导出对账明细 CSV
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: result, in: query, schema: { type: string } }
+      responses:
+        <<: *paymentCSVResponses
+        '409': { $ref: '#/components/responses/Error' }
   /admin/payments/products/{id}:
     delete:
       tags: [admin]
@@ -1878,6 +2176,80 @@ paths:
           description: 对象并发冲突、同一 mutationId 对应的请求摘要不同或编辑证明失效（reason 为 canvas_edit_lease_conflict）；原事务不会被覆盖
         '428':
           description: 缺少执行所需的对象基线
+  /features:
+    get:
+      tags: [meta]
+      summary: 登录用户读取功能开放状态
+      responses: { '200': { description: data.features 包括布尔值 teamsEnabled（默认 false）和 creditsEnabled } }
+  /public/home-hall:
+    get:
+      tags: [meta]
+      security: []
+      summary: 匿名读取首页灵感大厅与发现广场展示模式
+      responses:
+        '200': { description: 'data={homeHallMode,inspirationSourcesVisible}；homeHallMode 为 inspirations、discover 或 both；Cache-Control 为 no-store' }
+        '500': { $ref: '#/components/responses/Error' }
+  /public/discover/canvases:
+    get:
+      tags: [discover]
+      security: []
+      summary: 匿名分页读取已上架的发现画布
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 60, default: 20 } }
+        - { in: query, name: category, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: sort, schema: { type: string } }
+      responses:
+        '200': { description: 'data={items,categories,page,pageSize,total,hasMore}，仅返回 published 快照' }
+        '429': { $ref: '#/components/responses/Error' }
+  /public/discover/canvases/{id}:
+    get:
+      tags: [discover]
+      security: []
+      summary: 读取已上架发现画布的脱敏只读快照
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data.item 为卡片信息，data.project 为脱敏画布快照；响应 Cache-Control 为 no-store' }
+        '404': { $ref: '#/components/responses/Error' }
+  /discover/canvases/{id}/like:
+    post:
+      tags: [discover]
+      summary: 登录用户幂等切换发现画布点赞
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data={liked,likeCount}' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /discover/canvases/{id}/clone:
+    post:
+      tags: [discover]
+      summary: 创建发现画布的一键同款物理深拷贝
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data.clone 为 running 或已完成的复刻状态，异步任务可通过 cloneId 轮询' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 存储配额不足或模板资源不可用 }
+  /discover/clones/{cloneId}:
+    get:
+      tags: [discover]
+      summary: 读取当前用户的一键同款进度
+      parameters: [{ in: path, name: cloneId, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data.clone 包含 status、progress、stage、newCanvasId、copiedAssetCount、copiedBytes' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /public/welcome:
+    get:
+      tags: [meta]
+      security: []
+      summary: 读取欢迎页开放状态
+      responses:
+        "200":
+          description: 信封 data 仅包含 welcomeEnabled 布尔值，默认 true；Cache-Control 为 no-store
+        "500":
+          description: 配置读取失败
   /public/inspirations/feed:
     get:
       tags: [inspirations]
@@ -2868,7 +3240,6 @@ paths:
       summary: 获取公开注册与第三方登录可用状态（emailFirstRegistration 表示邮箱优先注册合同可用）
       responses:
         '200':
-          $ref: '#/components/responses/Envelope'
           description: 公开登录注册设置
           content:
             application/json:
@@ -2880,44 +3251,28 @@ paths:
                     data:
                       type: object
                       properties:
-                        turnstileEnabled:
-                          type: boolean
-                        turnstileSiteKey:
-                          type: string
+                        captcha:
+                          type: object
+                          required: [provider]
+                          properties:
+                            provider: { type: string, enum: [none, turnstile, geetest] }
+                            siteKey: { type: string }
+                            captchaId: { type: string }
+                        emailRequired: { type: boolean }
+                        emailVerificationRequired: { type: boolean }
+                        smsLogin: { type: boolean }
+                        smsPasswordReset: { type: boolean }
+                        smsBindingAvailable: { type: boolean }
         '500':
           $ref: '#/components/responses/Error'
-      description: 公开读取登录注册策略。启用 Turnstile 时返回用于浏览器渲染的站点密钥，不返回验证密钥原文。
-  /auth/email-code:
-    post:
-      tags: [auth]
-      security: []
-      summary: 发送普通用户注册邮箱验证码
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email]
-              properties:
-                email: { type: string, format: email }
-      responses:
-        "200":
-          $ref: "#/components/responses/Envelope"
-        "400":
-          $ref: "#/components/responses/Error"
-        "403":
-          $ref: "#/components/responses/Error"
-        "429":
-          $ref: "#/components/responses/Error"
+      description: 只返回当前人机验证服务的公开配置。
   /auth/register:
     post:
       tags:
       - auth
       security: []
       summary: 使用邮箱和密码注册并设置会话 Cookie
-      description: 首个用户免邮箱验证码并成为管理员；后续用户必须提交通过 /auth/email-code 获取的验证码。服务端从邮箱前缀生成可直接登录的唯一短用户名；邀请返利启用时可提交 referralCode，一次绑定邀请人；不接收优惠码。
-        首次创建管理员与公开注册都使用此接口；acceptedTerms 必须为 true。启用机器人保护时必须提供有效的 Cloudflare Turnstile 一次性令牌。
+      description: 邮箱必填。首个用户免邮箱验证码并成为全权限管理员。后续用户需提交邮箱验证码或启用的短信与邮箱双重验证票据。邀请返利启用时可提交 referralCode，一次绑定邀请人。acceptedTerms 必须为 true，并须按当前配置提供人机验证证明。
       requestBody:
         required: true
         content:
@@ -2958,6 +3313,8 @@ paths:
                 turnstileToken:
                   type: string
                   description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                geetest:
+                  $ref: "#/components/schemas/GeetestProof"
       responses:
         '200':
           $ref: '#/components/responses/Envelope'
@@ -3074,6 +3431,8 @@ paths:
                 turnstileToken:
                   type: string
                   description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                geetest:
+                  $ref: "#/components/schemas/GeetestProof"
       responses:
         "200":
           $ref: "#/components/responses/Envelope"
@@ -6554,11 +6913,6 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Envelope'
-  /features:
-    get:
-      tags: [meta]
-      summary: 登录用户读取功能开放状态
-      responses: { '200': { description: data.features 包括布尔值 teamsEnabled（默认 false）和 creditsEnabled } }
   /admin/settings/features:
     get:
       tags:
@@ -7121,33 +7475,252 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
-  /admin/settings/turnstile:
-    get:
-      tags: [admin]
-      summary: 读取 Cloudflare Turnstile 机器人保护配置
-      description: 仅管理员。data.setting 返回 enabled、siteKey、hasSecretKey、updatedBy、createdAt 和 updatedAt；永不返回 secretKey。
+  /auth/email-code:
+    post:
+      tags: [auth]
+      security: []
+      summary: 发送注册邮箱验证码
+      description: 发送前必须通过当前配置的人机验证，保留邮箱域名、注册策略与发送限流。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthEmailCodeRequest" }
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
-        "401": { $ref: "#/components/responses/Error" }
+        "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-    patch:
-      tags: [admin]
-      summary: 更新 Cloudflare Turnstile 机器人保护配置
-      description: 仅管理员。secretKey 加密保存；提交空字符串保留已保存密钥。启用时必须同时提供 siteKey 与 secretKey。
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/password-reset-code:
+    post:
+      tags: [auth]
+      security: []
+      summary: 发送密码找回邮箱验证码
+      description: 发送前必须通过当前配置的人机验证；成功响应不泄露邮箱是否属于可找回账号。最终重置仍校验邮箱验证码。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthEmailCodeRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/password-reset:
+    post:
+      tags: [auth]
+      security: []
+      summary: 通过邮箱或已验证的手机号重置本地密码并退出所有设备
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [email, emailCode, password]
+                  properties:
+                    email: { type: string, format: email }
+                    emailCode: { type: string, writeOnly: true }
+                    password: { type: string, writeOnly: true }
+                - type: object
+                  required: [phone, ticket, smsCode, password]
+                  properties:
+                    phone: { type: string }
+                    ticket: { type: string, writeOnly: true }
+                    smsCode: { type: string, writeOnly: true }
+                    password: { type: string, writeOnly: true }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /auth/verification:
+    post:
+      tags: [auth]
+      security: []
+      summary: 请求登录、注册、手机号找回密码或绑定验证码
+      description: login、register、password_reset 在发码前按站点配置校验人机验证。register 须验证邮箱。password_reset 仅支持 sms，未知或不符合条件的手机号也返回同形票据。bind 需要登录身份与当前密码，或同一会话的有效第三方重新认证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CaptchaProof" }
+                - type: object
+                  required: [purpose, method]
+                  properties:
+                    purpose: { type: string, enum: [login, register, bind, password_reset] }
+                    method: { type: string, enum: [email, sms, sms_email] }
+                    email: { type: string }
+                    phone: { type: string }
+                    password: { type: string, writeOnly: true }
+      responses:
+        "200": { description: "data={ticket,expiresIn,retryAfter}" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/verification/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: 使用短信或邮箱验证码登录
+      description: 验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CaptchaProof" }
+                - type: object
+                  required: [ticket]
+                  properties:
+                    ticket: { type: string }
+                    emailCode: { type: string }
+                    smsCode: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/verification/bind:
+    post:
+      tags: [auth]
+      summary: 确认绑定已验证的联系方式
+      description: 票据只能由发起绑定的会话使用。改密或退出后旧票据失效。
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [enabled, siteKey, secretKey]
+              required: [ticket]
               properties:
-                enabled: { type: boolean }
+                ticket: { type: string, writeOnly: true }
+                smsCode: { type: string, writeOnly: true }
+                emailCode: { type: string, writeOnly: true }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /admin/settings/auth-policy:
+    get:
+      tags: [admin]
+      summary: 读取验证码登录、找回与注册策略
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+    put:
+      tags: [admin]
+      summary: 保存验证码登录、找回与注册策略
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                smsLogin: { type: boolean }
+                smsPasswordReset: { type: boolean }
+                emailLogin: { type: boolean }
+                emailRegistration: { type: boolean }
+                smsAndEmailRegistration: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+  /admin/sms/channels:
+    get:
+      tags: [admin]
+      summary: 列出短信渠道配置及凭据状态
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+    post:
+      tags: [admin]
+      summary: 新建短信渠道
+      requestBody:
+        $ref: "#/components/requestBodies/SMSChannel"
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+  /admin/sms/channels/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [admin]
+      summary: 更新短信渠道
+      requestBody:
+        $ref: "#/components/requestBodies/SMSChannel"
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+    delete:
+      tags: [admin]
+      summary: 删除短信渠道
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+  /admin/sms/channels/{id}/test:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      summary: 试发指定场景的短信
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, purpose]
+              properties:
+                phone: { type: string }
+                purpose: { type: string, enum: [login, register, bind, password_reset] }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+  /admin/sms/records:
+    get:
+      tags: [admin]
+      summary: 查询短信发送记录
+      parameters:
+        - { name: channelId, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: pageSize, in: query, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+  /admin/settings/captcha:
+    get:
+      tags: [admin]
+      summary: 读取人机验证服务配置
+      description: 仅管理员。data.setting 返回 provider、siteKey、hasSecretKey、captchaId、hasCaptchaKey、updatedBy、createdAt 和 updatedAt；永不返回 secretKey 或 captchaKey。
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [admin]
+      summary: 更新人机验证服务配置
+      description: 仅管理员。provider 为唯一生效选择。secretKey 和 captchaKey 加密保存，留空保留已保存值；启用时必须具备对应服务的 ID 与密钥。切换服务保留另一服务的已保存凭据。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, siteKey, captchaId]
+              properties:
+                provider: { type: string, enum: [none, turnstile, geetest] }
                 siteKey: { type: string }
+                captchaId: { type: string }
                 secretKey:
                   type: string
                   writeOnly: true
                   description: Cloudflare Turnstile 密钥；留空保留已保存值
+                captchaKey:
+                  type: string
+                  writeOnly: true
+                  description: 极验第四代验证密钥；留空保留已保存值
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -7239,7 +7812,8 @@ paths:
                 referralCode: { type: string }
                 turnstileToken:
                   type: string
-                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest: { $ref: "#/components/schemas/GeetestProof" }
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -7684,72 +8258,6 @@ paths:
           description: 返回新建的 shot
         '409':
           $ref: '#/components/responses/Error'
-  /public/home-hall:
-    get:
-      tags:
-      - meta
-      security: []
-      summary: 匿名读取首页灵感大厅与发现广场展示模式
-      responses:
-        '200':
-          description: data={homeHallMode,inspirationSourcesVisible}；homeHallMode 为 inspirations、discover 或 both；Cache-Control
-            为 no-store
-        '500':
-          $ref: '#/components/responses/Error'
-  /public/discover/canvases:
-    get:
-      tags:
-      - discover
-      security: []
-      summary: 匿名分页读取已上架的发现画布
-      parameters:
-      - in: query
-        name: page
-        schema:
-          type: integer
-          minimum: 1
-          default: 1
-      - in: query
-        name: pageSize
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 60
-          default: 20
-      - in: query
-        name: category
-        schema:
-          type: string
-      - in: query
-        name: q
-        schema:
-          type: string
-      - in: query
-        name: sort
-        schema:
-          type: string
-      responses:
-        '200':
-          description: data={items,categories,page,pageSize,total,hasMore}，仅返回 published 快照
-        '429':
-          $ref: '#/components/responses/Error'
-  /public/discover/canvases/{id}:
-    get:
-      tags:
-      - discover
-      security: []
-      summary: 读取已上架发现画布的脱敏只读快照
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: data.item 为卡片信息，data.project 为脱敏画布快照；响应 Cache-Control 为 no-store
-        '404':
-          $ref: '#/components/responses/Error'
   /public/discover/canvases/{id}/resources/{resourceId}/file:
     get:
       tags:
@@ -7776,62 +8284,6 @@ paths:
           description: 媒体内容，响应带 sandbox CSP
         '206':
           description: Range 分段媒体内容
-        '404':
-          $ref: '#/components/responses/Error'
-  /discover/canvases/{id}/like:
-    post:
-      tags:
-      - discover
-      summary: 登录用户幂等切换发现画布点赞
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: data={liked,likeCount}
-        '401':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-  /discover/canvases/{id}/clone:
-    post:
-      tags:
-      - discover
-      summary: 创建发现画布的一键同款物理深拷贝
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: data.clone 为 running 或已完成的复刻状态，异步任务可通过 cloneId 轮询
-        '401':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        '409':
-          description: 存储配额不足或模板资源不可用
-  /discover/clones/{cloneId}:
-    get:
-      tags:
-      - discover
-      summary: 读取当前用户的一键同款进度
-      parameters:
-      - in: path
-        name: cloneId
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: data.clone 包含 status、progress、stage、newCanvasId、copiedAssetCount、copiedBytes
-        '401':
-          $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
   /admin/discover/source-canvases:
@@ -8087,6 +8539,135 @@ paths:
           $ref: '#/components/responses/Error'
         '403':
           $ref: '#/components/responses/Error'
+  /admin/settings/appearance/avatar/{id}/{file}:
+    get:
+      tags: [admin]
+      summary: 预览动画包文件（上传者或当前配置引用的管理员）
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - {
+            in: path,
+            name: file,
+            required: true,
+            description: avatar.json 或 manifest 引用的 MP4 文件名,
+            schema: { type: string },
+          }
+      responses:
+        "200": { description: JSON 或 MP4 原始内容，支持 MP4 Range 请求 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /public/appearance/avatar/{id}/{file}:
+    get:
+      tags: [meta]
+      security: []
+      summary: 读取当前启用的 Agent 动画包文件
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - {
+            in: path,
+            name: file,
+            required: true,
+            description: avatar.json 或 manifest 引用的 MP4 文件名,
+            schema: { type: string },
+          }
+      responses:
+        "200":
+          { description: JSON 或 MP4 原始内容，支持 Range；停用后拒绝公开读取 }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /referral:
+    get:
+      tags: [referral]
+      summary: 推广中心概览（推广码、返佣比例与累计收益）
+      description: 推广中心关闭、账号停用或指定推广人模式下非推广人返回 403。首次访问时生成推广码。
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+  /referral/invitees:
+    get:
+      tags: [referral]
+      summary: 我邀请的用户（名称脱敏）
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - {
+            name: pageSize,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100 },
+          }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+  /referral/commissions:
+    get:
+      tags: [referral]
+      summary: 我的返佣记录
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - {
+            name: pageSize,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100 },
+          }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+  /admin/settings/referral:
+    get:
+      tags: [admin]
+      summary: 读取推广中心设置
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+    patch:
+      tags: [admin]
+      summary: 更新推广中心设置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, mode, commissionRateBasisPoints]
+              properties:
+                enabled: { type: boolean }
+                mode: { type: string, enum: [all, assigned] }
+                commissionRateBasisPoints:
+                  {
+                    type: integer,
+                    minimum: 0,
+                    maximum: 5000,
+                    description: 万分比，1000 表示 10%,
+                  }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+  /admin/referral/commissions:
+    get:
+      tags: [admin]
+      summary: 全站推广返佣记录
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - {
+            name: pageSize,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100 },
+          }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
 
 components:
   parameters:
@@ -8140,6 +8721,14 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    CanvasTransferTarget:
+      type: object
+      description: canvasId 为空时新建画布；并入已有画布时携带当前 revision。
+      properties:
+        canvasId: { type: string }
+        revision: { type: integer, format: int64 }
+        x: { type: number }
+        y: { type: number }
     AdminResourceDeleteInput:
       type: object
       required: [resourceIds]
@@ -8165,6 +8754,70 @@ components:
         kind: { type: string }
         id: { type: string }
         title: { type: string }
+    PublicCaptchaConfig:
+      type: object
+      required: [provider]
+      properties:
+        provider: { type: string, enum: [none, turnstile, geetest] }
+        siteKey: { type: string, description: 仅当前服务为 Turnstile 时返回 }
+        captchaId: { type: string, description: 仅当前服务为极验时返回 }
+    GeetestProof:
+      type: object
+      description: 极验第四代 getValidate 返回的四个原始字段；服务端按已保存的 captchaId 和密钥二次校验，每个受保护操作都需要独立验证。
+      required: [lot_number, captcha_output, pass_token, gen_time]
+      properties:
+        lot_number: { type: string, maxLength: 128 }
+        captcha_output: { type: string, maxLength: 8192 }
+        pass_token: { type: string, maxLength: 2048 }
+        gen_time: { type: string, maxLength: 20 }
+    CaptchaProof:
+      type: object
+      description: 服务端根据配置选择验证方，none 时可省略；不得用另一提供商的证明替代。缺失或无效证明返回 400，服务或网络异常返回 503，均不放行。
+      properties:
+        turnstileToken: { type: string, maxLength: 4096 }
+        geetest: { $ref: "#/components/schemas/GeetestProof" }
+    AuthEmailCodeRequest:
+      allOf:
+        - { $ref: "#/components/schemas/CaptchaProof" }
+        - type: object
+          required: [email]
+          properties:
+            email: { type: string, format: email }
+    DatabaseBackupSettingRequest:
+      type: object
+      required: [enabled, schedule, storage, localKeepCount, remoteKeepCount, maxRateMiB, timeoutMinutes, revision]
+      properties:
+        enabled: { type: boolean }
+        revision: { type: string }
+        localKeepCount: { type: integer, minimum: 0, maximum: 100 }
+        remoteKeepCount: { type: integer, minimum: 1, maximum: 100 }
+        maxRateMiB: { type: integer, minimum: 1, maximum: 100 }
+        timeoutMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        schedule:
+          type: object
+          properties:
+            kind: { type: string, enum: [daily, weekly, interval] }
+            time: { type: string, example: '03:00' }
+            weekday: { type: integer, minimum: 0, maximum: 6 }
+            intervalHours: { type: integer, minimum: 1, maximum: 720 }
+            timezone: { type: string, example: Asia/Shanghai }
+        storage:
+          type: object
+          properties:
+            mode: { type: string, enum: [local, platform, independent] }
+            independent:
+              type: object
+              properties:
+                provider: { type: string, enum: [aliyun, tencent, qiniu, volcengine, s3] }
+                endpoint: { type: string }
+                region: { type: string }
+                bucket: { type: string }
+                pathPrefix: { type: string }
+                accessKeyId: { type: string }
+                accessKeySecret: { type: string, writeOnly: true }
+                sessionToken: { type: string, writeOnly: true }
+                s3Preset: { type: string }
+                pathStyle: { type: boolean }
     EcommerceAgentRequest:
       type: object
       description: 电商 Agent 请求；分析、规划和生成接口分别校验其必需字段，生成前还校验项目归属、功能开放与积分。
@@ -10535,6 +11188,37 @@ components:
                     properties:
                       deleted: { type: boolean, enum: [true] }
   requestBodies:
+    SMSChannel:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              name: { type: string }
+              provider: { type: string }
+              enabled: { type: boolean }
+              priority: { type: integer }
+              dailyLimit: { type: integer }
+              signName: { type: string }
+              appId: { type: string }
+              accessId: { type: string, writeOnly: true }
+              accessKey: { type: string, writeOnly: true }
+              version: { type: integer }
+              templates:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    purpose: { type: string }
+                    templateId: { type: string }
+                    parameters:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          name: { type: string }
+                          value: { type: string }
     TeamTransfer:
       required: true
       content: { application/json: { schema: { type: object, required: [amountMicrocredits, idempotencyKey], properties: { amountMicrocredits: { type: integer, format: int64, minimum: 1 }, idempotencyKey: { type: string } } } } }

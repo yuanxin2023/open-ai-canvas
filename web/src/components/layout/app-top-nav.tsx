@@ -53,14 +53,10 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const creationWorkspace = pagePath === "/" || pagePath === "/create";
     const teamWorkspace = pathname.startsWith("/teams/");
 
-    useEffect(() => {
-        if (dramaStudio) setMobileSidebarExpanded(false);
-    }, [dramaStudio]);
-
     const isMobileViewport = sidebarMobileSnapshot;
 
     const toggleSidebar = () => {
-        if (isMobileViewport()) {
+        if (mobile) {
             setMobileSidebarExpanded((current) => !current);
             return;
         }
@@ -77,12 +73,16 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     };
 
     const collapseDesktopSidebar = () => {
+        if (mobile) {
+            setMobileSidebarExpanded(false);
+            return;
+        }
         setDesktopSidebarCollapsed(true);
         writeWorkspaceSidebarCollapsed(true);
     };
 
     const handleNavClick = () => {
-        if (isMobileViewport()) setMobileSidebarExpanded(false);
+        if (mobile) closeMobileSidebar();
     };
 
     // ⌘K / Ctrl+K 全局呼出搜索面板。
@@ -112,7 +112,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     useEffect(() => subscribeWorkspaceSidebarCollapsed(setDesktopSidebarCollapsed), []);
     useEffect(() => {
         setMobileSidebarExpanded(false);
-    }, [mobile, pathname]);
+    }, [mobile, pathname, search]);
 
     return (
         <>

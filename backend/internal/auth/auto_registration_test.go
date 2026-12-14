@@ -63,7 +63,7 @@ func TestEmailFirstRegistrationRejectsLegacyVerificationBypass(t *testing.T) {
 	}
 	var delivered string
 	svc.SetMailSender(func(_ EmailSettingValue, _, _, body string) error { delivered = codeFromEmailBody(body); return nil })
-	if err := svc.SendRegistrationEmailCode("writer@example.com"); err != nil {
+	if err := svc.SendRegistrationEmailCode(EmailCodeRequest{Email: "writer@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := svc.Register(RegisterRequest{Email: "Writer@example.com", EmailCode: delivered, Password: "password", AcceptedTerms: true})

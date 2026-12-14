@@ -123,7 +123,7 @@ func TestRegisterOrdinaryUserConsumesEmailCode(t *testing.T) {
 		deliveredCode = codeFromEmailBody(body)
 		return nil
 	})
-	if err := svc.SendRegistrationEmailCode("member@example.com"); err != nil {
+	if err := svc.SendRegistrationEmailCode(EmailCodeRequest{Email: "member@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := svc.Register(RegisterRequest{AcceptedTerms: true, Email: "member@example.com", EmailCode: deliveredCode, Password: "strong-password"})
@@ -156,7 +156,7 @@ func TestRegisterRetriesConflictingGeneratedUsername(t *testing.T) {
 		deliveredCode = codeFromEmailBody(body)
 		return nil
 	})
-	if err := svc.SendRegistrationEmailCode("member@example.com"); err != nil {
+	if err := svc.SendRegistrationEmailCode(EmailCodeRequest{Email: "member@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := svc.Register(RegisterRequest{AcceptedTerms: true, Email: "member@example.com", EmailCode: deliveredCode, Password: "strong-password"})

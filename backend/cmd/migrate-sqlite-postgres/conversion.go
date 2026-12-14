@@ -205,11 +205,14 @@ func verifySQLite(db *gorm.DB) error {
 
 func validateSourceTables(db *gorm.DB) error {
 	var extra int64
-	if err := db.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('view','trigger') AND name NOT LIKE 'sqlite_%'").Scan(&extra).Error; err != nil {
+	if err := db.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'view'").Scan(&extra).Error; err != nil {
 		return err
 	}
 	if extra != 0 {
-		return errors.New("源副本存在额外视图或触发器，停止转换并核对结构")
+		return errors.New("源副本存在额外视图，停止转换并核对结构")
+	}
+	if err := database.VerifyCopySchemaTriggers(db); err != nil {
+		return err
 	}
 	names, err := db.Migrator().GetTables()
 	if err != nil {
@@ -242,12 +245,6 @@ func targetTableNames(db *gorm.DB) ([]string, error) {
 		return nil, errors.New("目标存在额外 schema、视图或外部表，拒绝转库")
 	}
 	var extra int64
-	if err := db.Raw(`SELECT COUNT(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal`).Scan(&extra).Error; err != nil {
-		return nil, err
-	}
-	if extra != 0 {
-		return nil, errors.New("目标存在额外触发器，拒绝转换或补写")
-	}
 	if err := db.Raw(`SELECT COUNT(*) FROM pg_class s JOIN pg_namespace n ON n.oid=s.relnamespace
  WHERE n.nspname='public' AND s.relkind='S' AND NOT EXISTS (
  SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=s.oid AND d.deptype IN ('a','i'))`).Scan(&extra).Error; err != nil {

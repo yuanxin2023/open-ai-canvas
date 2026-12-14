@@ -57,6 +57,7 @@ const settings: AuthSettings = {
     smsBindingAvailable: false,
     emailBindingAvailable: false,
     loginMode: "modal",
+    captcha: { provider: "none" },
     smsLogin: false,
     emailLogin: false,
     smsRegistration: false,
@@ -271,22 +272,23 @@ test("已消费的邮件票据和 Turnstile 令牌不会阻止恢复或再次发
         if (sessions === 1) throw new Error("会话读取失败");
         return { user };
     };
-    await showRegistration({ emailVerificationRequired: true, emailRegistration: true, turnstileEnabled: true, turnstileSiteKey: "local-test-only" });
+    await showRegistration({ emailVerificationRequired: true, emailRegistration: true, captcha: { provider: "turnstile", siteKey: "local-test-only" } });
     await input("邮箱", "wechat-fixture@example.com");
+    await act(async () => (challenges.at(-1)!.callback as (token: string) => void)("send-code-token"));
     await clickButton("获取验证码");
-    await input("邮箱验证码", "123456");
+    await input("邮件验证码", "123456");
     await submit();
     expect(registrations).toBe(0);
     const callback = challenges.at(-1)!.callback as (token: string) => void;
     await act(async () => callback("single-use-turnstile-token"));
     await submit();
     expect(document.querySelector(".auth-turnstile")).toBeNull();
-    expect(document.querySelector('input[aria-label="邮箱验证码"]')).toBeNull();
+    expect(document.querySelector('input[aria-label="邮件验证码"]')).toBeNull();
     await submit();
     expect(registrations).toBe(1);
     expect(registrationBodies).toMatchObject([{ ticket: "single-use-email-ticket", emailCode: "123456", turnstileToken: "single-use-turnstile-token" }]);
     expect(verifications).toBe(1);
-    expect(challenges).toHaveLength(1);
+    expect(challenges).toHaveLength(2);
     expect(registrationsRead).toBe(1);
     expect(sessions).toBe(2);
     expect(currentLocation()).toBe(target);

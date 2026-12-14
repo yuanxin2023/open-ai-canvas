@@ -123,7 +123,11 @@ describe("site appearance", () => {
 
     test("metadata uses fixed classic colors for light and dark mode", () => {
         const meta = new Map<string, string>();
-        const icon = { href: "" };
+        const iconAttributes = new Map([
+            ["type", "image/x-icon"],
+            ["sizes", "32x32"],
+        ]);
+        const icon = { href: "", removeAttribute: (name: string) => iconAttributes.delete(name) };
         const target = {
             title: "",
             documentElement: { classList: { contains: () => false } },
@@ -158,6 +162,7 @@ describe("site appearance", () => {
 
         applyAppearanceMetadata(normalizePublicAppearance(), target);
         expect(meta.get("theme-color")).toBe("#ffffff");
+        expect(iconAttributes.size).toBe(0);
         target.documentElement.classList.contains = () => true;
         applyAppearanceMetadata(normalizePublicAppearance(), target);
         expect(meta.get("theme-color")).toBe("#0a0a0a");

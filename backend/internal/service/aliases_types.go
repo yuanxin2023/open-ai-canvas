@@ -336,7 +336,7 @@ type (
 	PublicModelChannel                     = app.PublicModelChannel
 	PublicOSSSetting                       = app.PublicOSSSetting
 	PublicRegistrationSetting              = app.PublicRegistrationSetting
-	PublicTurnstileSetting                 = app.PublicTurnstileSetting
+	PublicCaptchaSetting                   = app.PublicCaptchaSetting
 	PublicRuntimeLimits                    = app.PublicRuntimeLimits
 	PublicRuntimePolicySetting             = app.PublicRuntimePolicySetting
 	RedeemBatchPage                        = app.RedeemBatchPage
@@ -346,7 +346,8 @@ type (
 	ChangePasswordRequest                  = app.ChangePasswordRequest
 	RegisterTaskOutputRequest              = app.RegisterTaskOutputRequest
 	RegistrationSettingRequest             = app.RegistrationSettingRequest
-	TurnstileSettingRequest                = app.TurnstileSettingRequest
+	CaptchaSettingRequest                  = app.CaptchaSettingRequest
+	EmailCodeRequest                       = app.EmailCodeRequest
 	ReorderProjectUnitsRequest             = app.ReorderProjectUnitsRequest
 	ReplaceCharacterRepresentationsRequest = app.ReplaceCharacterRepresentationsRequest
 	ReplaceProjectUnitShotInput            = app.ReplaceProjectUnitShotInput

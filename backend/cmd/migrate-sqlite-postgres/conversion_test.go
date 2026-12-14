@@ -231,6 +231,9 @@ func TestConversionRejectsTargetDriftWithoutRepair(t *testing.T) {
 		{"extra_table", `CREATE TABLE must_not_remove (id text)`},
 		{"extra_view", `CREATE VIEW must_not_remove AS SELECT id FROM users`},
 		{"extra_sequence", `CREATE SEQUENCE must_not_remove`},
+		{"disabled_trigger", `ALTER TABLE tasks DISABLE TRIGGER invalidate_task_resource_index`},
+		{"changed_trigger_function", `CREATE OR REPLACE FUNCTION invalidate_task_resource_index() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$`},
+		{"extra_trigger", `CREATE TRIGGER unknown_trigger BEFORE UPDATE ON tasks FOR EACH ROW EXECUTE FUNCTION invalidate_task_resource_index()`},
 		{"missing_table", `DROP TABLE user_resource_quotas`},
 		{"column_type", `ALTER TABLE users ALTER COLUMN admin_remark TYPE text`},
 		{"column_default", `ALTER TABLE user_feedbacks ALTER COLUMN version SET DEFAULT 999`},
@@ -319,7 +322,7 @@ func TestConversionRejectsOldAndInvalidSources(t *testing.T) {
 	if _, err := runConversion(filepath.Join(root, "sqlite_local_51.db"), "postgres://must-not-connect.invalid/unreachable"); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("Schema %d", database.CurrentSchemaVersion)) {
 		t.Fatalf("old source was not rejected first: %v", err)
 	}
-	for _, scenario := range []string{"checksum", "extra_column", "foreign_key", "empty_source", "extra_view", "extra_trigger"} {
+	for _, scenario := range []string{"checksum", "extra_column", "foreign_key", "empty_source", "extra_view", "extra_trigger", "changed_trigger"} {
 		t.Run(scenario, func(t *testing.T) {
 			path := conversionSource(t, "local")
 			db := writableSource(t, path)
@@ -338,6 +341,11 @@ func TestConversionRejectsOldAndInvalidSources(t *testing.T) {
 				statement = `CREATE VIEW unknown_view AS SELECT id FROM users`
 			case "extra_trigger":
 				statement = `CREATE TRIGGER unknown_trigger AFTER UPDATE ON users BEGIN SELECT 1; END`
+			case "changed_trigger":
+				if err := db.Exec("DROP TRIGGER invalidate_task_resource_index").Error; err != nil {
+					t.Fatal(err)
+				}
+				statement = `CREATE TRIGGER invalidate_task_resource_index AFTER UPDATE ON tasks BEGIN SELECT 1; END`
 			}
 			if err := db.Exec(statement).Error; err != nil {
 				t.Fatal(err)

@@ -26,10 +26,10 @@ describe("merged registration contract", () => {
             </App>,
         );
         expect(markup).toContain("短信验证码");
-        expect(markup).toContain("邮箱验证码");
+        expect(markup).toContain("邮件验证码");
         expect(markup).toContain('value="123456"');
         expect(markup).toContain('value="654321"');
-        expect(markup.match(/获取双重验证码/g)?.length).toBe(1);
+        expect(markup.match(/获取验证码/g)?.length).toBe(1);
     });
 
     test("registration methods respect disabled SMS and exclusive combined policy", () => {

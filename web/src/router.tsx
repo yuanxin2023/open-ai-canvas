@@ -35,6 +35,7 @@ const BannerAnnouncementsPage = lazyAdminPage(() => import("@/pages/admin/admin-
 const StorageResourcesPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.StorageResourcesPage })));
 const CreditOperationsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.CreditOperationsPage })));
 const AccessSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.AccessSettingsPage })));
+const SMSSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.SMSSettingsPage })));
 const EmailSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.EmailSettingsPage })));
 const FeatureAvailabilityPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.FeatureAvailabilityPage })));
 const AgentLessonsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.AgentLessonsPage })));
@@ -61,6 +62,7 @@ const RuntimePolicySettingsPage = lazyAdminPage(() => import("@/pages/admin/sett
 const AppearanceSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/appearance-settings-page"));
 const DrawingEngineSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/drawing-engine-settings-page"));
 const StorageSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/storage-settings-page"));
+const DatabaseBackupSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/database-backup-settings-page"));
 const ArkPrivateAssetsSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/ark-private-assets-settings-page"));
 const ResponseInterceptionSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/response-interception-settings-page"));
 const ThirdPartySettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/libtv-settings-page"));
@@ -402,6 +404,8 @@ const routes: RouteObject[] = [
                     { path: "settings/features", element: adminRoute("admin.settings.features", <FeatureAvailabilityPage />) },
                     { path: "settings/access", element: adminRoute("admin.settings.access", <AccessSettingsPage />) },
                     { path: "settings/email", element: adminRoute("admin.settings.email", <EmailSettingsPage />) },
+                    { path: "settings/sms", element: adminRoute("admin.settings.sms", <SMSSettingsPage />) },
+                    { path: "settings/database-backup", element: <RequireFullAdmin><DatabaseBackupSettingsPage /></RequireFullAdmin> },
                     { path: "settings/storage", element: adminRoute("admin.storage.service", <StorageSettingsPage />) },
                     { path: "settings/ark-private-assets", element: adminRoute("admin.settings.ark_private_assets", <ArkPrivateAssetsSettingsPage />) },
                     { path: "settings/response-interception", element: adminRoute("admin.settings.response_interception", <ResponseInterceptionSettingsPage />) },

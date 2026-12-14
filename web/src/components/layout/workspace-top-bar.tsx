@@ -1,5 +1,5 @@
-import { ChevronRight, Coins, PanelLeftClose, PanelLeftOpen, UserPlus } from "lucide-react";
-import type { Ref } from "react";
+import { ChevronRight, Coins, Ellipsis, PanelLeftClose, PanelLeftOpen, UserPlus } from "lucide-react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 
@@ -14,8 +14,9 @@ import { LanguageMenu } from "@/components/layout/language-menu";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
-import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { workspacePageTitleKey } from "@/lib/workspace-page-title";
 import { teamCredits, teamIdFromPath } from "@/lib/team-query-keys";
@@ -53,6 +54,38 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar, sidebarTriggerRe
     const spaceLabel = t("account.wallet.spaceOverview", { summary: [spaceTitle, spaceBalance, teamTotal].filter(Boolean).join(" ") });
     const sectionKey = workspacePageTitleKey(pathname);
     const pageTitle = teamId ? scopedCredit?.name || "团队空间" : pathname === "/teams" ? "公司与团队" : sectionKey ? t(sectionKey) : brandName;
+    const compact = useMediaQuery("(max-width: 640px)");
+    const [utilitiesOpen, setUtilitiesOpen] = useState(false);
+    const utilityRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        setUtilitiesOpen(false);
+    }, [pathname, compact]);
+    useEffect(() => {
+        if (!utilitiesOpen) return;
+        const closeOutside = (event: PointerEvent) => {
+            if (!utilityRef.current?.contains(event.target as Node)) setUtilitiesOpen(false);
+        };
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return;
+            setUtilitiesOpen(false);
+            utilityRef.current?.querySelector<HTMLButtonElement>("[aria-expanded]")?.focus();
+        };
+        document.addEventListener("pointerdown", closeOutside);
+        document.addEventListener("keydown", closeOnEscape);
+        return () => {
+            document.removeEventListener("pointerdown", closeOutside);
+            document.removeEventListener("keydown", closeOnEscape);
+        };
+    }, [utilitiesOpen]);
+    const utilities = (
+        <div id="workspace-topbar-utilities" hidden={compact && !utilitiesOpen} className={compact ? "workspace-mobile-utilities" : "app-workspace-topbar-utilities"}>
+            <LanguageMenu />
+            {user ? <TopbarFeedbackButton /> : null}
+            {user && teamsEnabled ? <TeamInvitationTrigger userId={user.id} /> : null}
+            {user ? <SystemAnnouncementCenter userId={user.id} className="app-workspace-topbar-icon-button" autoOpen /> : null}
+            <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} aria-label={t("shell.toggleTheme")} />
+        </div>
+    );
 
     return (
         <header className="app-workspace-topbar">
@@ -109,14 +142,24 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar, sidebarTriggerRe
                         )}
                     </div>
                 )}
-                <div className="app-workspace-topbar-utilities">
-                    <LanguageMenu />
-                    {user ? <TopbarFeedbackButton /> : null}
-                    {user && teamsEnabled ? <TeamInvitationTrigger userId={user.id} /> : null}
-                    {user ? <SystemAnnouncementCenter userId={user.id} className="app-workspace-topbar-icon-button" autoOpen /> : null}
-                    <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} aria-label={t("shell.toggleTheme")} />
+                <div className="workspace-topbar-secondary-actions">
+                    <div ref={utilityRef} className="workspace-topbar-utility-container">
+                        {compact ? (
+                            <button
+                                type="button"
+                                className="app-workspace-topbar-icon-button"
+                                aria-label={t("shell.account.actions")}
+                                aria-expanded={utilitiesOpen}
+                                aria-controls="workspace-topbar-utilities"
+                                onClick={() => setUtilitiesOpen((open) => !open)}
+                            >
+                                <Ellipsis aria-hidden />
+                            </button>
+                        ) : null}
+                        {utilities}
+                    </div>
+                    <WorkspaceAccountMenu showSpaceCredits={compact && creditsEnabled && teamsEnabled} />
                 </div>
-                <WorkspaceAccountMenu />
             </div>
             {pathname === "/" || pathname === "/create" ? <WorkspaceTopBarCheckin /> : null}
         </header>

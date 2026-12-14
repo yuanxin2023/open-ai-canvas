@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useLayoutEffect } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import type { Locale as AntdLocale } from "antd/es/locale";
@@ -31,6 +31,18 @@ import { refreshPublicAppearance } from "@/services/appearance-bootstrap";
 import { i18n } from "@/i18n";
 import type { AppLocale } from "@/i18n/locales";
 import { useLocaleStore } from "@/stores/use-locale-store";
+import { useCanvasTransferStore } from "@/stores/canvas/use-canvas-transfer-store";
+
+const CanvasTransferDialogs = lazy(() => import("@/components/canvas/canvas-transfer-dialogs"));
+
+function CanvasTransferOverlay() {
+    const open = useCanvasTransferStore((state) => !!state.exportChoice || !!state.importRequest);
+    return open ? (
+        <Suspense fallback={null}>
+            <CanvasTransferDialogs />
+        </Suspense>
+    ) : null;
+}
 
 // antd 组件内置文案与 dayjs 日期格式随界面语言切换。
 const ANTD_LOCALES: Record<AppLocale, AntdLocale> = { "zh-CN": zhCN, "en-US": enUS, "fr-FR": frFR, "de-DE": deDE, "ja-JP": jaJP, "ko-KR": koKR };
@@ -108,7 +120,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
                             children
                         ) : (
                             <AuthSessionHydrator>
-                                <ClientRootBoundary>{children}</ClientRootBoundary>
+                                <ClientRootBoundary>
+                                    {children}
+                                    <CanvasTransferOverlay />
+                                </ClientRootBoundary>
                             </AuthSessionHydrator>
                         )}
                     </QueryClientProvider>

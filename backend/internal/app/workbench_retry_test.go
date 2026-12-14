@@ -11,7 +11,7 @@ import (
 func workbenchRetryTestService(t *testing.T) (*Service, *model.Task) {
 	t.Helper()
 	s, db := newFeatureAvailabilityTestService(t)
-	if err := db.AutoMigrate(&model.Task{}, &model.TaskTextDelta{}, &model.WorkbenchSubmission{}, &model.BillingOrder{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.TaskResourceReference{}, &model.TaskTextDelta{}, &model.WorkbenchSubmission{}, &model.BillingOrder{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}); err != nil {
 		t.Fatal(err)
 	}
 	if sqlDB, err := db.DB(); err == nil {

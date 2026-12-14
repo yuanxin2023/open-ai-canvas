@@ -1,4 +1,3 @@
-import { TurnstileProtectionPanel } from "./turnstile-protection-panel";
 import { App, Button, Form, Input, Skeleton, Tabs } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
 import { AlertTriangle, AppWindow, BadgeCheck, Check, ChevronDown, FileText, Globe2, KeyRound, LockKeyhole, PanelsTopLeft, RefreshCw, RotateCcw, Save, ShieldCheck, UserPlus, UsersRound } from "lucide-react";
@@ -19,6 +18,8 @@ import { Select } from "@/components/ui/base/select";
 import { AuthVerificationSettings } from "./auth-verification-settings";
 import { getAdminWechatSetting, type WechatSetting } from "@/services/api/wechat";
 import { WechatSettingsSection } from "./wechat-settings-section";
+import { CaptchaSettingsSection } from "./captcha-settings-section";
+import { getAdminCaptchaSetting, type AdminCaptchaSetting } from "@/services/api/captcha";
 
 const LOGIN_MODES: Array<{ mode: AuthLoginMode; label: string; description: string; short: string }> = [
     { mode: "modal", label: "弹窗登录（默认）", description: "在当前页面完成登录，继续原有操作。", short: "左侧品牌介绍 + 右侧登录表单" },
@@ -52,6 +53,9 @@ export default function AccessSettingsPanel() {
     const [wechat, setWechat] = useState<WechatSetting | null>(null);
     const [wechatDirty, setWechatDirty] = useState(false);
     const [wechatSaving, setWechatSaving] = useState(false);
+    const [captcha, setCaptcha] = useState<AdminCaptchaSetting | null>(null);
+    const [captchaDirty, setCaptchaDirty] = useState(false);
+    const [captchaSaving, setCaptchaSaving] = useState(false);
     const [registration, setRegistration] = useState<RegistrationSetting | null>(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -70,8 +74,6 @@ export default function AccessSettingsPanel() {
     const [activeTab, setActiveTab] = useState("basic");
     const [linuxDOOpen, setLinuxDOOpen] = useState(false);
     const [agreementPreviewOpen, setAgreementPreviewOpen] = useState(false);
-    const [turnstileDirty, setTurnstileDirty] = useState(false);
-    const [turnstileBusy, setTurnstileBusy] = useState(false);
     const [loadError, setLoadError] = useState("");
     const [saveError, setSaveError] = useState("");
     const [form] = Form.useForm<LinuxDOFormValues>();
@@ -87,10 +89,11 @@ export default function AccessSettingsPanel() {
             else setRefreshing(true);
             setLoadError("");
             try {
-                const [linuxdoData, registrationData, wechatData] = await Promise.all([getAdminLinuxDOSetting(), getAdminRegistrationSetting(), getAdminWechatSetting()]);
+                const [linuxdoData, registrationData, wechatData, captchaData] = await Promise.all([getAdminLinuxDOSetting(), getAdminRegistrationSetting(), getAdminWechatSetting(), getAdminCaptchaSetting()]);
                 if (requestVersion !== requestVersionRef.current) return;
                 setLinuxdo(linuxdoData.setting);
                 setWechat(wechatData.setting);
+                setCaptcha(captchaData);
                 setRegistration(registrationData.setting);
                 setAgreementTitle(registrationData.setting.agreementTitle || "");
                 setAgreementContent(registrationData.setting.agreementContent || "");
@@ -127,8 +130,8 @@ export default function AccessSettingsPanel() {
         setDraftLinuxDOEnabled(linuxdo.enabled);
     }, [form, linuxdo, loading]);
 
-    const unsaved = dirty || agreementDirty || verificationDirty || wechatDirty || turnstileDirty;
-    const busy = savingLinuxDO || savingAgreement || savingRegistration || savingLoginMode || wechatSaving || verificationBusy || turnstileBusy;
+    const unsaved = dirty || agreementDirty || verificationDirty || wechatDirty || captchaDirty;
+    const busy = savingLinuxDO || savingAgreement || savingRegistration || savingLoginMode || wechatSaving || verificationBusy || captchaSaving;
     const blocker = useBlocker(unsaved || busy);
 
     // 条款编辑区下方的字数与段落提示：与注册页的分段规则保持一致（按空行分段），
@@ -332,7 +335,7 @@ export default function AccessSettingsPanel() {
         );
     }
 
-    if (!linuxdo || !registration || !wechat) {
+    if (!linuxdo || !registration || !wechat || !captcha) {
         return (
             <div className="admin-settings-stack admin-access-settings">
                 <div className="admin-access-load-error" role="alert">
@@ -668,12 +671,21 @@ export default function AccessSettingsPanel() {
                     },
                     {
                         key: "security",
-                        label: <>验证与安全{verificationDirty || turnstileDirty ? <span className="admin-access-tab-dirty"> · 待保存</span> : null}</>,
+                        label: <>验证与安全{verificationDirty || captchaDirty ? <span className="admin-access-tab-dirty"> · 待保存</span> : null}</>,
                         forceRender: true,
                         children: (
                             <div className="admin-access-tab-content">
                                 <AuthVerificationSettings refreshKey={verificationRefreshKey} disabled={refreshing} onDirtyChange={setVerificationDirty} onBusyChange={setVerificationBusy} />
-                                <TurnstileProtectionPanel refreshKey={verificationRefreshKey} disabled={refreshing} onDirtyChange={setTurnstileDirty} onBusyChange={setTurnstileBusy} />
+                                {captcha ? (
+                                    <CaptchaSettingsSection
+                                        setting={captcha}
+                                        refreshing={refreshing}
+                                        onSaved={setCaptcha}
+                                        onDirtyChange={setCaptchaDirty}
+                                        onSavingChange={setCaptchaSaving}
+                                        onRefresh={() => void load(false, true)}
+                                    />
+                                ) : null}
                             </div>
                         ),
                     },

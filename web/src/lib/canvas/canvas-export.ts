@@ -11,7 +11,10 @@ async function addDrawing(archive: MediaPackage, project: CanvasProject, drawing
     const stem = `${directory}/drawings/${packageSegment(drawingId)}`;
     const [preview, generation] = await Promise.all([loadCanvasDrawingPreview(project.id, drawingId), loadCanvasDrawingRender(project.id, drawingId)]);
     const saved: CanvasDrawingExport = { ...document, drawingId };
-    if (preview) { saved.previewPath = `${stem}.png`; archive.put(saved.previewPath, preview); }
+    if (preview) {
+        saved.previewPath = `${stem}.png`;
+        archive.put(saved.previewPath, preview);
+    }
     if (generation) {
         const { pageId, width, height, mimeType, background } = generation;
         saved.generationRender = { path: `${stem}.generation.png`, pageId, width, height, mimeType, background };
@@ -21,7 +24,7 @@ async function addDrawing(archive: MediaPackage, project: CanvasProject, drawing
     return saved;
 }
 
-export async function exportCanvasProjects(projects: CanvasProject[], fileName = "画布", options: { includeLocalDrawings?: boolean } = {}): Promise<void> {
+export async function exportCanvasProjects(projects: CanvasProject[], fileName = "画布", options: { includeLocalDrawings?: boolean; onProgress?: (label: string) => void } = {}): Promise<void> {
     const archive = new MediaPackage();
     const items: CanvasProjectExportItem[] = [];
     // Snapshot once so edits during asynchronous blob reads cannot change the manifest midway.
@@ -31,11 +34,13 @@ export async function exportCanvasProjects(projects: CanvasProject[], fileName =
         if (projectIds.has(project.id)) throw new Error("不能重复导出同一个画布项目");
         projectIds.add(project.id);
         const directory = `projects/${packageSegment(project.id)}`;
-        const files = await archive.collect(referencedStorageKeys(project), `${directory}/files`);
+        const label = `画布 ${items.length + 1}/${snapshot.length}`;
+        const files = await archive.collect(referencedStorageKeys(project), `${directory}/files`, undefined, (completed, total) => options.onProgress?.(`${label}：正在读取素材 ${completed}/${total}…`));
         const drawingDocuments: CanvasDrawingExport[] = [];
         if (options.includeLocalDrawings !== false) {
-            const ids = new Set(project.nodes.flatMap((node) => node.type === "drawing" && node.metadata?.drawingId ? [node.metadata.drawingId] : []));
+            const ids = new Set(project.nodes.flatMap((node) => (node.type === "drawing" && node.metadata?.drawingId ? [node.metadata.drawingId] : [])));
             for (const drawingId of ids) {
+                options.onProgress?.(`${label}：正在读取绘图…`);
                 const document = await addDrawing(archive, project, drawingId, directory);
                 if (document) drawingDocuments.push(document);
             }
@@ -43,5 +48,6 @@ export async function exportCanvasProjects(projects: CanvasProject[], fileName =
         items.push({ project, files, drawingDocuments });
     }
     const manifest: CanvasExportFile = { app: "yingce", version: 4, exportedAt: new Date().toISOString(), projects: items };
+    options.onProgress?.("正在打包 ZIP，完成后将开始下载…");
     saveAs(await archive.finish("projects.json", manifest), `${downloadName(fileName)}.zip`);
 }

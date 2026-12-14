@@ -8,7 +8,15 @@ test("catalog scaffolding cannot roll back maintained image contracts or local d
     const fixture = await mkdtemp(join(tmpdir(), "canvas-plugin-merge-"));
     try {
         await copyFile(join(root, "generate-catalog.mjs"), join(fixture, "generate-catalog.mjs"));
-        for (const file of ["package-directories.mjs", "kling-v4-official/protocol.mjs", "kling-v4-official/video-modes.json", "manchuang-seedance/protocol.mjs", "video-order-v1/protocol.mjs", "naonao/protocol.mjs"]) {
+        for (const file of [
+            "package-directories.mjs",
+            "dashscope-happywan-video/protocol.mjs",
+            "kling-v4-official/protocol.mjs",
+            "kling-v4-official/video-modes.json",
+            "manchuang-seedance/protocol.mjs",
+            "video-order-v1/protocol.mjs",
+            "naonao/protocol.mjs",
+        ]) {
             await mkdir(dirname(join(fixture, file)), { recursive: true });
             await copyFile(join(root, file), join(fixture, file));
         }

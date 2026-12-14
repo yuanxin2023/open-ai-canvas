@@ -1,6 +1,6 @@
 import { Popover } from "antd";
 import { Switch } from "@/components/ui/base/switch";
-import { CircleUserRound, Moon, Sun } from "lucide-react";
+import { CircleUserRound, Coins, Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -11,9 +11,10 @@ import { UserGroupAvatarRing } from "./user-group-badge";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { TeamSpacePopover } from "./team-space-directory";
 
-/** 顶部集中提供账户和主题偏好入口。 */
-export function WorkspaceAccountMenu() {
+/** 顶部与侧栏复用同一账户卡片，顶部额外提供主题偏好。 */
+export function WorkspaceAccountMenu({ showSpaceCredits = false }: { showSpaceCredits?: boolean }) {
     const theme = useThemeStore((state) => state.theme);
     const setTheme = useThemeStore((state) => state.setTheme);
     const user = useUserStore((state) => state.user);
@@ -29,6 +30,7 @@ export function WorkspaceAccountMenu() {
             <Popover
                 trigger="click"
                 placement="bottomRight"
+                align={{ overflow: { shiftX: true, shiftY: true } }}
                 arrow={false}
                 rootClassName="workspace-account-popover"
                 open={menuOpen}
@@ -43,6 +45,14 @@ export function WorkspaceAccountMenu() {
                             }}
                         />
 
+                        {showSpaceCredits ? (
+                            <TeamSpacePopover placement="bottomRight" onNavigate={() => setMenuOpen(false)}>
+                                <button type="button" className="flex h-8 w-full items-center gap-2 px-2 text-xs">
+                                    <Coins className="size-3.5" aria-hidden />
+                                    {t("account.wallet.spaceCredits")}
+                                </button>
+                            </TeamSpacePopover>
+                        ) : null}
                         <div className="workspace-topbar-account-theme">
                             {theme === "dark" ? <Moon className="size-3.5 text-foreground/45" /> : <Sun className="size-3.5 text-foreground/45" />}
                             <span className="ml-2 flex-1 text-xs text-foreground/65">{t("shell.darkMode")}</span>

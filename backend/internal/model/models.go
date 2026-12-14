@@ -5,6 +5,16 @@ import (
 )
 
 type TaskStatus string
+
+func (status TaskStatus) IsActive() bool {
+	switch status {
+	case TaskStatusQueued, TaskStatusRunning, TaskStatusTextReplay:
+		return true
+	default:
+		return false
+	}
+}
+
 type ProviderCancelStatus string
 type UserRole string
 type UserStatus string
@@ -89,6 +99,7 @@ const (
 	ChannelInterfaceNewAPIChannel2              ChannelInterfaceType = "newapi-channel-2"
 	ChannelInterfaceXAIVideo                    ChannelInterfaceType = "xai-video"
 	ChannelInterfaceVolcengineArkVideo          ChannelInterfaceType = "volcengine-ark-video"
+	ChannelInterfaceVolcengineArkSeedance25     ChannelInterfaceType = "volcengine-ark-seedance-25"
 	ChannelInterfaceVolcengineArkAgentPlanVideo ChannelInterfaceType = "volcengine-ark-agent-plan-video"
 	ChannelInterfaceVolcengineJiMengVideo       ChannelInterfaceType = "volcengine-jimeng-video"
 	ChannelInterfaceGeminiVeo                   ChannelInterfaceType = "gemini-veo"

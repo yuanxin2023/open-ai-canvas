@@ -11,6 +11,7 @@ import { resourceFileUrl } from "@/services/api/resources";
 import type { AdminAccess } from "@/lib/admin-permissions";
 
 import type { VerificationPolicy } from "./verification";
+import type { CaptchaProof, PublicCaptchaSetting } from "./captcha";
 import type { AccountFileStorageUsage } from "@/services/api/resources";
 import type { PublicUserGroup } from "@/services/api/user-groups";
 
@@ -582,9 +583,7 @@ export type AuthSettings = VerificationPolicy & {
     agreementTitle?: string;
     agreementContent?: string;
     loginMode: AuthLoginMode;
-    /** Cloudflare Turnstile only exposes the public site key to the browser. */
-    turnstileEnabled: boolean;
-    turnstileSiteKey: string;
+    captcha: PublicCaptchaSetting;
 };
 
 export function getAuthSettings() {
@@ -668,22 +667,22 @@ export function updateAdminFeatureAvailability(
 }
 
 /** autoRegister：一体表单在账号不存在且允许注册时收到 reason=account_not_registered，而不是“密码不正确”。 */
-export async function login(input: { username: string; password: string; autoRegister?: boolean; turnstileToken?: string }) {
+export async function login(input: { username: string; password: string; autoRegister?: boolean } & CaptchaProof) {
     const result = await http.post<{ user: LocalUser }>("/auth/login", input, { session: "public" });
     // 登录会改变服务端会话身份，不能让登录前缓存的游客 session 污染后续恢复。
     invalidateAuthSessionCache();
     return { ...result, user: normalizeUserAvatar(result.user)! };
 }
 
-export function sendRegistrationEmailCode(email: string) {
-    return http.post<{ sent: boolean }>("/auth/email-code", { email }, { session: "public" });
+export function sendRegistrationEmailCode(email: string, proof: CaptchaProof = {}) {
+    return http.post<{ sent: boolean }>("/auth/email-code", { email, ...proof }, { session: "public" });
 }
 
-export function sendPasswordResetEmailCode(email: string) {
-    return http.post<{ sent: boolean }>("/auth/password-reset-code", { email }, { session: "public" });
+export function sendPasswordResetEmailCode(email: string, proof: CaptchaProof = {}) {
+    return http.post<{ sent: boolean }>("/auth/password-reset-code", { email, ...proof }, { session: "public" });
 }
 
-export function resetPassword(input: { email: string; emailCode: string; password: string }) {
+export function resetPassword(input: { email: string; emailCode: string; password: string } | { phone: string; ticket: string; smsCode: string; password: string }) {
     return http.post<{ reset: boolean }>("/auth/password-reset", input, { session: "public" });
 }
 

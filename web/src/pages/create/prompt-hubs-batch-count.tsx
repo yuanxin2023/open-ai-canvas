@@ -1,7 +1,7 @@
 import { ImageParameterInput } from "@/components/image-parameter-fields";
 import { PROMPT_HUBS_BATCH_PROTOCOL, creationImageBatchCount, promptHubsBatchChoices } from "./prompt-hubs-image-batch";
 
-export function PromptHubsBatchCount({ protocol, count, activeTaskLimit, onChange }: { protocol: string; count: string; activeTaskLimit: number; onChange: (count: string) => void }) {
+export function PromptHubsBatchCount({ protocol, count, activeTaskLimit, onChange }: { protocol?: string; count: string; activeTaskLimit: number; onChange: (count: string) => void }) {
     if (protocol !== PROMPT_HUBS_BATCH_PROTOCOL) return null;
     const choices = promptHubsBatchChoices(activeTaskLimit);
     const value = creationImageBatchCount(protocol, count, 1, activeTaskLimit);

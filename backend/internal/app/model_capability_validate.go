@@ -39,6 +39,21 @@ func validateTextCapabilityConfig(value *TextCapabilityConfig) error {
 }
 
 func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
+	for name, config := range map[string]struct {
+		capability ImageLayeringCapabilityConfig
+		minimum    int
+	}{
+		"分层生成":  {capability: value.LayeredGeneration, minimum: 3},
+		"拆分已有图": {capability: value.LayerDecomposition, minimum: 3},
+	} {
+		capability := config.capability
+		if !capability.Supported {
+			continue
+		}
+		if capability.MinLayers < config.minimum || capability.MaxLayers > 6 || capability.MinLayers > capability.MaxLayers || capability.DefaultLayers < capability.MinLayers || capability.DefaultLayers > capability.MaxLayers {
+			return BadAuthRequest(name + "图层数配置必须在 " + strconv.Itoa(config.minimum) + " 到 6 之间，且默认值须处于最小值和最大值范围内")
+		}
+	}
 	if value.ResponseFormat.Supported {
 		switch strings.ToLower(strings.TrimSpace(value.ResponseFormat.Default)) {
 		case "", "auto":
@@ -433,6 +448,13 @@ func validateVideoTask(profile *VideoCapabilityConfig, input canvasGenerationInp
 	if profile == nil {
 		return BadAuthRequest("当前视频模型能力参数无效")
 	}
+	if draft, _ := input.Metadata["videoDraft"].(bool); draft || metadataString(input.Metadata, "videoDraftProviderTaskId") != "" {
+		return validateVideoDraftTask(profile, input, draft)
+	}
+	return validateRegularVideoTask(profile, input)
+}
+
+func validateRegularVideoTask(profile *VideoCapabilityConfig, input canvasGenerationInput) error {
 	if err := validateModelPromptLength("视频", input.Prompt, profile.References.PromptMaxChars); err != nil {
 		return err
 	}
@@ -453,7 +475,7 @@ func validateVideoTask(profile *VideoCapabilityConfig, input canvasGenerationInp
 	if len(input.ReferenceAudios) > profile.References.MaxAudios {
 		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("参考音频最多支持 %d 段", profile.References.MaxAudios)))
 	}
-	if model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(input.Config.InterfaceType)) && len(input.ReferenceAudios) > 0 && len(input.ReferenceImages) == 0 && len(input.ReferenceVideos) == 0 {
+	if iface := model.ChannelInterfaceType(input.Config.InterfaceType); model.IsVolcengineArkVideoProtocol(iface) && iface != model.ChannelInterfaceVolcengineArkSeedance25 && len(input.ReferenceAudios) > 0 && len(input.ReferenceImages) == 0 && len(input.ReferenceVideos) == 0 {
 		return newModelCapabilityArgumentError("referenceNodeIds", "invalid_combination", BadAuthRequest("火山方舟全模态参考不支持纯音频或文本+音频，请同时添加参考图片或参考视频"))
 	}
 	if len(input.ReferenceImages) < profile.References.MinImages {

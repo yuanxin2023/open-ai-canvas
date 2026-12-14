@@ -33,6 +33,7 @@ const usernameChangeWindow = 30 * 24 * time.Hour
 type AuthError = kernel.AppError
 
 type RegisterRequest struct {
+	CaptchaProof
 	wechatRegistration *model.OAuthState
 	Context            context.Context `json:"-"`
 	LoginContext       LoginContext    `json:"-"`
@@ -46,18 +47,17 @@ type RegisterRequest struct {
 	Password           string          `json:"password"`
 	AcceptedTerms      bool            `json:"acceptedTerms"`
 	ReferralCode       string          `json:"referralCode"`
-	TurnstileToken     string          `json:"turnstileToken"`
 }
 
 type LoginRequest struct {
+	CaptchaProof
 	Context      context.Context `json:"-"`
 	LoginContext LoginContext    `json:"-"`
 	Username     string          `json:"username"`
 	Password     string          `json:"password"`
 	// AutoRegister 由登录注册一体表单提交：账号不存在且允许注册时返回 account_not_registered，
 	// 客户端据此在同一表单补齐注册信息，不再提示“密码不正确”。
-	AutoRegister   bool   `json:"autoRegister"`
-	TurnstileToken string `json:"turnstileToken"`
+	AutoRegister bool `json:"autoRegister"`
 }
 
 type LoginEnvironment struct {
@@ -83,24 +83,23 @@ type ChangePasswordRequest struct {
 
 type PublicAuthSettings struct {
 	VerificationPolicy
-	SMSBindingAvailable       bool   `json:"smsBindingAvailable"`
-	EmailBindingAvailable     bool   `json:"emailBindingAvailable"`
-	FirstUser                 bool   `json:"firstUser"`
-	RegistrationEnabled       bool   `json:"registrationEnabled"`
-	LinuxDOEnabled            bool   `json:"linuxdoEnabled"`
-	EmailEnabled              bool   `json:"emailEnabled"`
-	EmailCodeRequired         bool   `json:"emailCodeRequired"`
-	AgreementTitle            string `json:"agreementTitle,omitempty"`
-	AgreementContent          string `json:"agreementContent,omitempty"`
-	EmailFirstRegistration    bool   `json:"emailFirstRegistration"`
-	ReferralEnabled           bool   `json:"referralEnabled"`
-	LoginMode                 string `json:"loginMode"`
-	WechatEnabled             bool   `json:"wechatEnabled"`
-	OIDCEnabled               bool   `json:"oidcEnabled"`
-	EmailRequired             bool   `json:"emailRequired"`
-	EmailVerificationRequired bool   `json:"emailVerificationRequired"`
-	TurnstileEnabled          bool   `json:"turnstileEnabled"`
-	TurnstileSiteKey          string `json:"turnstileSiteKey,omitempty"`
+	SMSBindingAvailable       bool                `json:"smsBindingAvailable"`
+	EmailBindingAvailable     bool                `json:"emailBindingAvailable"`
+	FirstUser                 bool                `json:"firstUser"`
+	RegistrationEnabled       bool                `json:"registrationEnabled"`
+	LinuxDOEnabled            bool                `json:"linuxdoEnabled"`
+	EmailEnabled              bool                `json:"emailEnabled"`
+	EmailCodeRequired         bool                `json:"emailCodeRequired"`
+	AgreementTitle            string              `json:"agreementTitle,omitempty"`
+	AgreementContent          string              `json:"agreementContent,omitempty"`
+	EmailFirstRegistration    bool                `json:"emailFirstRegistration"`
+	ReferralEnabled           bool                `json:"referralEnabled"`
+	LoginMode                 string              `json:"loginMode"`
+	WechatEnabled             bool                `json:"wechatEnabled"`
+	OIDCEnabled               bool                `json:"oidcEnabled"`
+	EmailRequired             bool                `json:"emailRequired"`
+	EmailVerificationRequired bool                `json:"emailVerificationRequired"`
+	Captcha                   PublicCaptchaConfig `json:"captcha"`
 }
 
 type AuthSessionResult struct {
@@ -139,7 +138,7 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 	if err != nil {
 		return nil, err
 	}
-	turnstile, err := s.publicTurnstileSetting()
+	captcha, err := s.publicCaptchaConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +150,7 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 		if _, registration, err := s.readRegistrationSetting(); err == nil {
 			loginMode = normalizeLoginMode(registration.LoginMode)
 		}
-		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, LoginMode: loginMode, EmailFirstRegistration: true, EmailRequired: true, TurnstileEnabled: turnstile.Enabled, TurnstileSiteKey: turnstile.SiteKey}, nil
+		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, LoginMode: loginMode, EmailFirstRegistration: true, EmailRequired: true, Captcha: captcha}, nil
 	}
 	referralEnabled := false
 	if checker, ok := s.host.(interface{ ReferralEnabled() (bool, error) }); ok {
@@ -185,8 +184,13 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 		return nil, err
 	}
 	p.SMSLogin = p.SMSLogin && smsLogin
+	if p.SMSPasswordReset {
+		p.SMSPasswordReset, err = s.smsAvailable(passwordResetPurpose)
+		if err != nil {
+			return nil, err
+		}
+	}
 	p.EmailLogin = p.EmailLogin && emailEnabled
-	p.SMSRegistration = p.SMSRegistration && smsRegister
 	p.EmailRegistration = p.EmailRegistration && emailEnabled
 	p.SMSAndEmailRegistration = p.SMSAndEmailRegistration && smsRegister && emailEnabled
 	agreementTitle, agreementContent := s.RegistrationAgreement()
@@ -208,8 +212,7 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 		OIDCEnabled:               readOIDCConfig().enabled(),
 		EmailRequired:             true,
 		EmailVerificationRequired: true,
-		TurnstileEnabled:          turnstile.Enabled,
-		TurnstileSiteKey:          turnstile.SiteKey,
+		Captcha:                   captcha,
 	}, nil
 }
 
@@ -222,7 +225,7 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 }
 
 func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment LoginEnvironment) (*AuthSessionResult, error) {
-	if err := s.VerifyTurnstile(req.Context, req.TurnstileToken, req.LoginContext.IP); err != nil {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
 		return nil, err
 	}
 	if !req.AcceptedTerms {
@@ -276,8 +279,7 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 			if err != nil {
 				return nil, err
 			}
-			// 短信验证时邮箱可以另填，按未验证保存；邮箱验证时提交的邮箱必须与验证码一致。
-			if (verification.Email != "" && verification.Email != email) || (verification.Email == "" && verification.Method != "sms") || (verification.Phone != "" && strings.TrimSpace(req.Phone) != verification.Phone && "+86"+strings.TrimSpace(req.Phone) != verification.Phone) || (verification.Phone == "" && req.Phone != "") {
+			if verification.Email != email || (verification.Phone != "" && strings.TrimSpace(req.Phone) != verification.Phone && "+86"+strings.TrimSpace(req.Phone) != verification.Phone) || (verification.Phone == "" && req.Phone != "") {
 				return nil, invalidVerification()
 			}
 			phone = verification.Phone
@@ -296,9 +298,6 @@ func (s *Service) RegisterWithEnvironment(req RegisterRequest, environment Login
 			}
 			if !policy.allows("register", "email") || req.Phone != "" {
 				return nil, kernel.BadAuthRequest("请先获取本次注册验证码")
-			}
-			if email == "" {
-				return nil, kernel.BadAuthRequest("请输入邮箱")
 			}
 			verifiedCode, err = s.VerifyRegistrationEmailCode(email, req.EmailCode)
 			if err != nil {
@@ -449,7 +448,7 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 			err = s.recordLoginFailure(event, err)
 		}
 	}()
-	if err := s.VerifyTurnstile(req.Context, req.TurnstileToken, req.LoginContext.IP); err != nil {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
 		return nil, err
 	}
 	account := NormalizeUsername(req.Username)
