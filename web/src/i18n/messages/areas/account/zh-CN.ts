@@ -231,7 +231,7 @@ export const zhCN = {
         historyEmptyHint: "提交生成任务后，消费与结算记录会显示在这里。",
         pageOf: "第 {{page}} / {{total}} 页",
         ledger: {
-            consume: "模型调用",
+            consume: "模型消费",
             refund: "消费退款",
             paymentTopup: "在线充值",
             paymentSource: "充值渠道：{{channel}}",

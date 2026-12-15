@@ -229,17 +229,18 @@ func settleArkGroupOrder(tx *gorm.DB, orderID string, note string) error {
 		return err
 	}
 	return tx.Create(&model.CreditLedgerEntry{
-		ID:                         newRepositoryID(),
-		UserID:                     order.UserID,
-		Type:                       model.CreditLedgerConsume,
-		AmountMicrocredits:         -order.AmountMicrocredits,
-		ReservedDeltaMicrocredits:  -settlement.OrderReserved.General,
-		AvailableAfterMicrocredits: account.AvailableMicrocredits,
-		ReservedAfterMicrocredits:  account.ReservedMicrocredits,
-		BillingOrderID:             order.ID,
-		Model:                      order.Model,
-		Scene:                      order.Scene,
-		Note:                       truncateArkNote(note),
+		ID:                              newRepositoryID(),
+		UserID:                          order.UserID,
+		Type:                            model.CreditLedgerConsume,
+		AmountMicrocredits:              -order.AmountMicrocredits,
+		ReservedDeltaMicrocredits:       -settlement.OrderReserved.General,
+		AvailableAfterMicrocredits:      account.AvailableMicrocredits,
+		SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(),
+		ReservedAfterMicrocredits:       account.ReservedMicrocredits,
+		BillingOrderID:                  order.ID,
+		Model:                           order.Model,
+		Scene:                           order.Scene,
+		Note:                            truncateArkNote(note),
 	}).Error
 }
 
@@ -267,18 +268,19 @@ func refundArkGroupOrder(tx *gorm.DB, orderID string, note string) error {
 		return err
 	}
 	return tx.Create(&model.CreditLedgerEntry{
-		ID:                         newRepositoryID(),
-		UserID:                     order.UserID,
-		Type:                       model.CreditLedgerRefund,
-		AmountMicrocredits:         refundTotal,
-		AvailableDeltaMicrocredits: released.General,
-		ReservedDeltaMicrocredits:  -released.General,
-		AvailableAfterMicrocredits: account.AvailableMicrocredits,
-		ReservedAfterMicrocredits:  account.ReservedMicrocredits,
-		BillingOrderID:             order.ID,
-		Model:                      order.Model,
-		Scene:                      order.Scene,
-		Note:                       note,
+		ID:                              newRepositoryID(),
+		UserID:                          order.UserID,
+		Type:                            model.CreditLedgerRefund,
+		AmountMicrocredits:              refundTotal,
+		AvailableDeltaMicrocredits:      released.General,
+		ReservedDeltaMicrocredits:       -released.General,
+		AvailableAfterMicrocredits:      account.AvailableMicrocredits,
+		SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(),
+		ReservedAfterMicrocredits:       account.ReservedMicrocredits,
+		BillingOrderID:                  order.ID,
+		Model:                           order.Model,
+		Scene:                           order.Scene,
+		Note:                            note,
 	}).Error
 }
 

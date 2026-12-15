@@ -236,7 +236,7 @@ func (r *Repository) transferTeamCredits(transfer model.CreditTransfer) (*TeamCr
 		side    string
 	}{{result.Source, -transfer.AmountMicrocredits, "out"}, {result.Target, transfer.AmountMicrocredits, "in"}} {
 		key := "team-transfer:" + transfer.ID + ":" + leg.side
-		entry := model.CreditLedgerEntry{ID: newRepositoryID(), AccountID: leg.account.ID, UserID: transfer.ActorUserID, TeamID: transfer.TeamID, MembershipID: leg.account.MembershipID, TransferID: transfer.ID, Type: model.CreditLedgerTeamTransfer, AmountMicrocredits: leg.delta, AvailableDeltaMicrocredits: leg.delta, AvailableAfterMicrocredits: leg.account.AvailableMicrocredits, ReservedAfterMicrocredits: leg.account.ReservedMicrocredits, ActorUserID: transfer.ActorUserID, ReferenceKey: &key, Note: transfer.Operation}
+		entry := model.CreditLedgerEntry{ID: newRepositoryID(), AccountID: leg.account.ID, UserID: transfer.ActorUserID, TeamID: transfer.TeamID, MembershipID: leg.account.MembershipID, TransferID: transfer.ID, Type: model.CreditLedgerTeamTransfer, AmountMicrocredits: leg.delta, AvailableDeltaMicrocredits: leg.delta, AvailableAfterMicrocredits: leg.account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: leg.account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: leg.account.ReservedMicrocredits, ActorUserID: transfer.ActorUserID, ReferenceKey: &key, Note: transfer.Operation}
 		if leg.account.TeamID != "" {
 			entry.TeamID = leg.account.TeamID
 		}

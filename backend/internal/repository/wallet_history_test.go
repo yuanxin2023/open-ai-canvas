@@ -108,6 +108,17 @@ func TestWalletHistoryGroupsOrdersBeforePagination(t *testing.T) {
 			if _, leaked := entries["other-order"]; leaked {
 				t.Fatal("history included another user's order")
 			}
+			for key, want := range map[string]int64{"settled": 990_000, "supplement": 980_000, "free": 980_000, "refunded": 980_000} {
+				got := entries[key]
+				if got.BalanceAfterMicrocredits == nil || *got.BalanceAfterMicrocredits != want || got.CreatedAt.Before(created) {
+					t.Fatalf("terminal balance for %s: %+v (want %d)", key, got, want)
+				}
+			}
+			for _, key := range []string{"running", "uncertain"} {
+				if entries[key].BalanceAfterMicrocredits != nil {
+					t.Fatalf("unsettled order %s has a balance: %+v", key, entries[key])
+				}
+			}
 			for _, filter := range []struct {
 				kind  string
 				count int64
@@ -130,6 +141,138 @@ func TestWalletHistoryGroupsOrdersBeforePagination(t *testing.T) {
 			page, total, err := repo.WalletHistory("wallet-user", "all", 1, 7)
 			if err != nil || total != 7 || page == nil || len(page) != 0 {
 				t.Fatalf("empty page = %+v, total %d, error %v", page, total, err)
+			}
+		})
+	}
+}
+
+func TestWalletHistorySettledBalanceDecreasesAsReservedOrdersComplete(t *testing.T) {
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			db := newBillingTerminalDB(t, driver)
+			if err := db.AutoMigrate(&model.PaymentOrder{}); err != nil {
+				t.Fatal(err)
+			}
+			repo := New(db)
+			const userID = "wallet-history-batch"
+			if _, _, err := repo.GrantCreditsOnce(userID, model.CreditLedgerPaymentTopup, 155_000_000, "batch-topup", "充值"); err != nil {
+				t.Fatal(err)
+			}
+			orders := []struct {
+				id     string
+				amount int64
+			}{
+				{"still-running", 12_000_000},
+				{"first", 2_000_000},
+				{"second", 2_000_000},
+				{"third", 2_000_000},
+				{"fourth", 2_000_000},
+			}
+			for _, order := range orders {
+				if err := repo.ReserveBillingOrder(&model.BillingOrder{
+					ID: order.id, UserID: userID, IdempotencyKey: order.id, Capability: "image", AmountMicrocredits: order.amount,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, order := range orders[1:] {
+				if err := repo.SettleBillingOrder(order.id, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			account, err := repo.CreditAccount(userID)
+			if err != nil || account.AvailableMicrocredits != 135_000_000 || account.ReservedMicrocredits != 12_000_000 {
+				t.Fatalf("account = %+v, error %v", account, err)
+			}
+			assertHistory := func(t *testing.T) {
+				t.Helper()
+				entries, total, err := repo.WalletHistory(userID, "consume", 4, 0)
+				if err != nil || total != 4 || len(entries) != 4 {
+					t.Fatalf("history = %+v, total %d, error %v", entries, total, err)
+				}
+				for i, entry := range entries {
+					want := 147_000_000 + int64(i)*2_000_000
+					if entry.ID != orders[4-i].id || entry.ChargedMicrocredits != 2_000_000 ||
+						entry.BalanceAfterMicrocredits == nil || *entry.BalanceAfterMicrocredits != want {
+						t.Fatalf("entry %d = %+v, want settled balance %d", i, entry, want)
+					}
+				}
+			}
+			t.Run("transaction snapshots", assertHistory)
+			if err := db.Model(&model.CreditLedgerEntry{}).Where("user_id = ? AND type = ?", userID, model.CreditLedgerConsume).
+				UpdateColumn("settled_balance_after_microcredits", nil).Error; err != nil {
+				t.Fatal(err)
+			}
+			t.Run("historical general pool snapshots", assertHistory)
+		})
+	}
+}
+
+func TestWalletHistoryPreservesAllPoolSnapshotsAndUnknownLegacyBalances(t *testing.T) {
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			db := newBillingTerminalDB(t, driver)
+			if err := db.AutoMigrate(&model.PaymentOrder{}, &model.RedeemBatch{}, &model.RedeemCode{}); err != nil {
+				t.Fatal(err)
+			}
+			repo := New(db)
+			const userID = "wallet-history-pools"
+			historical := time.Now().Add(-time.Hour).Truncate(time.Second)
+			legacy := []model.CreditLedgerEntry{
+				{ID: "old-zero", UserID: userID, Type: model.CreditLedgerAdminAdjust, CreatedAt: historical.Add(-3 * time.Second)},
+				{ID: "old-general", UserID: userID, Type: model.CreditLedgerPaymentTopup, AmountMicrocredits: 10_000, AvailableAfterMicrocredits: 7_000, ReservedAfterMicrocredits: 3_000, CreatedAt: historical.Add(-2 * time.Second)},
+				{ID: "old-restricted", UserID: userID, Type: model.CreditLedgerRedeem, AmountMicrocredits: 20_000, AvailableAfterMicrocredits: 10_000, CreatedAt: historical.Add(-time.Second)},
+				{ID: "old-unknown", UserID: userID, Type: model.CreditLedgerAdminGrant, AmountMicrocredits: 5_000, AvailableAfterMicrocredits: 15_000, CreatedAt: historical},
+			}
+			if err := db.Create(&legacy).Error; err != nil {
+				t.Fatal(err)
+			}
+			seedRedeemCodeWithCapability(t, repo, "image-batch", "image-code", "image-hash", model.RedeemCapabilityImage, 30_000)
+			if _, err := repo.RedeemCode(userID, "image-hash", ""); err != nil {
+				t.Fatal(err)
+			}
+			seedRedeemCodeWithCapability(t, repo, "video-batch", "video-code", "video-hash", model.RedeemCapabilityVideo, 20_000)
+			if _, err := repo.RedeemCode(userID, "video-hash", ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := repo.GrantCreditsOnce(userID, model.CreditLedgerPaymentTopup, 5_000, "new-topup", "充值"); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.ReserveBillingOrder(&model.BillingOrder{ID: "hold-image", UserID: userID, IdempotencyKey: "hold-image", Capability: "image", AmountMicrocredits: 5_000}); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.ReserveBillingOrder(&model.BillingOrder{ID: "hold-video", UserID: userID, IdempotencyKey: "hold-video", Capability: "video", AmountMicrocredits: 15_000}); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.ReserveBillingOrder(&model.BillingOrder{ID: "spend-image", UserID: userID, IdempotencyKey: "spend-image", Capability: "image", AmountMicrocredits: 10_000}); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.SettleBillingOrder("spend-image", ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := repo.AdjustCredits(userID, "admin", 50_000, "后续入账"); err != nil {
+				t.Fatal(err)
+			}
+			entries, _, err := repo.WalletHistory(userID, "all", 20, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range entries {
+				switch entry.ID {
+				case "old-restricted", "old-unknown":
+					if entry.BalanceAfterMicrocredits != nil {
+						t.Fatalf("invented historical total for %s: %+v", entry.ID, entry)
+					}
+				case "old-zero", "old-general", "spend-image":
+					want := map[string]int64{"old-zero": 0, "old-general": 10_000, "spend-image": 45_000}[entry.ID]
+					if entry.BalanceAfterMicrocredits == nil || *entry.BalanceAfterMicrocredits != want {
+						t.Fatalf("balance for %s = %+v, want %d", entry.ID, entry, want)
+					}
+				}
+			}
+			page, total, err := repo.WalletHistory(userID, "consume", 1, 0)
+			if err != nil || total != 1 || len(page) != 1 || page[0].BalanceAfterMicrocredits == nil || *page[0].BalanceAfterMicrocredits != 45_000 {
+				t.Fatalf("filtered balance: %+v, total %d, %v", page, total, err)
 			}
 		})
 	}

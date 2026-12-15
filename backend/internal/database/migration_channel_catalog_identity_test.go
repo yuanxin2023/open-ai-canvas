@@ -68,7 +68,7 @@ func TestChannelCatalogModelIdentityUpgradesSchema148(t *testing.T) {
 					if err := db.Order("version").Find(&records).Error; err != nil {
 						t.Fatal(err)
 					}
-					if len(records) != len(before)+2 || !reflect.DeepEqual(before, records[:len(before)]) {
+					if len(records) != len(before)+int(CurrentSchemaVersion-status.Current) || !reflect.DeepEqual(before, records[:len(before)]) {
 						t.Fatal("migration changed historical records or applied twice")
 					}
 					last := records[len(before)]
