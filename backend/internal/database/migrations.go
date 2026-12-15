@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 150
+const CurrentSchemaVersion int64 = 152
 
 //go:embed seed/inspirations.json
 var inspirationSeedJSON []byte
@@ -171,7 +171,21 @@ func buildSchemaMigrationPlan() []migration {
 	}})
 	plan = append(plan, upstreamV190Migrations()...)
 	plan = append(plan, upstreamMainMigrations()...)
-	return append(plan, migration{version: 150, name: "retire_curated_inspirations", checksum: "sha256:retire-curated-inspirations-v150", apply: retireCuratedInspirations})
+	return append(plan,
+		migration{version: 150, name: "retire_curated_inspirations", checksum: "sha256:retire-curated-inspirations-v150", apply: retireCuratedInspirations},
+		migration{version: 151, name: "wallet_available_balance_snapshot", checksum: "sha256:wallet-available-balance-snapshot-v151", apply: func(tx *gorm.DB) error {
+			if tx.Migrator().HasColumn(&model.CreditLedgerEntry{}, "TotalAvailableAfterMicrocredits") {
+				return nil
+			}
+			return tx.Migrator().AddColumn(&model.CreditLedgerEntry{}, "TotalAvailableAfterMicrocredits")
+		}},
+		migration{version: 152, name: "wallet_settled_balance_snapshot", checksum: "sha256:wallet-settled-balance-snapshot-v152", apply: func(tx *gorm.DB) error {
+			if tx.Migrator().HasColumn(&model.CreditLedgerEntry{}, "SettledBalanceAfterMicrocredits") {
+				return nil
+			}
+			return tx.Migrator().AddColumn(&model.CreditLedgerEntry{}, "SettledBalanceAfterMicrocredits")
+		}},
+	)
 }
 
 func migrateSixCharacterReferralCodes(tx *gorm.DB) error {

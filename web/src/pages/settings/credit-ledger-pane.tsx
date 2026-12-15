@@ -1,11 +1,12 @@
 import { Alert, Button, Grid, Select, Spin, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
-import { RefreshCw } from "lucide-react";
+import { Info, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PaginationBar, TableSurface } from "@/components/layout/workspace-page";
-import { WalletHistoryAmount, WalletHistoryRow, WalletHistoryStatus } from "@/components/layout/workspace-wallet-history-row";
+import { WalletHistoryAmount, WalletHistoryBalance, WalletHistoryRow } from "@/components/layout/workspace-wallet-history-row";
+import { AntTooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { EmptyState } from "@/components/ui/product/empty-state";
 import { getWallet, type WalletHistoryEntry } from "@/services/api/wallet";
 
@@ -58,10 +59,21 @@ export function CreditLedgerPane() {
 
     const columns = useMemo<ColumnsType<WalletHistoryEntry>>(
         () => [
-            { title: "发生时间", dataIndex: "createdAt", width: 140, render: (value: string) => <LedgerTime value={value} /> },
+            { title: "发生时间", dataIndex: "createdAt", width: 166, render: (value: string) => <LedgerTime value={value} /> },
             { title: "变动明细", key: "detail", render: (_, entry) => <WalletHistoryRow entry={entry} /> },
             { title: "积分变动", key: "amount", width: 140, align: "right", render: (_, entry) => <WalletHistoryAmount entry={entry} /> },
-            { title: "状态", key: "status", width: 110, align: "right", render: (_, entry) => <WalletHistoryStatus entry={entry} /> },
+            {
+                title: (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                        结算后余额
+                        <LedgerBalanceHint />
+                    </span>
+                ),
+                key: "balance",
+                width: 140,
+                align: "right",
+                render: (_, entry) => <WalletHistoryBalance entry={entry} />,
+            },
         ],
         [],
     );
@@ -71,7 +83,10 @@ export function CreditLedgerPane() {
             <div className="settings-pane-header">
                 <div className="min-w-0">
                     <h2>积分流水</h2>
-                    <p>查看积分收入、模型消费、退款与账户调整记录。</p>
+                    <p className="flex items-center gap-1">
+                        <span>结算后余额包含当时其他未结算任务的预留积分。</span>
+                        {screens.xl === false ? <LedgerBalanceHint /> : null}
+                    </p>
                 </div>
             </div>
 
@@ -112,20 +127,28 @@ export function CreditLedgerPane() {
                 />
             ) : null}
 
-            {screens.md === false ? (
+            {screens.xl === false ? (
                 <Spin spinning={loading}>
                     <div className="settings-ledger-mobile" aria-label="积分流水" aria-busy={loading}>
                         {entries.length ? (
                             entries.map((entry) => (
                                 <article key={entry.id} className="settings-ledger-mobile-row">
                                     <WalletHistoryRow entry={entry} />
-                                    <div className="settings-ledger-mobile-amount">
-                                        <WalletHistoryAmount entry={entry} />
-                                    </div>
                                     <LedgerTime value={entry.createdAt} />
-                                    <div className="settings-ledger-mobile-status">
-                                        <WalletHistoryStatus entry={entry} />
-                                    </div>
+                                    <dl className="settings-ledger-mobile-values">
+                                        <div>
+                                            <dt>积分变动</dt>
+                                            <dd>
+                                                <WalletHistoryAmount entry={entry} />
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt>结算后余额</dt>
+                                            <dd>
+                                                <WalletHistoryBalance entry={entry} />
+                                            </dd>
+                                        </div>
+                                    </dl>
                                 </article>
                             ))
                         ) : (
@@ -150,6 +173,16 @@ export function CreditLedgerPane() {
             )}
             <PaginationBar alwaysShow current={page} pageSize={pageSize} total={total} pageSizeOptions={[20, 50, 100]} onChange={(nextPage, nextPageSize) => void loadLedger(nextPageSize !== pageSize ? 1 : nextPage, nextPageSize)} />
         </div>
+    );
+}
+
+function LedgerBalanceHint() {
+    return (
+        <AntTooltip placement="topRight" title="可用余额不包含冻结积分。结算后余额包含当时尚未结算的预留积分。" trigger={["hover", "focus", "click"]}>
+            <button type="button" aria-label="结算后余额说明" className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                <Info className="size-4" aria-hidden="true" />
+            </button>
+        </AntTooltip>
     );
 }
 

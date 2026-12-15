@@ -958,6 +958,10 @@ Schema 150 清空 `inspirations`、`inspiration_catalog_records`、`inspiration_
 
 个人提示词、平台模板、用户灵感库、`inspiration_feed_entries` 和静态内容包保留。升级前备份，再执行 `migrate-schema up` 与 `verify`；回退使用升级前备份。
 
+Schema 151 为 `credit_ledger_entries` 增加可空字段 `total_available_after_microcredits`，记录通用、图片和视频可用积分之和。
+
+Schema 152 增加可空字段 `settled_balance_after_microcredits`。积分变动事务记录通用、图片和视频的可用额及预留额之和。已有记录原样保留。钱包可用同一笔旧流水的通用可用额和预留额相加，条件是账户当时尚无专项积分兑换。其余缺少结算快照的历史余额留空。
+
 ## 系统公告
 
 | 表 | 用途 | 关键边界 |

@@ -52,7 +52,9 @@ describe("settings credit ledger", () => {
         }
         expect(pane).toContain("<WalletHistoryRow entry={entry} />");
         expect(pane).toContain("getWallet(targetPage, targetPageSize, targetFilter)");
-        expect(pane).not.toContain('title: "变更后余额"');
+        expect(pane).toContain('aria-label="结算后余额说明"');
+        expect(pane).toContain("可用余额不包含冻结积分");
+        expect(pane).toContain("结算后余额包含当时其他未结算任务的预留积分");
         expect(pane).toContain("requestSequence.current");
         expect(pane).toContain("pageSizeOptions={[20, 50, 100]}");
         expect(pane).toContain("scroll={{ x: 640 }}");

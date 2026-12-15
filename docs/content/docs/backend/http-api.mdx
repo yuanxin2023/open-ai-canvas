@@ -249,9 +249,11 @@ CAN-09 已确认按官方方式接入 `previs_scene_read`、`previs_scene_create
 
 ## 用户积分历史
 
-`GET /api/wallet` 使用登录 Cookie，仅返回当前用户的账户、积分策略与历史，响应为 `data={account,checkinAvailableMicrocredits,entries,total,page,pageSize,policy}`。`page` 从 1 开始，`pageSize` 默认 30、最大 100。`checkinAvailableMicrocredits` 是未使用、未到期且未预留的限时签到积分余额，已经计入账户可用积分，不能重复相加；不包含永久有效及历史签到奖励。总余额和签到余额在同一账户锁内处理过期后读取，不新增数据表或迁移。
+`GET /api/wallet` 使用登录 Cookie，仅返回当前用户的账户、积分策略与历史，响应为 `data={account,checkinAvailableMicrocredits,entries,total,page,pageSize,policy}`。`page` 从 1 开始，`pageSize` 默认 30、最大 100。`checkinAvailableMicrocredits` 是未使用、未到期且未预留的限时签到积分余额，已经计入账户可用积分，不能重复相加；不包含永久有效及历史签到奖励。总余额和签到余额在同一账户锁内处理过期后读取。
 
-消费历史按计费订单合并，服务端在分页前将每个 `billing_orders` 订单投影为一条 `type="billing"` 记录；该订单对应的冻结、实收和释放流水不再单独占行。充值、兑换、赠送、推广返佣及其他没有关联计费订单的积分变动仍独立展示。`total` 为合并后的记录数，按订单创建时间或独立流水创建时间倒序排列，同一时间按 ID 倒序稳定分页。
+每条历史记录的 `balanceAfterMicrocredits` 为本次变动入账后的结算余额，等于当时通用、图片和视频账户的可用额与尚未结算的预留额之和。任务沿用每个账单一条记录，终态按结算或退款时间排序。处理中、待核对或缺少可靠历史余额时返回 `null`，真实零余额返回 `0`。分页和筛选使用入账时的余额。
+
+消费历史按计费订单合并，服务端在分页前将每个 `billing_orders` 订单投影为一条 `type="billing"` 记录；该订单对应的冻结、实收和释放流水不再单独占行。充值、兑换、赠送、推广返佣及其他没有关联计费订单的积分变动仍独立展示。`total` 为合并后的记录数，按变动时间倒序排列。订单尚未结算时使用创建时间，同一时间按 ID 倒序稳定分页。
 
 订单记录包含 `id`、`billingOrderId`、`billingStatus`、`model`、`scene`、`note`、`createdAt`，金额单位为微积分（1000000 = 1 积分）：
 

@@ -145,7 +145,7 @@ func expireCheckinCredits(tx *gorm.DB, userID string, now time.Time) error {
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
-		if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: userID, Type: checkinExpirationType, AmountMicrocredits: -amount, AvailableDeltaMicrocredits: -amount, AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, Note: "签到积分到期清除", CreatedAt: now}).Error; err != nil {
+		if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: userID, Type: checkinExpirationType, AmountMicrocredits: -amount, AvailableDeltaMicrocredits: -amount, AvailableAfterMicrocredits: account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: account.ReservedMicrocredits, Note: "签到积分到期清除", CreatedAt: now}).Error; err != nil {
 			return err
 		}
 	}
