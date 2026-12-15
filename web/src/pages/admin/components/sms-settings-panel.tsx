@@ -148,7 +148,14 @@ export default function SMSSettingsPanel() {
                                 <Checkbox
                                     checked={!!selected[k]}
                                     disabled={busy}
-                                    onChange={(e) => setDraft({ ...selected, [k]: e.target.checked, ...(k === "smsAndEmailRegistration" && e.target.checked ? { emailRegistration: false } : {}), ...(k === "emailRegistration" && e.target.checked ? { smsAndEmailRegistration: false } : {}) })}
+                                    onChange={(e) =>
+                                        setDraft({
+                                            ...selected,
+                                            [k]: e.target.checked,
+                                            ...(k === "smsAndEmailRegistration" && e.target.checked ? { emailRegistration: false } : {}),
+                                            ...(k === "emailRegistration" && e.target.checked ? { smsAndEmailRegistration: false } : {}),
+                                        })
+                                    }
                                 >
                                     {policyLabels[k]}
                                 </Checkbox>

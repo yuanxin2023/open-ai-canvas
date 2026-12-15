@@ -83,7 +83,17 @@ export function VerificationFields({
             {sms && (
                 <label className="block space-y-2">
                     <span className="auth-scene-label text-xs font-medium">手机号</span>
-                    <Input size="large" value={value.phone} onChange={(e) => changeTarget("phone", e.target.value)} autoComplete="tel" inputMode="tel" aria-label={t("auth.verification.phone")} placeholder="中国大陆手机号，支持 +86" required disabled={disabled || sending} />
+                    <Input
+                        size="large"
+                        value={value.phone}
+                        onChange={(e) => changeTarget("phone", e.target.value)}
+                        autoComplete="tel"
+                        inputMode="tel"
+                        aria-label={t("auth.verification.phone")}
+                        placeholder="中国大陆手机号，支持 +86"
+                        required
+                        disabled={disabled || sending}
+                    />
                 </label>
             )}
             {email && (

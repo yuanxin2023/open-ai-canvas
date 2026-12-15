@@ -8,12 +8,7 @@ export function PromptHubsBatchCount({ protocol, count, activeTaskLimit, onChang
     return (
         <div className="space-y-2" role="group" aria-label="本次生成数量">
             <div className="text-sm font-medium">本次生成数量</div>
-            <ImageParameterInput
-                field={{ name: "batchCount", label: "本次生成数量", type: "integer", values: choices, min: 1, max: choices.at(-1), default: 1 }}
-                value={value}
-                inlineChoices
-                onChange={(next) => onChange(String(next ?? 1))}
-            />
+            <ImageParameterInput field={{ name: "batchCount", label: "本次生成数量", type: "integer", values: choices, min: 1, max: choices.at(-1), default: 1 }} value={value} inlineChoices onChange={(next) => onChange(String(next ?? 1))} />
             <p className="text-xs text-muted-foreground">每张独立生成、独立计费；数量受账号同时任务数限制。</p>
         </div>
     );

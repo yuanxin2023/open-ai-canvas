@@ -9,7 +9,11 @@ export function creationImageBatchCount(protocol: string | undefined, requested:
     const numeric = Number(requested);
     const count = Number.isFinite(numeric) ? Math.max(1, Math.floor(numeric)) : 1;
     if (protocol !== PROMPT_HUBS_BATCH_PROTOCOL) return Math.max(1, Math.min(legacyLimit, count));
-    return promptHubsBatchChoices(activeTaskLimit).filter((choice) => choice <= count).at(-1) || 1;
+    return (
+        promptHubsBatchChoices(activeTaskLimit)
+            .filter((choice) => choice <= count)
+            .at(-1) || 1
+    );
 }
 
 // 批次张数只用于前端拆单；不能进入单任务的准入、报价或插件 count 绑定。

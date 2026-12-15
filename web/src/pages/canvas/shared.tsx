@@ -89,13 +89,7 @@ export default function SharedCanvasPage() {
                 </AuthLoginLink>
             </header>
 
-            <ReadOnlyCanvasStage
-                project={project}
-                allowTempNodes
-                readOnlyMessage="未授权：分享画布仅供查看，该操作不会执行。"
-                className="relative h-dvh overflow-hidden"
-                footerHint="访客操作仅在当前页面临时生效"
-            />
+            <ReadOnlyCanvasStage project={project} allowTempNodes readOnlyMessage="未授权：分享画布仅供查看，该操作不会执行。" className="relative h-dvh overflow-hidden" footerHint="访客操作仅在当前页面临时生效" />
         </main>
     );
 }

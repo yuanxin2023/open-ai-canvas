@@ -676,16 +676,7 @@ export default function AccessSettingsPanel() {
                         children: (
                             <div className="admin-access-tab-content">
                                 <AuthVerificationSettings refreshKey={verificationRefreshKey} disabled={refreshing} onDirtyChange={setVerificationDirty} onBusyChange={setVerificationBusy} />
-                                {captcha ? (
-                                    <CaptchaSettingsSection
-                                        setting={captcha}
-                                        refreshing={refreshing}
-                                        onSaved={setCaptcha}
-                                        onDirtyChange={setCaptchaDirty}
-                                        onSavingChange={setCaptchaSaving}
-                                        onRefresh={() => void load(false, true)}
-                                    />
-                                ) : null}
+                                {captcha ? <CaptchaSettingsSection setting={captcha} refreshing={refreshing} onSaved={setCaptcha} onDirtyChange={setCaptchaDirty} onSavingChange={setCaptchaSaving} onRefresh={() => void load(false, true)} /> : null}
                             </div>
                         ),
                     },

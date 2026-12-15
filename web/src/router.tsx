@@ -405,7 +405,14 @@ const routes: RouteObject[] = [
                     { path: "settings/access", element: adminRoute("admin.settings.access", <AccessSettingsPage />) },
                     { path: "settings/email", element: adminRoute("admin.settings.email", <EmailSettingsPage />) },
                     { path: "settings/sms", element: adminRoute("admin.settings.sms", <SMSSettingsPage />) },
-                    { path: "settings/database-backup", element: <RequireFullAdmin><DatabaseBackupSettingsPage /></RequireFullAdmin> },
+                    {
+                        path: "settings/database-backup",
+                        element: (
+                            <RequireFullAdmin>
+                                <DatabaseBackupSettingsPage />
+                            </RequireFullAdmin>
+                        ),
+                    },
                     { path: "settings/storage", element: adminRoute("admin.storage.service", <StorageSettingsPage />) },
                     { path: "settings/ark-private-assets", element: adminRoute("admin.settings.ark_private_assets", <ArkPrivateAssetsSettingsPage />) },
                     { path: "settings/response-interception", element: adminRoute("admin.settings.response_interception", <ResponseInterceptionSettingsPage />) },
