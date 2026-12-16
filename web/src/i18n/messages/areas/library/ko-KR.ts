@@ -40,9 +40,12 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
             active: "실행 중",
             succeeded: "완료",
             failed: "실패/취소",
-            today: "오늘 생성",
+            todayCount: "오늘 생성한 작업 {{count}}개",
         },
         row: {
+            task: "작업",
+            actions: "작업 메뉴",
+            retry: "재시도",
             viewDetail: "상세 보기",
             retryBlocked: "콘텐츠 검토에 실패하여 자동으로 재시도할 수 없습니다",
             retrySaveHint: "다시 생성하지 않고 저장 재시도",

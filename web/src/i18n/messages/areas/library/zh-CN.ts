@@ -39,9 +39,12 @@ export const zhCN = {
             active: "运行中",
             succeeded: "已完成",
             failed: "失败/取消",
-            today: "今日生成",
+            todayCount: "今日生成 {{count}} 个任务",
         },
         row: {
+            task: "任务",
+            actions: "操作",
+            retry: "重试",
             viewDetail: "查看详情",
             retryBlocked: "内容审核失败，无法自动重试",
             retrySaveHint: "重试保存，不重新生成",

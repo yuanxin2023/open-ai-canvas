@@ -40,9 +40,12 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
             active: "En cours",
             succeeded: "Terminées",
             failed: "Échec/Annulée",
-            today: "Aujourd'hui",
+            todayCount: "Tâches créées aujourd’hui : {{count}}",
         },
         row: {
+            task: "Tâche",
+            actions: "Actions",
+            retry: "Réessayer",
             viewDetail: "Voir les détails",
             retryBlocked: "La modération du contenu a échoué. Nouvelle tentative automatique impossible.",
             retrySaveHint: "Relancer l'enregistrement sans régénérer",

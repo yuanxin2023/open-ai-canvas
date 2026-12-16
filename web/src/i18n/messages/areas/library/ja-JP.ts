@@ -40,9 +40,12 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
             active: "実行中",
             succeeded: "完了",
             failed: "失敗/キャンセル",
-            today: "今日の生成",
+            todayCount: "今日の生成：{{count}} 件",
         },
         row: {
+            task: "タスク",
+            actions: "操作",
+            retry: "再試行",
             viewDetail: "詳細を表示",
             retryBlocked: "コンテンツ審査に失敗したため、自動再試行はできません",
             retrySaveHint: "再生成せずに保存を再試行",

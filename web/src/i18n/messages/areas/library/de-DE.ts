@@ -40,9 +40,12 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
             active: "Laufend",
             succeeded: "Abgeschlossen",
             failed: "Fehlgeschlagen/Abgebrochen",
-            today: "Heute",
+            todayCount: "Heute erstellte Aufgaben: {{count}}",
         },
         row: {
+            task: "Aufgabe",
+            actions: "Aktionen",
+            retry: "Wiederholen",
             viewDetail: "Details anzeigen",
             retryBlocked: "Inhaltsprüfung fehlgeschlagen. Automatische Wiederholung nicht möglich.",
             retrySaveHint: "Speichern wiederholen, ohne neu zu generieren",
