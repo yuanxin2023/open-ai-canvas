@@ -40,9 +40,12 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
             active: "Running",
             succeeded: "Completed",
             failed: "Failed/Cancelled",
-            today: "Today",
+            todayCount: "Created today: {{count}}",
         },
         row: {
+            task: "Task",
+            actions: "Actions",
+            retry: "Retry",
             viewDetail: "View details",
             retryBlocked: "Content moderation failed. Automatic retry is unavailable.",
             retrySaveHint: "Retry saving without regenerating",

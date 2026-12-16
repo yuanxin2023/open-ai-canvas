@@ -10,11 +10,10 @@ import { generationErrorMessage } from "@/lib/generation-error";
 import { formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { AiConfig } from "@/stores/use-config-store";
-import { formatModelName, getTaskCanvasContext, isTaskActive, isTaskFailed, isTaskRetryBlocked, TaskBilling, TaskDate, taskDistinctFailureDetail, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
+import { formatModelName, getTaskCanvasContext, isTaskActive, isTaskFailed, isTaskRetryBlocked, TaskBilling, TaskDate, taskDistinctFailureDetail, taskKindIcon, TaskStatusPill } from "./task-shared";
 import { TaskVideoThumbnail } from "./task-video-thumbnail";
 import { progressFillStyle } from "@/lib/progress-fill";
 
-/** 列表行：缩略图 / 标题与状态 / 时间 / 积分 / 操作。点行内空白处也能打开详情，键盘走标题按钮。 */
 export function TaskListRow({
     task,
     canvasById,
@@ -41,7 +40,8 @@ export function TaskListRow({
     const canvasLabel = context.projectName ? `${context.canvasName} · ${context.projectName}` : context.canvasName;
     const active = isTaskActive(task);
     const failed = isTaskFailed(task);
-    const retryBlocked = isTaskRetryBlocked(task);
+    const canRetry = failed && !isTaskRetryBlocked(task);
+    const modelName = formatModelName(effectiveConfig, task);
     const stageLabel = generationTaskStageLabel(task);
     const showsProgress = generationTaskShowsProgress(task);
     const failureDetail = failed ? taskDistinctFailureDetail(task) : "";
@@ -50,65 +50,74 @@ export function TaskListRow({
         onOpen();
     };
     return (
-        <article className="task-center-row" data-tone={taskTone(task)} onClick={openFromRow}>
-            <TaskPreviewThumbnail task={task} onOpen={onPreview} />
-            <div className="task-center-row-main">
-                <button type="button" className="task-center-row-title" title={task.prompt} onClick={onOpen}>
-                    {task.prompt || t("library.tasks.row.untitled")}
-                </button>
-                <div className="task-center-row-meta">
-                    <TaskStatusPill task={task} />
-                    <span>{formatTaskKind(task)}</span>
-                    <span>{formatModelName(effectiveConfig, task)}</span>
-                    <span className="task-center-row-canvas" title={canvasLabel}>
-                        <FolderKanban aria-hidden="true" />
-                        <span>{canvasLabel}</span>
-                    </span>
-                </div>
-                {active && showsProgress ? (
-                    <div className="task-center-progress" role="progressbar" aria-label={stageLabel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={task.progress || 0}>
-                        <span>{stageLabel}</span>
-                        <strong>{task.progress || 0}%</strong>
-                        <i>
-                            <b style={progressFillStyle(task.progress || 0)} />
-                        </i>
+        <div className="task-center-row" role="row" data-status={task.status} onClick={openFromRow}>
+            <div className="task-center-row-task" role="cell">
+                <TaskPreviewThumbnail task={task} onOpen={onPreview} />
+                <div className="task-center-row-main">
+                    <button type="button" className="task-center-row-title" title={task.prompt} onClick={onOpen}>
+                        {task.prompt || t("library.tasks.row.untitled")}
+                    </button>
+                    <div className="task-center-row-meta">
+                        <span>{formatTaskKind(task)}</span>
+                        <span className="task-center-row-canvas" title={canvasLabel}>
+                            <FolderKanban aria-hidden="true" />
+                            <span>{canvasLabel}</span>
+                        </span>
                     </div>
-                ) : active ? (
-                    <p className="task-center-row-note">{stageLabel}</p>
-                ) : null}
-                {failureDetail ? (
-                    <p className="task-center-row-error" title={task.error ? generationErrorMessage(task.error) : failureDetail}>
-                        {failureDetail}
-                    </p>
-                ) : null}
+                    {active && showsProgress ? (
+                        <div className="task-center-progress" role="progressbar" aria-label={stageLabel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={task.progress || 0}>
+                            <span>{stageLabel}</span>
+                            <strong>{task.progress || 0}%</strong>
+                            <i>
+                                <b style={progressFillStyle(task.progress || 0)} />
+                            </i>
+                        </div>
+                    ) : active ? (
+                        <p className="task-center-row-note">{stageLabel}</p>
+                    ) : null}
+                    {failureDetail ? (
+                        <p className="task-center-row-error" title={task.error ? generationErrorMessage(task.error) : failureDetail}>
+                            {failureDetail}
+                        </p>
+                    ) : null}
+                </div>
             </div>
-            <div className="task-center-row-time">
+            <div className="task-center-row-status" role="cell">
+                <TaskStatusPill task={task} />
+            </div>
+            <div className="task-center-row-model" role="cell" title={modelName}>
+                {modelName}
+            </div>
+            <div className="task-center-row-time" role="cell">
                 <TaskDate value={task.createdAt} />
             </div>
             {creditsEnabled ? (
-                <div className="task-center-row-billing">
+                <div className="task-center-row-billing" role="cell">
                     <TaskBilling billing={task.billing} />
                 </div>
             ) : null}
-            <div className="task-center-row-actions">
-                {failed ? (
-                    <Tooltip title={retryBlocked ? t("library.tasks.row.retryBlocked") : task.canRecoverMedia ? t("library.tasks.row.retrySaveHint") : t("library.tasks.row.retryTask")}>
+            <div className="task-center-row-actions" role="cell">
+                {canRetry ? (
+                    <Tooltip title={task.canRecoverMedia ? t("library.tasks.row.retrySaveHint") : t("library.tasks.row.retryTask")}>
                         <Button
-                            type="text"
+                            className="task-center-retry"
+                            color="danger"
+                            variant="outlined"
                             size="small"
                             icon={<RotateCcw className="size-3.5" />}
                             aria-label={task.canRecoverMedia ? t("library.tasks.row.retrySave") : t("library.tasks.row.retryTask")}
                             loading={actingId === task.id}
-                            disabled={retryBlocked}
                             onClick={onRetry}
-                        />
+                        >
+                            {t(task.canRecoverMedia ? "library.tasks.row.retrySave" : "library.tasks.row.retry")}
+                        </Button>
                     </Tooltip>
                 ) : null}
                 <Tooltip title={t("library.tasks.row.viewDetail")}>
                     <IconButton size="sm" variant="ghost" icon={ChevronRight} aria-label={t("library.tasks.row.viewDetail")} onClick={onOpen} />
                 </Tooltip>
             </div>
-        </article>
+        </div>
     );
 }
 

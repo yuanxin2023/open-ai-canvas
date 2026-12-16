@@ -24,7 +24,7 @@ export function TaskStatusFilterBar({ stats, value, onChange }: { stats: TaskSta
                 label: (
                     <>
                         <span>{option.label}</span>
-                        <span className="app-segmented-count" data-tone={option.value === "failed" && option.count > 0 ? "failed" : option.value === "active" && option.count > 0 ? "active" : undefined}>
+                        <span className="task-center-status-count" data-status={option.count > 0 ? option.value : undefined}>
                             {option.count}
                         </span>
                     </>
