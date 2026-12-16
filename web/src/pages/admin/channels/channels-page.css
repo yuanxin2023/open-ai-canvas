@@ -362,6 +362,19 @@
     padding-inline: var(--space-2) !important;
 }
 
+/* The row background covers the grid gaps during hover and selection. */
+[data-admin-root] .admin-table-surface .admin-channel-model-table .ant-table-tbody > .ant-table-row > td {
+    background: transparent !important;
+}
+
+.admin-channel-model-table .ant-table-row:hover:not(.ant-table-row-selected) {
+    background: var(--admin-row-hover);
+}
+
+.admin-channel-model-table .ant-table-row-selected {
+    background: var(--admin-surface-2);
+}
+
 .admin-channel-model-table :is(.admin-record-primary, .admin-record-secondary) {
     white-space: normal;
 }
@@ -420,25 +433,17 @@
         border-bottom: var(--stroke-1) solid var(--admin-row-border);
     }
 
-    .admin-channel-model-table .ant-table-tbody > tr:hover {
-        background: var(--admin-row-hover);
-    }
-
-    .admin-channel-model-table .ant-table-tbody > tr.ant-table-row-selected {
-        background: var(--admin-surface-2);
-    }
-
     [data-admin-root] .admin-channel-model-table .ant-table-thead > tr > th,
     [data-admin-root] .admin-channel-model-table .ant-table-tbody > tr > td {
         min-width: 0;
         border-bottom: 0 !important;
-        background: transparent !important;
     }
 
     [data-admin-root] .admin-channel-model-table .ant-table-thead > tr > th {
         position: static;
         display: flex;
         align-items: center;
+        background: transparent !important;
     }
 
     .admin-channel-model-table .ant-table-selection-column {
