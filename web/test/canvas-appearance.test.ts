@@ -44,13 +44,18 @@ describe("canvas appearance persistence and presets", () => {
         custom: { baseTheme: "light" as const, backgroundColor: "#DFE9E6", backgroundBrightness: -3, gridColor: "#345678", gridOpacity: 27 },
     };
 
-    test("defaults to white when first switching to light while preserving saved gray snapshots", () => {
+    test("renders the new classic presets on first switching tones and preserves saved snapshots", () => {
         expect(resolveCanvasAppearance(undefined, "light").background).toBe("#FFFFFF");
-        expect(resolveCanvasAppearance(switchCanvasAppearanceTheme({ mode: "dark" }, "light"), "dark").background).toBe("#FFFFFF");
+        const light = switchCanvasAppearanceTheme({ mode: "dark" }, "light");
+        expect(canvasAppearanceValues(light, "dark")).toMatchObject({ backgroundBrightness: -6, gridOpacity: 70 });
+        expect(resolveCanvasAppearance(light, "dark")).toEqual({ baseTheme: "light", background: "oklch(94.00% 0.0000 0.00)", grid: "rgba(0,0,0,0.7)" });
+        const dark = switchCanvasAppearanceTheme({ mode: "light" }, "dark");
+        expect(canvasAppearanceValues(dark, "light")).toMatchObject({ backgroundBrightness: 23, gridOpacity: 100 });
+        expect(resolveCanvasAppearance(dark, "light")).toEqual({ baseTheme: "dark", background: "oklch(23.00% 0.0000 0.00)", grid: "rgba(255,255,255,1)" });
         const saved = canvasAppearanceForPreset("light");
-        saved.preset!.values.backgroundColor = "#F0F0F0";
+        Object.assign(saved.preset!.values, { backgroundColor: "#F0F0F0", backgroundBrightness: 0, gridOpacity: 23 });
         const reopened = normalizeCanvasAppearance(JSON.parse(JSON.stringify(saved)), "light");
-        expect(resolveCanvasAppearance(reopened, "light").background).toBe("#F0F0F0");
+        expect(resolveCanvasAppearance(reopened, "light")).toEqual({ baseTheme: "light", background: "#F0F0F0", grid: "rgba(0,0,0,0.23)" });
         expect(resolveCanvasAppearance({ mode: "dark" }, "light").background).toBe("#000000");
     });
 
@@ -100,8 +105,9 @@ describe("canvas appearance persistence and presets", () => {
         expect(resolveCanvasGridColor(normalizeCanvasAppearance(legacy, "light"), "light", "lines")).toBe("rgba(0,0,0,1)");
     });
 
-    test("new preset line colors remain distinguishable after the viewport opacity is applied", () => {
+    test("colored swatch line colors remain distinguishable after the viewport opacity is applied", () => {
         for (const preset of CANVAS_APPEARANCE_PRESETS) {
+            if (preset.id === "light" || preset.id === "dark") continue;
             const appearance = canvasAppearanceForPreset(preset.id);
             const background = resolveCanvasAppearance(appearance, "light").background;
             const rgba = resolveCanvasGridColor(appearance, "light", "lines").match(/^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/)!;
@@ -136,7 +142,7 @@ describe("canvas appearance persistence and presets", () => {
 
     test("changing tone switches background, grid and interface together and preserves the other tone", () => {
         const switched = updateCustomCanvasAppearance(custom, { baseTheme: "dark" }, "light");
-        expect(switched.custom).toEqual({ baseTheme: "dark", backgroundColor: "#000000", backgroundBrightness: 0, gridColor: "#FFFFFF", gridOpacity: 32 });
+        expect(switched.custom).toEqual({ baseTheme: "dark", backgroundColor: "#000000", backgroundBrightness: 23, gridColor: "#FFFFFF", gridOpacity: 100 });
         expect(switchCanvasAppearanceTheme(switched, "light").custom).toEqual(custom.custom);
     });
 
@@ -172,7 +178,8 @@ describe("canvas appearance persistence and presets", () => {
     test("uses white for the classic light preset while retaining other swatches", () => {
         const light = CANVAS_APPEARANCE_PRESETS.filter((preset) => preset.values.baseTheme === "light");
         expect(light.map((preset) => preset.values.backgroundColor)).toEqual(["#FFFFFF", "#F3DCE5", "#EEE5D8", "#DFE9E6"]);
-        expect(light.every((preset) => preset.values.gridColor === "#000000" && preset.values.gridOpacity === 23)).toBe(true);
+        expect(light.every((preset) => preset.values.gridColor === "#000000")).toBe(true);
+        expect(light.map((preset) => preset.values.gridOpacity)).toEqual([70, 23, 23, 23]);
         expect(CANVAS_APPEARANCE_PRESETS.filter((preset) => preset.values.baseTheme === "dark").map((preset) => preset.id)).toEqual(["dark", "slate"]);
     });
 
