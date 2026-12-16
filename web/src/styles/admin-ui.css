@@ -8189,21 +8189,22 @@
 .admin-analytics-range-presets,
 .admin-analytics-trend-switch {
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     gap: 2px;
     border: 1px solid var(--admin-control-border);
-    border-radius: 8px;
+    border-radius: var(--admin-radius-lg);
     background: var(--admin-layer-2);
-    padding: 4px;
+    padding: 2px;
 }
 
 .admin-analytics-range-presets button,
 .admin-analytics-trend-switch button {
-    min-width: 52px;
-    min-height: 30px;
+    min-width: 46px;
+    min-height: calc(var(--admin-control-h) - 6px);
     border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 4px 8px;
+    border-radius: var(--admin-radius);
+    padding: 2px 8px;
     color: var(--admin-text-secondary);
     font-size: 12px;
     font-weight: 500;
@@ -8233,16 +8234,37 @@
     outline-offset: 2px;
 }
 
-.admin-analytics-range-picker .ant-picker {
-    width: 246px;
+[data-admin-root] .admin-list-toolbar.admin-analytics-toolbar {
+    align-items: flex-start;
+    margin-bottom: 0;
+}
+
+.admin-analytics-toolbar .admin-list-toolbar-main {
+    min-width: 0;
+    flex: 1 1 430px;
 }
 
 .admin-analytics-toolbar .admin-list-toolbar-actions {
-    align-items: center;
+    justify-content: flex-end;
+    margin-inline-start: auto;
 }
 
-.admin-analytics-toolbar :is(.admin-filter-toggle, .admin-list-toolbar-actions .ant-btn, .admin-analytics-range-picker .ant-picker) {
-    min-height: 38px;
+.admin-analytics-toolbar :is(.admin-list-toolbar-filters, .admin-list-toolbar-chips) {
+    flex-basis: 100%;
+}
+
+.admin-analytics-toolbar .admin-list-toolbar-chips:empty {
+    display: none;
+}
+
+.admin-analytics-range-picker {
+    width: 240px;
+    max-width: 100%;
+}
+
+.admin-analytics-range-picker .ant-picker {
+    width: 100%;
+    height: var(--admin-control-h);
 }
 
 .admin-shell .admin-analytics-capability-tag {
@@ -8260,22 +8282,22 @@
 
 .admin-analytics-panel {
     display: flex;
+    min-width: 0;
     flex-direction: column;
     gap: 12px;
+    container: admin-analytics / inline-size;
 }
 
 .admin-analytics-health-grid {
     display: grid;
-    grid-template-columns: 1fr;
-    gap: 4px;
-    border-radius: var(--admin-radius-lg);
-    background: var(--admin-layer-1);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
 }
 
 .admin-analytics-health-card {
     min-width: 0;
     min-height: 104px;
-    border: 0;
+    border: 1px solid var(--admin-card-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-layer-1);
     padding: 12px;
@@ -8328,7 +8350,7 @@
     min-width: 0;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 8px;
     margin-top: 8px;
     color: var(--admin-text-muted);
     font-size: 12px;
@@ -8337,18 +8359,17 @@
 
 .admin-analytics-finance-values {
     display: grid;
-    gap: 2px;
-    margin: 0;
-    font-size: 14px;
-    letter-spacing: 0;
+    margin: 6px 0 8px;
+    font-size: 13px;
     line-height: 1.4;
-    white-space: normal;
 }
 
 .admin-analytics-finance-values > div {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 12px;
+    border-top: 1px solid var(--admin-divider);
+    padding-block: 4px;
 }
 
 .admin-analytics-finance-values dt {
@@ -8358,8 +8379,35 @@
 
 .admin-analytics-finance-values dd {
     margin: 0;
+    font-variant-numeric: tabular-nums;
     text-align: right;
     overflow-wrap: anywhere;
+}
+
+.admin-analytics-finance-values dd[data-tone="warning"] {
+    color: var(--admin-status-warning);
+}
+
+.admin-analytics-finance-coverage {
+    display: grid;
+    width: 100%;
+    gap: 2px;
+    margin-top: auto;
+    border-radius: var(--admin-radius);
+    background: var(--admin-layer-2);
+    padding: 6px 8px;
+    color: var(--admin-text-secondary);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: left;
+}
+
+.admin-analytics-finance-coverage:hover {
+    background: var(--admin-layer-3);
+}
+
+.admin-analytics-finance-coverage-note {
+    color: var(--admin-status-warning);
 }
 
 .admin-analytics-overview-grid {
@@ -8369,9 +8417,18 @@
     gap: 12px;
 }
 
+.admin-analytics-overview-side {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+}
+
 .admin-analytics-trend-section {
+    display: flex;
+    min-width: 0;
     overflow: hidden;
-    border: 0;
+    flex-direction: column;
+    border: 1px solid var(--admin-card-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-layer-1);
     padding: 12px 16px;
@@ -8379,46 +8436,44 @@
 }
 
 .admin-analytics-section-heading,
-.admin-analytics-attention-heading,
-.admin-analytics-analysis-heading {
+.admin-analytics-attention-heading {
     display: flex;
     min-width: 0;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
 }
 
 .admin-analytics-section-heading {
     margin-bottom: 8px;
-    border-bottom: 0;
-    padding-bottom: 0;
 }
 
 .admin-analytics-section-heading h2,
 .admin-analytics-attention-heading h2,
-.admin-analytics-analysis-heading h2 {
+.admin-analytics-finance > h2,
+.admin-analytics-analysis-section > h2 {
     color: var(--admin-text-primary);
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
     line-height: 20px;
 }
 
-.admin-analytics-section-heading p,
-.admin-analytics-attention-heading p,
-.admin-analytics-analysis-heading p {
+.admin-analytics-section-heading p {
     margin-top: 4px;
     color: var(--admin-text-muted);
     font-size: 12px;
     line-height: 17px;
 }
 
-.admin-analytics-chart {
-    height: 208px;
+.admin-analytics-chart,
+.admin-analytics-empty-chart {
+    min-height: 208px;
+    flex: 1 0 208px;
 }
 
 .admin-analytics-empty-chart {
     display: flex;
-    min-height: 208px;
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -8458,11 +8513,12 @@
     font-weight: 600;
 }
 
-.admin-analytics-attention {
+.admin-analytics-attention,
+.admin-analytics-finance {
     display: flex;
-    overflow: hidden;
+    min-width: 0;
     flex-direction: column;
-    border: 0;
+    border: 1px solid var(--admin-card-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-layer-1);
     padding: 12px 16px;
@@ -8470,37 +8526,24 @@
 }
 
 .admin-analytics-attention-heading {
-    min-height: 44px;
-    align-items: flex-start;
-    border-bottom: 0;
-    padding-bottom: 8px;
-}
-
-.admin-analytics-attention-list {
-    display: grid;
-    flex: 1 1 auto;
-    grid-template-rows: repeat(3, minmax(64px, 1fr));
-    margin-top: 2px;
+    align-items: center;
+    padding-bottom: 6px;
 }
 
 .admin-analytics-attention-item {
     display: grid;
     width: 100%;
     min-width: 0;
-    min-height: 64px;
-    grid-template-columns: 34px minmax(0, 1fr) auto;
+    min-height: 44px;
+    grid-template-columns: 26px minmax(0, 1fr) auto;
     align-items: center;
     gap: 8px;
     border: 0;
-    border-bottom: 1px solid var(--admin-divider);
+    border-top: 1px solid var(--admin-divider);
     background: transparent;
-    padding: 12px 2px;
+    padding: 5px 2px;
     color: var(--admin-text-primary);
     text-align: left;
-}
-
-.admin-analytics-attention-item:last-child {
-    border-bottom: 0;
 }
 
 .admin-analytics-attention-item.is-action {
@@ -8511,15 +8554,16 @@
     background: color-mix(in srgb, var(--foreground) 3%, transparent);
 }
 
-.admin-analytics-attention-item.is-action:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--foreground) 30%, transparent);
+.admin-analytics-attention-item.is-action:focus-visible,
+.admin-analytics-finance-coverage:focus-visible {
+    outline: 2px solid var(--admin-focus);
     outline-offset: -2px;
 }
 
 .admin-analytics-attention-icon {
     display: grid;
-    width: 32px;
-    height: 32px;
+    width: 26px;
+    height: 26px;
     place-items: center;
     border: 1px solid var(--admin-divider);
     border-radius: 8px;
@@ -8554,7 +8598,7 @@
 }
 
 .admin-analytics-attention-description {
-    margin-top: 4px;
+    margin-top: 1px;
     color: var(--admin-text-muted);
     font-size: 12px;
 }
@@ -8567,18 +8611,15 @@
 
 .admin-analytics-analysis-section {
     overflow: hidden;
-    border: 0;
+    border: 1px solid var(--admin-card-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-layer-1);
     box-shadow: var(--admin-card-shadow);
     scroll-margin-top: 16px;
 }
 
-.admin-analytics-analysis-heading {
-    min-height: 56px;
-    align-items: center;
-    border-bottom: 0;
-    padding: 8px 16px;
+.admin-analytics-analysis-section > h2 {
+    padding: 10px 16px 0;
 }
 
 .admin-analytics-tabs {
@@ -8586,7 +8627,7 @@
 }
 
 .admin-analytics-tabs > .ant-tabs-nav {
-    margin-bottom: 16px;
+    margin-bottom: 8px;
 }
 
 .admin-analytics-tabs > .ant-tabs-nav::before {
@@ -8594,30 +8635,70 @@
 }
 
 .admin-analytics-tabs .ant-tabs-tab {
-    min-height: 42px;
+    min-height: 36px;
     padding-block: 8px;
 }
 
-@media (min-width: 1280px) {
+@container admin-analytics (min-width: 630px) {
+    .admin-analytics-health-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@container admin-analytics (630px <= width < 900px) {
+    .admin-analytics-overview-side {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container admin-analytics (min-width: 900px) {
     .admin-analytics-overview-grid {
-        grid-template-columns: minmax(0, 2fr) minmax(300px, 0.82fr);
+        grid-template-columns: minmax(0, 5fr) minmax(270px, 2fr);
+    }
+}
+
+@container admin-analytics (min-width: 1080px) {
+    .admin-analytics-health-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+@container admin-analytics (max-width: 480px) {
+    .admin-analytics-range-picker {
+        width: 100%;
     }
 }
 
 @media (max-width: 720px) {
-    .admin-analytics-section-heading,
-    .admin-analytics-analysis-heading {
-        flex-direction: column;
-        align-items: stretch;
+    .admin-analytics-range-popup.ant-picker-dropdown {
+        width: min(320px, calc(100vw - 40px));
     }
 
-    .admin-analytics-trend-switch {
-        align-self: flex-start;
-    }
-
-    .admin-analytics-range-picker,
-    .admin-analytics-range-picker .ant-picker {
+    .admin-analytics-range-popup.ant-picker-dropdown .ant-picker-panel-container {
         width: 100%;
+        max-height: 60dvh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    .admin-analytics-range-popup.ant-picker-dropdown .ant-picker-panel-container .ant-picker-panels {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-analytics-range-popup.ant-picker-dropdown :is(.ant-picker-panel > *, .ant-picker-content) {
+        width: 100%;
+    }
+
+    .admin-analytics-range-popup.ant-picker-dropdown .ant-picker-body {
+        padding-inline: var(--admin-space);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .admin-analytics-range-presets button,
+    .admin-analytics-trend-switch button {
+        transition: none;
     }
 }
 
@@ -9717,7 +9798,7 @@
             .admin-analytics-attention,
             .admin-analytics-analysis-section,
             .admin-analytics-health-card,
-            .admin-analytics-secondary-metrics,
+            .admin-analytics-finance,
             .admin-stat-tile,
             .ant-table,
             .ant-table-thead > tr > th,
@@ -9848,14 +9929,6 @@
         margin-bottom: 16px;
     }
 
-    .admin-analytics-health-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .admin-analytics-trend-section {
-        padding: 12px 16px;
-    }
-
     .admin-settings-section:not(.is-stacked) {
         max-width: 1440px;
         border: 1px solid var(--admin-card-border);
@@ -9889,12 +9962,6 @@
 
     .admin-settings-section.is-stacked .admin-settings-section-summary {
         border-bottom: 1px solid var(--admin-divider);
-    }
-}
-
-@media (min-width: 1200px) {
-    .admin-analytics-health-grid {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 }
 
@@ -10030,7 +10097,7 @@
             .admin-analytics-attention,
             .admin-analytics-analysis-section,
             .admin-analytics-health-card,
-            .admin-analytics-secondary-metrics,
+            .admin-analytics-finance,
             .admin-stat-tile,
             .ant-table,
             .ant-table-thead > tr > th,
