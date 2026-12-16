@@ -1,4 +1,4 @@
-import { App, Button, Grid, Space } from "antd";
+import { App, Button, Space } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ListOrdered, Pencil, Power, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -16,6 +16,7 @@ import { AdminSearchInput } from "../components/admin-search-input";
 import { ChannelModelCostSummary } from "../components/channel-model-cost-summary";
 import { ChannelModelDetailsCell } from "../components/channel-model-details-cell";
 import { ChannelModelIdentity } from "./channel-model-identity";
+import { channelModelColumn, channelModelTableComponents } from "./channel-model-table";
 import { ChannelModelEditor } from "../components/channel-model-editor";
 import { opensModelParameters } from "../components/channel-model-editor-form";
 import { ChannelModelHealthCell, channelModelHealthKey } from "../components/channel-model-health";
@@ -54,7 +55,6 @@ export function AllChannelModelsPanel({
     onOpenChannel: (channelId: string) => void;
 }) {
     const { message, modal } = App.useApp();
-    const screens = Grid.useBreakpoint();
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("q") || "";
     const capability = searchParams.get("capability") || "all";
@@ -282,35 +282,35 @@ export function AllChannelModelsPanel({
     const columns: ColumnsType<AdminChannelModelListItem> = [
         {
             title: "模型",
-            width: 254,
-            fixed: screens.md ? "left" : undefined,
+            className: "admin-channel-model-identity-cell",
             render: (_, item) => <ChannelModelIdentity item={item} />,
         },
         {
-            title: "渠道",
-            width: 170,
+            ...channelModelColumn("渠道"),
             render: (_, item) => (
                 <div className="min-w-0">
-                    <button type="button" className="admin-table-primary-link truncate" onClick={() => onOpenChannel(item.channelId)} title="在渠道中查看">
+                    <button type="button" className="admin-table-primary-link max-w-full" onClick={() => onOpenChannel(item.channelId)} title="在渠道中查看">
                         {item.channelName}
                     </button>
                     {!item.channelEnabled && !item.enabled ? <div className="text-xs text-foreground/45">渠道已停用</div> : null}
                 </div>
             ),
         },
-        { title: "描述 / 标签", key: "details", width: 200, render: (_, item) => <ChannelModelDetailsCell description={item.description} tags={item.tags} /> },
+        { ...channelModelColumn("描述 / 标签"), key: "details", render: (_, item) => <ChannelModelDetailsCell description={item.description} tags={item.tags} /> },
         {
-            title: "状态",
-            width: 90,
+            ...channelModelColumn("状态"),
             render: (_, item) => (item.enabled ? item.channelEnabled ? <AdminStatusBadge label="启用" tone="success" /> : <AdminStatusBadge label="渠道停用" tone="warning" /> : <AdminStatusBadge label="停用" tone="neutral" />),
         },
-        { title: "稳定性（24h）", key: "health", width: 140, render: (_, item) => <ChannelModelHealthCell health={health.get(channelModelHealthKey(item.channelId, item.modelKey))} loading={healthLoading} /> },
-        { title: "规格成本价 / 销售价 / 加价", width: 285, render: (_, item) => <ChannelModelCostSummary item={item} /> },
+        { ...channelModelColumn("稳定性（24h）"), key: "health", render: (_, item) => <ChannelModelHealthCell health={health.get(channelModelHealthKey(item.channelId, item.modelKey))} loading={healthLoading} /> },
+        {
+            ...channelModelColumn("规格成本价 / 销售价 / 加价"),
+            key: "pricing",
+            className: "admin-channel-model-pricing-cell",
+            render: (_, item) => <ChannelModelCostSummary item={item} />,
+        },
         {
             title: "操作",
-            width: 160,
-            align: "right",
-            fixed: screens.md ? "right" : undefined,
+            className: "admin-channel-model-actions-cell",
             render: (_, item) => (
                 <Space size={4} wrap>
                     <Button size="small" icon={<Pencil className="size-3.5" />} onClick={() => openEditor(item)}>
@@ -342,6 +342,7 @@ export function AllChannelModelsPanel({
                 {groupNames.map((group) => (
                     <Button
                         key={group}
+                        className="admin-channel-model-group-button"
                         size="small"
                         type={groupFilter === group ? "primary" : "default"}
                         onClick={() => {
@@ -432,7 +433,8 @@ export function AllChannelModelsPanel({
                     </AdminBatchBar>
                 }
                 table={{
-                    className: "app-data-table",
+                    className: "app-data-table admin-channel-model-table",
+                    components: channelModelTableComponents,
                     rowKey: "id",
                     size: "small",
                     loading,
@@ -445,11 +447,9 @@ export function AllChannelModelsPanel({
                             setSelectedIds(next.slice(0, 100));
                         },
                     },
-                    tableLayout: "fixed",
                     columns,
                     dataSource: paged,
                     pagination: false,
-                    scroll: { x: 1440 },
                     onRow: (item) => ({
                         draggable: true,
                         onDragStart: (event) => startDrag(event, item),
