@@ -8,15 +8,15 @@ export function ChannelModelIdentity({ item }: { item: ChannelModel }) {
     const name = item.displayName || item.modelKey;
     const identifiers = [name !== item.modelKey && item.modelKey, item.providerModelKey && item.providerModelKey !== item.modelKey && `上游 ${item.providerModelKey}`, item.channelLabel && `渠道展示名 ${item.channelLabel}`].filter(Boolean).join(" · ");
     return (
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-start gap-2">
             <span className="admin-channel-model-icon">
                 <ModelIcon model={item.modelKey} icon={item.icon} />
             </span>
             <AdminRecordCell
                 primary={
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <AdminFieldTag>{capabilityNames[item.capability]}</AdminFieldTag>
-                        <span className="truncate" title={name}>
+                        <span className="min-w-0" title={name}>
                             {name}
                         </span>
                     </span>
