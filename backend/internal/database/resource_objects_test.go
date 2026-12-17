@@ -15,6 +15,11 @@ func TestResourceObjectsMigrationQueriesEachStorageLocationOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(&model.Resource{}, &model.StorageLocation{}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +64,11 @@ func TestResourceObjectsMigrationMapsPlatformWithoutMovingFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(&model.Resource{}, &model.StorageLocation{}, &model.ResourceOffloadJob{}); err != nil {
 		t.Fatal(err)
 	}
