@@ -79,6 +79,7 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "onS
     referenceTargetType?: CanvasNodeTypeId;
     activeDropReferenceId?: string | null;
     onReferenceFilesDrop?: (reference: CanvasResourceReference, files: File[]) => void;
+    onReferenceFilesPaste?: (files: File[]) => void;
     autoLinkEnabled?: boolean;
     mentionMenuLabels?: { connected?: string; search?: string };
 };
@@ -111,6 +112,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         referenceTargetType,
         activeDropReferenceId,
         onReferenceFilesDrop,
+        onReferenceFilesPaste,
         autoLinkEnabled = false,
         mentionMenuLabels,
         actionsRef,
@@ -513,7 +515,14 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         return referenceId ? activeReferences.find((reference) => reference.id === referenceId) : undefined;
     };
 
-    const imageFilesFromTransfer = (event: DragEvent<HTMLDivElement>) => Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith("image/"));
+    const imageFilesFromTransfer = (transfer: DataTransfer) => {
+        const files = Array.from(transfer.files).filter((file) => file.type.startsWith("image/"));
+        if (files.length) return files;
+        return Array.from(transfer.items)
+            .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+            .map((item) => item.getAsFile())
+            .filter((file): file is File => file !== null);
+    };
 
     const mergedStyle = {
         ...(style || {}),
@@ -588,6 +597,12 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                         props.onCompositionEnd?.(event as unknown as React.CompositionEvent<HTMLTextAreaElement>);
                     }}
                     onPaste={(event: ClipboardEvent<HTMLDivElement>) => {
+                        const files = imageFilesFromTransfer(event.clipboardData);
+                        if (!readOnly && onReferenceFilesPaste && files.length) {
+                            event.preventDefault();
+                            onReferenceFilesPaste(files);
+                            return;
+                        }
                         event.preventDefault();
                         replaceEditableSelection(event.clipboardData.getData("text/plain"));
                     }}
@@ -629,7 +644,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                             return;
                         }
                         const reference = referenceForDropTarget(event.target);
-                        const files = imageFilesFromTransfer(event);
+                        const files = imageFilesFromTransfer(event.dataTransfer);
                         setNativeDropReferenceId(null);
                         if (onReferenceFilesDrop && reference?.kind === "image" && files.length) {
                             event.preventDefault();
@@ -745,6 +760,13 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                     }
                     syncMention(next, event.target.selectionStart);
                     reportContentSize(event.currentTarget);
+                }}
+                onPaste={(event) => {
+                    if (readOnly || !onReferenceFilesPaste) return;
+                    const files = imageFilesFromTransfer(event.clipboardData);
+                    if (!files.length) return;
+                    event.preventDefault();
+                    onReferenceFilesPaste(files);
                 }}
                 onCompositionStart={(event) => {
                     composingRef.current = true;
