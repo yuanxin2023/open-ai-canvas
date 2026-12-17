@@ -34,7 +34,25 @@ function RequestCell({ log, onDetail }: { log: ApiCallLog; onDetail: (id: string
 
 function UserCell({ log }: { log: ApiCallLog }) {
     const actor = log.userDisplayName || log.userAccount || "未知用户";
-    return <AdminRecordCell primary={<strong title={[actor, log.userAccount, log.userRemark].filter(Boolean).join(" · ")}>{actor}</strong>} secondary={log.userAccount && log.userAccount !== actor ? `@${log.userAccount}` : undefined} />;
+    const account = log.userAccount && log.userAccount !== actor ? `@${log.userAccount}` : undefined;
+    const remark = log.userRemark?.trim();
+    return (
+        <div className="admin-log-stack">
+            <strong className="admin-record-primary" title={actor}>
+                {actor}
+            </strong>
+            {account && (
+                <span className="admin-record-secondary" title={account}>
+                    {account}
+                </span>
+            )}
+            {remark && (
+                <span className="admin-record-secondary" title={remark}>
+                    {remark}
+                </span>
+            )}
+        </div>
+    );
 }
 
 function ExecutionCell({ log }: { log: ApiCallLog }) {
