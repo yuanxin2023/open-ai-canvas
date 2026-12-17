@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Input, Skeleton } from "antd";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { KeyRound, Mail, Shield, Smartphone, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
@@ -173,30 +174,20 @@ export function AccountSecurityPanel({ onBusyChange }: { onBusyChange: (busy: bo
             </Callout>
         );
 
+    const canBindPhone = profile.smsBindingAvailable && profile.hasPassword;
     return (
-        <div className="space-y-6">
-            <h3 className="text-base font-semibold">账号安全</h3>
-            {profile.wechatEnabled || profile.wechatBound ? (
-                <Callout
-                    title="微信账号"
-                    action={
-                        !profile.wechatBound ? (
-                            <Button disabled={busy || !profile.wechatEnabled} onClick={() => window.location.assign(profileWechatURL("bind"))}>
-                                绑定微信
-                            </Button>
-                        ) : undefined
-                    }
-                >
-                    {profile.wechatBound ? "已绑定微信，可用于登录和身份验证。" : "绑定微信后可使用微信登录。"}
-                </Callout>
-            ) : null}
+        <div className="settings-security">
             {profile.hasPassword ? (
-                <div>
-                    <label htmlFor="security-current-password" className="mb-2 block text-sm">
-                        当前密码（安全操作验证）
-                    </label>
+                <section className="settings-security-card settings-security-identity" aria-labelledby="security-identity-title">
+                    <SecurityHeading id="security-identity-title" icon={Shield} title="验证当前身份">
+                        <p id="security-identity-help">修改密码或更换邮箱前，请输入当前密码。</p>
+                    </SecurityHeading>
                     <Input.Password
                         id="security-current-password"
+                        aria-label="当前密码"
+                        aria-describedby="security-identity-help"
+                        placeholder="当前密码"
+                        size="large"
                         value={currentPassword}
                         autoComplete="current-password"
                         disabled={busy}
@@ -207,10 +198,12 @@ export function AccountSecurityPanel({ onBusyChange }: { onBusyChange: (busy: bo
                             setPhone({ ...emptyVerification });
                         }}
                     />
-                </div>
+                </section>
             ) : (
                 <Callout
+                    className="settings-security-callout"
                     tone={reauthReady ? "success" : "info"}
+                    icon={reauthReady ? undefined : Shield}
                     title="验证当前身份"
                     action={
                         profile.wechatEnabled && profile.wechatBound ? (
@@ -231,76 +224,127 @@ export function AccountSecurityPanel({ onBusyChange }: { onBusyChange: (busy: bo
                           : "当前账号未设置密码，且第三方身份验证不可用，请联系管理员。"}
                 </Callout>
             )}
-            <form className="space-y-4 border-t border-[var(--user-border)] pt-5" onSubmit={savePassword}>
-                <h4 className="font-medium">{profile.hasPassword ? "修改登录密码" : "设置登录密码"}</h4>
-                <p className="text-sm text-[var(--user-ink-muted)]">更新后保留当前登录，其他设备需要重新登录。</p>
-                <label className="block space-y-2">
-                    <span className="text-sm">新密码</span>
-                    <Input.Password value={newPassword} autoComplete="new-password" disabled={busy} onChange={(event) => setNewPassword(event.target.value)} required />
-                </label>
-                <label className="block space-y-2">
-                    <span className="text-sm">确认新密码</span>
-                    <Input.Password value={confirmPassword} autoComplete="new-password" disabled={busy} onChange={(event) => setConfirmPassword(event.target.value)} required />
-                </label>
-                <Button type="primary" htmlType="submit" loading={pending === "password"} disabled={busy || !identityReady || !newPassword || !confirmPassword}>
-                    保存密码
-                </Button>
-            </form>
-            <form className="space-y-4 border-t border-[var(--user-border)] pt-5" onSubmit={saveEmail}>
-                <h4 className="font-medium">安全邮箱 · {profile.user.email || "未绑定"}</h4>
-                <p className="text-sm text-[var(--user-ink-muted)]">更换成功后，所有设备需要重新登录。</p>
-                {profile.emailEnabled ? (
-                    <>
-                        <label className="block space-y-2">
-                            <span className="text-sm">新邮箱</span>
-                            <Input
-                                type="email"
-                                value={email}
-                                disabled={busy}
-                                onChange={(event) => {
-                                    setEmail(event.target.value);
-                                    setEmailTicket(null);
-                                    setEmailCode("");
-                                }}
-                                autoComplete="email"
-                                required
-                            />
-                        </label>
-                        <div className="flex items-end gap-2">
-                            <label className="block min-w-0 flex-1 space-y-2">
-                                <span className="text-sm">邮箱验证码</span>
-                                <Input value={emailCode} disabled={busy} onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, "").slice(0, 6))} autoComplete="one-time-code" inputMode="numeric" required />
-                            </label>
-                            <Button loading={pending === "email-code"} disabled={busy || !identityReady || !email.trim() || retrySeconds > 0} onClick={() => void sendEmailCode()}>
-                                {retrySeconds ? `${retrySeconds} 秒后重发` : "获取验证码"}
-                            </Button>
-                        </div>
-                        <Button type="primary" htmlType="submit" loading={pending === "email"} disabled={busy || !identityReady || !ticketReady || emailCode.length !== 6}>
-                            更换邮箱
-                        </Button>
-                    </>
-                ) : (
-                    <p className="text-sm text-[var(--user-ink-muted)]">邮件服务暂不可用，请联系管理员。</p>
-                )}
-            </form>
-            <form className="space-y-4 border-t border-[var(--user-border)] pt-5" onSubmit={savePhone}>
-                <h4 className="font-medium">验证手机 · {profile.user.phone || "未绑定"}</h4>
-                {profile.smsBindingAvailable && profile.hasPassword ? (
-                    <>
-                        <VerificationFields purpose="bind" method="sms" value={phone} onChange={setPhone} password={currentPassword} disabled={busy} />
-                        <Button type="primary" htmlType="submit" loading={pending === "phone"} disabled={busy || !phone.ticket || phone.smsCode.length !== 6}>
-                            验证并绑定手机
-                        </Button>
-                    </>
-                ) : (
-                    <p className="text-sm text-[var(--user-ink-muted)]">{!profile.hasPassword ? "请先设置登录密码，再验证手机。" : "手机绑定暂未启用。"}</p>
-                )}
-            </form>
             {error ? (
                 <Callout tone="error" role="alert">
                     {error}
                 </Callout>
             ) : null}
+            <div className="settings-security-grid">
+                <form className="settings-security-card settings-security-form" aria-labelledby="security-password-title" onSubmit={savePassword}>
+                    <SecurityHeading id="security-password-title" icon={KeyRound} title={profile.hasPassword ? "修改登录密码" : "设置登录密码"}>
+                        <p>更新后保留当前登录，其他设备需要重新登录。</p>
+                    </SecurityHeading>
+                    <div className="settings-security-fields">
+                        <label className="settings-security-field">
+                            <span>新密码</span>
+                            <Input.Password size="large" value={newPassword} autoComplete="new-password" disabled={busy} onChange={(event) => setNewPassword(event.target.value)} required />
+                        </label>
+                        <label className="settings-security-field">
+                            <span>确认新密码</span>
+                            <Input.Password size="large" value={confirmPassword} autoComplete="new-password" disabled={busy} onChange={(event) => setConfirmPassword(event.target.value)} required />
+                        </label>
+                    </div>
+                    <Button className="settings-security-submit" type="primary" htmlType="submit" loading={pending === "password"} disabled={busy || !identityReady || !newPassword || !confirmPassword}>
+                        保存密码
+                    </Button>
+                </form>
+                <form className="settings-security-card settings-security-form" aria-labelledby="security-email-title" onSubmit={saveEmail}>
+                    <SecurityHeading id="security-email-title" icon={Mail} title="安全邮箱">
+                        <p>当前邮箱 · {profile.user.email || "未绑定"}</p>
+                        <p>更换成功后，所有设备需要重新登录。</p>
+                    </SecurityHeading>
+                    {profile.emailEnabled ? (
+                        <div className="settings-security-fields">
+                            <label className="settings-security-field">
+                                <span>新邮箱</span>
+                                <Input
+                                    type="email"
+                                    size="large"
+                                    value={email}
+                                    disabled={busy}
+                                    onChange={(event) => {
+                                        setEmail(event.target.value);
+                                        setEmailTicket(null);
+                                        setEmailCode("");
+                                    }}
+                                    autoComplete="email"
+                                    required
+                                />
+                            </label>
+                            <div className="settings-security-field">
+                                <label htmlFor="security-email-code">邮箱验证码</label>
+                                <div className="settings-security-code-row">
+                                    <Input
+                                        id="security-email-code"
+                                        size="large"
+                                        value={emailCode}
+                                        disabled={busy}
+                                        onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                                        autoComplete="one-time-code"
+                                        inputMode="numeric"
+                                        required
+                                    />
+                                    <Button size="large" loading={pending === "email-code"} disabled={busy || !identityReady || !email.trim() || retrySeconds > 0} onClick={() => void sendEmailCode()}>
+                                        {retrySeconds ? `${retrySeconds} 秒后重发` : "获取验证码"}
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <p className="settings-security-note">邮件服务暂不可用，请联系管理员。</p>
+                    )}
+                    {profile.emailEnabled && (
+                        <Button className="settings-security-submit" type="primary" htmlType="submit" loading={pending === "email"} disabled={busy || !identityReady || !ticketReady || emailCode.length !== 6}>
+                            更换邮箱
+                        </Button>
+                    )}
+                </form>
+            </div>
+            <section className="settings-security-card settings-security-phone" aria-labelledby="security-phone-title">
+                <div className="settings-security-phone-row">
+                    <div className="settings-security-phone-label">
+                        <Smartphone className="settings-security-icon" aria-hidden="true" />
+                        <h3 id="security-phone-title">验证手机</h3>
+                        <span className="settings-security-phone-status">{profile.user.phone || "未绑定"}</span>
+                    </div>
+                    {!canBindPhone && <p className="settings-security-note">{!profile.hasPassword ? "请先设置登录密码，再验证手机。" : "手机绑定暂未启用。"}</p>}
+                </div>
+                {canBindPhone && (
+                    <form className="settings-security-form settings-security-phone-form" aria-labelledby="security-phone-title" onSubmit={savePhone}>
+                        <VerificationFields purpose="bind" method="sms" value={phone} onChange={setPhone} password={currentPassword} disabled={busy} />
+                        <Button className="settings-security-submit" type="primary" htmlType="submit" loading={pending === "phone"} disabled={busy || !phone.ticket || phone.smsCode.length !== 6}>
+                            验证并绑定手机
+                        </Button>
+                    </form>
+                )}
+            </section>
+            {profile.wechatEnabled || profile.wechatBound ? (
+                <Callout
+                    className="settings-security-callout"
+                    title="微信账号"
+                    action={
+                        !profile.wechatBound ? (
+                            <Button disabled={busy || !profile.wechatEnabled} onClick={() => window.location.assign(profileWechatURL("bind"))}>
+                                绑定微信
+                            </Button>
+                        ) : undefined
+                    }
+                >
+                    {profile.wechatBound ? "已绑定微信，可用于登录和身份验证。" : "绑定微信后可使用微信登录。"}
+                </Callout>
+            ) : null}
+        </div>
+    );
+}
+
+function SecurityHeading({ id, icon: Icon, title, children }: { id: string; icon: LucideIcon; title: string; children: ReactNode }) {
+    return (
+        <div className="settings-security-heading">
+            <Icon className="settings-security-icon" aria-hidden="true" />
+            <div className="min-w-0">
+                <h3 id={id}>{title}</h3>
+                <div className="settings-security-note">{children}</div>
+            </div>
         </div>
     );
 }

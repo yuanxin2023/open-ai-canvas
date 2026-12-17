@@ -171,13 +171,13 @@ export default function SettingsPage() {
         ),
         security: (
             <SettingsPane>
-                <div className="settings-pane-header">
-                    <div className="min-w-0">
-                        <h2>{translate("local.ui.security")}</h2>
-                        <p>{translate("local.ui.verifyIdentity")}</p>
-                    </div>
-                </div>
-                <div className="settings-section">
+                <div className="settings-security-pane">
+                    <header className="settings-pane-header">
+                        <div className="min-w-0">
+                            <h2>{translate("local.ui.security")}</h2>
+                            <p>{translate("local.ui.securityDescription")}</p>
+                        </div>
+                    </header>
                     <AccountSecurityPanel key={userId} onBusyChange={setAccountBusy} />
                 </div>
             </SettingsPane>

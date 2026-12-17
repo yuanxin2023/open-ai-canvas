@@ -58,6 +58,14 @@ describe("请求明细完整列表", () => {
         expect(render("request", { requestKind: "poll" })).toContain("状态查询");
     });
 
+    test("用户备注显示在用户名信息下方，空备注不占行", () => {
+        const html = render("user", { userDisplayName: "小王", userAccount: "king", userRemark: "项目联系人" });
+        expect(html).toContain('>@king</span><span class="admin-record-secondary" title="项目联系人">项目联系人</span>');
+        const accountOnly = render("user", { userAccount: "king", userRemark: "项目联系人" });
+        expect(accountOnly).toContain('>king</strong><span class="admin-record-secondary" title="项目联系人">项目联系人</span>');
+        expect(render("user", { userAccount: "king", userRemark: " " })).not.toContain("admin-record-secondary");
+    });
+
     test("成功不重复交付文案，处理中不提前宣称产出，保存异常仍明确", () => {
         expect(render("result", { mediaStage: "completed" })).toContain("生成 1 张图片");
         const processing = render("result", { providerStatus: "processing" });

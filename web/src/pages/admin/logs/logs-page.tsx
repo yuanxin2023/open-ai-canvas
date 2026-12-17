@@ -473,27 +473,6 @@ export default function LogsPage() {
     );
 }
 
-function LogUserCell({ log }: { log: ApiCallLog }) {
-    const label = log.userDisplayName || log.userAccount || "未知用户";
-    return (
-        <div className="min-w-0">
-            <div className="truncate font-medium text-foreground/85" title={label}>
-                {label}
-            </div>
-            {log.userAccount && log.userAccount !== label ? (
-                <div className="truncate text-xs text-foreground/45" title={`@${log.userAccount}`}>
-                    @{log.userAccount}
-                </div>
-            ) : null}
-            {log.userRemark ? (
-                <div className="truncate text-xs text-foreground/55" title={log.userRemark}>
-                    备注：{log.userRemark}
-                </div>
-            ) : null}
-        </div>
-    );
-}
-
 function positiveInt(value: string | null, fallback: number) {
     const parsed = Number(value);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
