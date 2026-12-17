@@ -301,7 +301,7 @@ func TestMigrateSchemaSupportsLocalAndUpstreamPost23Lineages(t *testing.T) {
 			if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
 				t.Fatalf("status = %+v, err = %v", status, err)
 			}
-			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, 149: "channel_catalog_model_identity", 150: "retire_curated_inspirations", 151: "wallet_available_balance_snapshot", CurrentSchemaVersion: "wallet_settled_balance_snapshot"} {
+			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, 149: "channel_catalog_model_identity", 150: "retire_curated_inspirations", 155: "database_backup_jobs", 156: "wallet_available_balance_snapshot", CurrentSchemaVersion: "wallet_settled_balance_snapshot"} {
 				var record schemaMigration
 				if err := db.First(&record, "version = ?", version).Error; err != nil {
 					t.Fatal(err)

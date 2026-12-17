@@ -13,6 +13,288 @@
     letter-spacing: var(--ls-caps, 0.04em);
 }
 
+.settings-security-pane,
+.settings-profile-pane {
+    container: account-settings / inline-size;
+    max-inline-size: 66rem;
+    margin-inline: auto;
+    color: var(--user-ink);
+}
+
+:is(.settings-security-pane, .settings-profile-pane) .settings-pane-header h2 {
+    font-size: var(--fs-title);
+}
+
+.settings-security,
+.settings-security-grid,
+.settings-security-fields {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.settings-security-card,
+.settings-profile-card {
+    min-inline-size: 0;
+    padding: var(--space-4);
+    border: var(--stroke-1) solid var(--user-border);
+    border-radius: var(--user-radius-card);
+    background: var(--user-surface-raised);
+}
+
+.settings-security-identity {
+    display: grid;
+    align-items: center;
+    gap: var(--space-4);
+    background: var(--user-surface-muted);
+}
+
+.settings-security-heading {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+}
+
+:is(.settings-security, .settings-profile-grid) h3 {
+    margin: 0;
+    font-size: var(--fs-heading);
+    font-weight: 600;
+    line-height: var(--lh-heading);
+}
+
+.settings-security-icon {
+    flex: none;
+    inline-size: var(--space-5);
+    block-size: var(--space-5);
+    color: var(--user-ink-muted);
+}
+
+.settings-security-note,
+.settings-profile-note {
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+}
+
+.settings-security-heading .settings-security-note {
+    margin-block-start: var(--space-1);
+}
+
+.settings-security-note p,
+p.settings-security-note,
+.settings-profile-note {
+    margin: 0;
+}
+
+.settings-security-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.settings-security-field {
+    display: grid;
+    min-inline-size: 0;
+    gap: var(--space-1);
+    font-size: var(--fs-body);
+}
+
+.settings-security-code-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+    font-variant-numeric: tabular-nums;
+}
+
+@layer utilities {
+    .settings-page :is(.settings-security, .settings-profile-editor) .ant-input-affix-wrapper > .ant-input {
+        min-block-size: 0;
+        background: transparent !important;
+    }
+}
+
+.settings-security-submit {
+    align-self: flex-start;
+    margin-block-start: auto;
+}
+
+.settings-security-phone-row,
+.settings-security-phone-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.settings-security-phone-row {
+    justify-content: space-between;
+}
+
+.settings-security-phone-status {
+    padding: var(--space-half) var(--space-2);
+    border-radius: var(--user-radius-button);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+
+.settings-security-phone-form {
+    max-inline-size: 32rem;
+    margin-block-start: var(--space-4);
+}
+
+.settings-security-callout {
+    flex-wrap: wrap;
+}
+
+.settings-security-callout > :nth-child(2) {
+    min-inline-size: min(12rem, 100% - var(--space-6));
+}
+
+.settings-profile-grid,
+.settings-profile-editor,
+.settings-profile-avatar-details {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.settings-profile-identity {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.settings-profile-avatar-details {
+    gap: var(--space-2);
+}
+
+.settings-profile-identity-name,
+.settings-profile-avatar-actions,
+.settings-profile-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.settings-profile-identity-name strong {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--fs-body);
+}
+
+.settings-profile-role {
+    padding: var(--space-half) var(--space-2);
+    border-radius: var(--user-radius-button);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+
+.settings-profile-presets {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(4.5rem, 100%), 1fr));
+    gap: var(--space-2);
+}
+
+.settings-profile-field,
+.settings-profile-footer {
+    padding-block-start: var(--space-4);
+    border-block-start: var(--stroke-1) solid var(--user-border);
+}
+
+.settings-profile-field {
+    display: grid;
+    gap: var(--space-2);
+    font-size: var(--fs-body);
+}
+
+.settings-profile-field label {
+    font-weight: 500;
+}
+
+.settings-profile-note[data-invalid="true"] {
+    color: var(--status-error);
+}
+
+.settings-profile-footer {
+    justify-content: flex-end;
+}
+
+.settings-profile-account {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+}
+
+.settings-profile-facts {
+    margin: 0;
+    font-size: var(--fs-body);
+}
+
+.settings-profile-facts > div {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    align-items: center;
+    min-block-size: var(--space-12);
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    border-block-end: var(--stroke-1) solid var(--user-border);
+}
+
+.settings-profile-facts dt {
+    color: var(--user-ink-muted);
+}
+
+.settings-profile-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.settings-profile-id {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.settings-profile-id > button {
+    flex: none;
+}
+
+@container account-settings (min-width: 48rem) {
+    .settings-security-card,
+    .settings-profile-card {
+        padding: var(--space-5);
+    }
+
+    .settings-profile-grid {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+
+    .settings-security-identity {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+    }
+
+    .settings-security-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @supports (grid-template-rows: subgrid) {
+        .settings-security-grid > .settings-security-form {
+            display: grid;
+            grid-row: span 3;
+            grid-template-rows: subgrid;
+        }
+
+        .settings-security-grid .settings-security-submit {
+            justify-self: start;
+            align-self: end;
+        }
+    }
+}
+
 .settings-credit-ledger {
     max-inline-size: 76rem;
     margin-inline: auto;

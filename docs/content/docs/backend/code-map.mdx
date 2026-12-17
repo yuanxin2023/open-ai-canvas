@@ -11,6 +11,11 @@ description: 从产品功能快速定位主要代码入口
 - 发放、消费分配及过期：`app/credit_policy.go`、`repository/checkin.go`、`repository/checkin_expiration.go`、`repository/finance_billing_pools.go`、`app/redeem_expiration_worker.go`（以上路径位于 `backend/internal/`）。
 - 附属迁移第 8 项：`backend/internal/database/migration_checkin_expiration.go`；商品与会员卡页面、钱包流水位于对应 `web/src/pages/admin/` 和 `web/src/components/layout/`。
 
+## Prompt Hubs 原生图片插件
+
+- 协议与使用说明：`plugin-packages/prompt-hubs-gpt-image-native/manifest.json`、`README.md`、`docs/interface.md`；独立包 `plugin-packages/prompt-hubs-gpt-image-native.yingce-plugin`。不依赖新增宿主协议分支。
+- 离线回归：`backend/internal/protocol/prompt_hubs_native_test.go`，覆盖包与源码一致性、旧宿主不支持的表达式依赖检测、原生模型参数、JSON 参考图、格式限制、异步状态、Base64 格式恢复和本地模拟 HTTP 生命周期。沿用 `internal/protocol` 声明式执行器、宿主资源校验及分离任务调度。
+
 ## v1.8.1 整合新增入口
 
 - 技能后台由 `app/admin_skills.go` 进入 `internal/skills`，使用官方管理合同和本站细分权限。
@@ -43,6 +48,14 @@ description: 从产品功能快速定位主要代码入口
 - 持久化与审计事务：`repository/user_resource_quota.go`；写入和并发预留：`app/upload_quota.go`、`storage_quota.go`；回收站：`resource_deletion_worker.go`。统计继续使用 `repository.UserStorageUsage` 与 `UserStoredFileBytes`。
 
 
+
+## 画布双模式迁移
+
+- `internal/canvastransfer/`：统一清单、依赖闭包、敏感信息清理、身份重写、ZIP 校验与画布合并。
+- `internal/app/canvas_transfer_*.go`：权威快照、领取凭证、会话恢复、文件上传、原子提交及取消；`handler/canvas_transfer.go` 注册个人与团队空间接口，service 保持别名出口。
+- `internal/repository/resource_object.go`、`resource_transfer.go`、`database/resource_objects.go`：平台对象映射、账号副本、保留引用和回收竞争保护；Schema 122、123 登记对象与迁移会话。
+- `web/src/services/canvas-transfer.ts`、`canvas-transfer-drawings.ts`：包识别、旧 ZIP 转换、绘图附件、上传恢复及真实服务端写入；`components/canvas/canvas-transfer-dialogs.tsx` 提供列表和编辑器统一入口。
+- `web/src/lib/canvas/canvas-transfer-history.ts`：合并导入的节点、导演戏段和时间线撤销分组，保留已登记资产。
 
 ## 音频节点本机分离
 
@@ -209,6 +222,7 @@ description: 从产品功能快速定位主要代码入口
 - 后台编辑：`web/src/pages/admin/settings/components/update-announcement-editor.tsx`；版本、排序与草稿校验：`web/src/lib/update-announcement.ts`。
 - 统一入口与弹窗：`web/src/components/layout/app-changelog-modal.tsx`、`app-changelog-dialog.tsx`；图文视频展示：`update-announcement-content.tsx`。
 - 服务端持久化、校验、公开投影及媒体访问：`backend/internal/app/appearance_updates.go` 与 `appearance.go`；HTTP 边界：`backend/internal/handler/appearance.go`。
+- 首页 SEO 与图标：`backend/internal/handler/site_index.go` 渲染 `/` 与 `/index.html`（替换 `web/index.html` 的 `site-metadata` 标记块）并输出 `/brand-icon`；`handler/site_metadata.go` 生成 `robots.txt` / `sitemap.xml`。静态模板与内置图标在 `web/index.html`、`web/public/favicon*`、`web/public/apple-touch-icon.png`，nginx 代理与静态回落在 `nginx.conf`。
 
 ## 画布 Agent 界面与底部工具条
 

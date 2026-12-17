@@ -15,7 +15,7 @@ import { capabilityText, logBillingLabel, logStatus, requestKindText, videoRecov
 type LogColumn = ColumnType<ApiCallLog>;
 
 const missing = <span className="admin-log-missing">—</span>;
-const imageOperations: Record<string, string> = { text_to_image: "文生图", image_to_image: "图生图" };
+const imageOperations: Record<string, string> = { text_to_image: "文生图", image_to_image: "图生图", layered_generation: "分层生成", layer_decomposition: "拆分已有图" };
 
 function RequestCell({ log, onDetail }: { log: ApiCallLog; onDetail: (id: string) => void }) {
     const operation = log.operation || "";
@@ -34,7 +34,25 @@ function RequestCell({ log, onDetail }: { log: ApiCallLog; onDetail: (id: string
 
 function UserCell({ log }: { log: ApiCallLog }) {
     const actor = log.userDisplayName || log.userAccount || "未知用户";
-    return <AdminRecordCell primary={<strong title={[actor, log.userAccount, log.userRemark].filter(Boolean).join(" · ")}>{actor}</strong>} secondary={log.userAccount && log.userAccount !== actor ? `@${log.userAccount}` : undefined} />;
+    const account = log.userAccount && log.userAccount !== actor ? `@${log.userAccount}` : undefined;
+    const remark = log.userRemark?.trim();
+    return (
+        <div className="admin-log-stack">
+            <strong className="admin-record-primary" title={actor}>
+                {actor}
+            </strong>
+            {account && (
+                <span className="admin-record-secondary" title={account}>
+                    {account}
+                </span>
+            )}
+            {remark && (
+                <span className="admin-record-secondary" title={remark}>
+                    {remark}
+                </span>
+            )}
+        </div>
+    );
 }
 
 function ExecutionCell({ log }: { log: ApiCallLog }) {

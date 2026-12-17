@@ -97,7 +97,7 @@ func (s *Service) cleanupAdminResourceDocuments(repo *repository.Repository, res
 				impact.Assets++
 				entries = append(entries, model.UserDataCleanupEntry{Kind: "asset", EntityID: asset.ID, Action: "delete"})
 				if apply {
-					if err := repo.DeleteAssetsAndResources(userID, []string{asset.ID}, nil, nil, true); err != nil {
+					if err := repo.DeleteAssetAndResources(userID, asset.ID, nil, nil, true); err != nil {
 						return impact, err
 					}
 				}

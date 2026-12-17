@@ -272,8 +272,11 @@ func TestGenerationSnapshotProtectsResourcesUntilLogDeletionAndCountsQuota(t *te
 	if err := s.deleteUserAssetWithResources("owner", asset.ID, false); err == nil || !strings.Contains(err.Error(), repository.APICallLogResourceReferenceKind) {
 		t.Fatalf("protected delete=%v", err)
 	}
-	if err := s.deleteUserAssetWithResources("owner", asset.ID, true); err == nil || !strings.Contains(err.Error(), repository.APICallLogResourceReferenceKind) {
-		t.Fatalf("purge must preserve request-log evidence: %v", err)
+	if err := s.deleteUserAssetWithResources("owner", asset.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&asset, "id = ?", asset.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("purge did not remove asset: %v", err)
 	}
 	if _, err := s.repo.Resource(r.ID); err != nil {
 		t.Fatal("forced asset deletion removed snapshot original", err)
@@ -281,7 +284,7 @@ func TestGenerationSnapshotProtectsResourcesUntilLogDeletionAndCountsQuota(t *te
 	if err := db.Delete(&model.ApiCallLog{}, "id = ?", log.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := s.deleteUserAssetWithResources("owner", asset.ID, true); err != nil {
+	if err := s.cleanupDetachedUserResources("owner", []model.Resource{r}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.repo.Resource(r.ID); !errors.Is(err, gorm.ErrRecordNotFound) {

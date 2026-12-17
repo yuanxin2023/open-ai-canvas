@@ -7,9 +7,10 @@ test("initial HTML exposes crawlable default metadata before the public appearan
     const [html, mainSource] = await Promise.all([Bun.file(new URL("../index.html", import.meta.url)).text(), Bun.file(new URL("../src/main.tsx", import.meta.url)).text()]);
 
     expect(html).not.toContain("AI 创作工作台");
-    expect(html).toContain("<title>正在加载</title>");
+    expect(html).toContain("<title>AI 影视创作</title>");
     expect(html).not.toContain("影策");
     expect(html).toContain('<meta name="robots" content="index,follow" />');
+    expect(html).toContain('<link rel="canonical" href="/" vite-ignore />');
     expect(html).toContain('<link rel="sitemap" type="application/xml" href="/sitemap.xml" />');
     expect(mainSource).toContain("bootstrapAppearance()");
     expect(mainSource).toContain('import("./application")');

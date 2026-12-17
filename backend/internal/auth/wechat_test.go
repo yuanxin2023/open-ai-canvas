@@ -147,7 +147,7 @@ func TestWechatRegistrationIsAtomicAndExistingIdentitySurvivesClosedRegistration
 	}
 	var delivered string
 	s.SetMailSender(func(_ EmailSettingValue, _, _, body string) error { delivered = codeFromEmailBody(body); return nil })
-	if err := s.SendRegistrationEmailCode("creator@example.com"); err != nil {
+	if err := s.SendRegistrationEmailCode(EmailCodeRequest{Email: "creator@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{AcceptedTerms: true, Email: "creator@example.com", EmailCode: delivered})
@@ -191,7 +191,7 @@ func TestWechatRegistrationRequiresVerificationAndRollsBackIdentityConflicts(t *
 	}
 	var delivered string
 	s.SetMailSender(func(_ EmailSettingValue, _, _, body string) error { delivered = codeFromEmailBody(body); return nil })
-	if err := s.SendRegistrationEmailCode("creator@example.com"); err != nil {
+	if err := s.SendRegistrationEmailCode(EmailCodeRequest{Email: "creator@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&model.UserIdentity{ID: "conflict", UserID: admin.ID, Provider: "wechat", Subject: "wx1234567890123456:openid-verified"}).Error; err != nil {

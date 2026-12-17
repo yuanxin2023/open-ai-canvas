@@ -13,7 +13,7 @@ import { UserAvatar } from "./user-avatar";
 import { UserGroupAvatarRing, UserGroupBadge } from "./user-group-badge";
 import "./workspace-account-card.css";
 
-/** 顶部账户卡片集中展示余额、文件容量和账户操作。 */
+/** 同一账户卡片用于顶部和侧栏；余额与退出均复用真实服务。 */
 export function WorkspaceAccountCard({ onWallet, onNavigate }: { onWallet: () => void; onNavigate: () => void }) {
     const user = useUserStore((state) => state.user);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);

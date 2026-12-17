@@ -3,6 +3,10 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <!-- 这一段由后端按后台「站点及外观」渲染后替换（见 backend/internal/handler/site_index.go）。
+             搜索引擎爬虫不执行前端 JS，所以标题、描述、OG、canonical 和图标必须出现在静态 HTML 里；
+             块内保留内置默认值，用于后端不可用或直接预览 dist 时的降级。 -->
+        <!--site-metadata:start-->
         <meta name="description" content="AI 影视与短剧创作工作台" />
         <meta name="robots" content="index,follow" />
         <meta property="og:type" content="website" />
@@ -12,11 +16,11 @@
         <meta name="twitter:card" content="summary" />
         <meta name="twitter:title" content="AI 影视创作" />
         <meta name="twitter:description" content="AI 影视与短剧创作工作台" />
+        <link rel="canonical" href="/" vite-ignore />
         <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
-        <!-- 不写内置品牌资源，favicon 由 use-appearance-store 解析出外观后写入。
-             空 data URL 只是为了不让浏览器去请求 /favicon.ico（那会是一条 404）。 -->
         <link rel="icon" href="data:," />
-        <title>正在加载</title>
+        <title>AI 影视创作</title>
+        <!--site-metadata:end-->
         <style>
             /* Fix layer order before production chunks can register utilities ahead of base. */
             @layer theme, base, components, utilities;

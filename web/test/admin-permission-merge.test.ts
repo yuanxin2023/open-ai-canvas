@@ -31,13 +31,13 @@ describe("merged admin permissions", () => {
         expect(full.permissions).toEqual([]);
     });
 
-    test("landing routes follow the granted module and skip unmounted modules", () => {
+    test("landing routes follow the granted module", () => {
         expect(firstAdminPath({ level: "scoped", permissions: ["admin.users.groups"] })).toBe("/admin/user-groups");
         expect(firstAdminPath({ level: "scoped", permissions: ["admin.ecommerce.config"] })).toBe("/admin/ecommerce/agent");
         expect(firstAdminPath({ level: "scoped", permissions: ["admin.ecommerce.knowledge"] })).toBe("/admin/ecommerce/library");
         expect(firstAdminPath({ level: "scoped", permissions: ["admin.users.feedbacks"] })).toBe("/admin/feedbacks");
         expect(firstAdminPath({ level: "scoped", permissions: ["admin.platform.workbench_tools"] })).toBe("/admin/workbench-tools");
-        expect(firstAdminPath({ level: "scoped", permissions: ["admin.settings.sms"] })).toBe("/");
+        expect(firstAdminPath({ level: "scoped", permissions: ["admin.settings.sms"] })).toBe("/admin/settings/sms");
         expect(firstAdminPath({ level: "scoped", permissions: ["admin.settings.sms", "admin.users.accounts"] })).toBe("/admin/users");
         expect(firstAdminPath({ level: "full", permissions: [] })).toBe("/admin");
     });

@@ -1,5 +1,5 @@
 import { App, Button, Input } from "antd";
-import { CalendarDays, Camera, Check, Copy, IdCard, Mail, Save, Trash2, UserRound } from "lucide-react";
+import { Camera, Check, Copy, Save, Trash2, UserRound } from "lucide-react";
 import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { UserAvatar } from "@/components/layout/user-avatar";
@@ -147,52 +147,59 @@ export function ProfileSettingsPane({ onBusyChange }: { onBusyChange: (busy: boo
     };
 
     return (
-        <div className="text-[var(--user-ink)]">
+        <div className="settings-profile-pane">
             <header className="settings-pane-header">
                 <div className="min-w-0">
                     <h2>个人资料</h2>
                     <p>管理头像和登录用户名，查看账号注册信息。</p>
                 </div>
             </header>
-            <form onSubmit={submit}>
-                <section className="p-5 sm:p-7">
-                    <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                        <UserAvatar user={previewUser} className="size-20 rounded-full bg-[var(--user-surface-muted)] p-1 text-[var(--user-ink-muted)] ring-1 ring-[var(--user-border)] sm:size-24" />
-                        <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="truncate text-base font-semibold">{normalizedUsername || user.username}</h3>
-                                <span className="rounded-full bg-[var(--user-surface-muted)] px-2.5 py-1 text-xs text-[var(--user-ink-muted)]">{user.role === "admin" ? "管理员" : "创作者"}</span>
+            <div className="settings-profile-grid">
+                <form className="settings-profile-card settings-profile-editor" aria-labelledby="profile-editor-title" onSubmit={submit}>
+                    <h3 id="profile-editor-title">公开资料</h3>
+                    <div className="settings-profile-identity">
+                        <UserAvatar user={previewUser} className="size-16 rounded-full bg-[var(--user-surface-muted)] text-[var(--user-ink-muted)]" iconClassName="size-8" />
+                        <div className="settings-profile-avatar-details">
+                            <div className="settings-profile-identity-name">
+                                <strong>{normalizedUsername || user.username}</strong>
+                                <span className="settings-profile-role">{user.role === "admin" ? "管理员" : "创作者"}</span>
                             </div>
-                            <p className="mt-1 truncate text-sm text-[var(--user-ink-muted)]">{user.email || "未绑定邮箱"}</p>
-                            <p className="mt-2 text-xs text-[var(--user-ink-muted)]">支持 JPG、PNG、WebP，文件不超过 2 MB。</p>
-                        </div>
-                        <div className="flex shrink-0 flex-wrap gap-2">
-                            <input ref={inputRef} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void selectAvatar(event)} />
-                            <Button htmlType="button" icon={<Camera className="size-4" />} loading={uploading} disabled={busy} onClick={() => inputRef.current?.click()}>
-                                {avatarResourceId ? "更换头像" : "上传头像"}
-                            </Button>
-                            <Button htmlType="button" icon={<UserRound className="size-4" />} disabled={busy} onClick={() => setShowAvatarPresets((value) => !value)}>
-                                系统头像
-                            </Button>
-                            {avatarResourceId || avatarUrl ? (
+                            <div className="settings-profile-avatar-actions">
+                                <input ref={inputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void selectAvatar(event)} />
+                                <Button htmlType="button" icon={<Camera className="size-4" />} loading={uploading} disabled={busy} onClick={() => inputRef.current?.click()}>
+                                    {avatarResourceId ? "更换头像" : "上传头像"}
+                                </Button>
                                 <Button
                                     htmlType="button"
-                                    danger
-                                    icon={<Trash2 className="size-4" />}
+                                    icon={<UserRound className="size-4" />}
+                                    aria-expanded={showAvatarPresets}
+                                    aria-controls={showAvatarPresets ? "profile-avatar-presets" : undefined}
                                     disabled={busy}
-                                    onClick={() => {
-                                        setAvatarResourceId("");
-                                        setAvatarUrl("");
-                                        setAvatarPreset("person");
-                                    }}
+                                    onClick={() => setShowAvatarPresets((value) => !value)}
                                 >
-                                    移除
+                                    系统头像
                                 </Button>
-                            ) : null}
+                                {avatarResourceId || avatarUrl ? (
+                                    <Button
+                                        htmlType="button"
+                                        danger
+                                        icon={<Trash2 className="size-4" />}
+                                        disabled={busy}
+                                        onClick={() => {
+                                            setAvatarResourceId("");
+                                            setAvatarUrl("");
+                                            setAvatarPreset("person");
+                                        }}
+                                    >
+                                        移除
+                                    </Button>
+                                ) : null}
+                            </div>
+                            <p className="settings-profile-note">支持 JPG、PNG、WebP，文件不超过 2 MB。</p>
                         </div>
                     </div>
                     {showAvatarPresets ? (
-                        <div className="mt-5 grid grid-cols-4 gap-2 sm:grid-cols-8" role="group" aria-label="系统头像">
+                        <div id="profile-avatar-presets" className="settings-profile-presets" role="group" aria-label="系统头像">
                             {DEFAULT_USER_AVATARS.map((preset) => {
                                 const selected = avatarPreset === preset.id || (avatarPreset === null && user.avatarMode === "default" && (user.avatarPreset || "person") === preset.id);
                                 return (
@@ -215,53 +222,50 @@ export function ProfileSettingsPane({ onBusyChange }: { onBusyChange: (busy: boo
                             })}
                         </div>
                     ) : null}
-                </section>
-
-                <section className="border-t border-[var(--user-border)] p-5 sm:p-7">
-                    <h3 className="text-base font-semibold">公开资料</h3>
-                    <label htmlFor="profile-username" className="mt-4 mb-2 block text-sm font-medium">
-                        登录用户名
-                    </label>
-                    <Input
-                        id="profile-username"
-                        disabled={busy}
-                        size="large"
-                        prefix={<UserRound className="size-4 text-[var(--user-ink-soft)]" />}
-                        value={username}
-                        placeholder="输入登录用户名"
-                        showCount={{ formatter: ({ value }) => `${Array.from(value).length}/9` }}
-                        status={usernameError ? "error" : undefined}
-                        onChange={(event) => setUsername(event.target.value)}
-                        autoComplete="username"
-                    />
-                    <p className={`mt-2 text-xs ${usernameError ? "text-red-500" : "text-[var(--user-ink-muted)]"}`}>{usernameError || "用户名为 3–9 位，可使用中文、英文字母和数字；英文字母将自动转为小写。"}</p>
-                </section>
-
-                <section className="border-t border-[var(--user-border)] p-5 sm:p-7">
-                    <h3 className="text-base font-semibold">账户信息</h3>
-                    <p className="mt-1 text-sm text-[var(--user-ink-muted)]">以下信息用于识别账户；联系方式可在账号安全中验证和修改。</p>
-                    <dl className="mt-5 divide-y divide-[var(--user-border)] rounded-xl border border-[var(--user-border)] px-4">
-                        <InfoRow icon={<Mail />} label="邮箱" value={user.email || "未绑定邮箱"} />
-                        <InfoRow icon={<CalendarDays />} label="注册时间" value={registeredAt} />
-                        <div className="flex min-h-14 items-center gap-3 py-3">
-                            <IdCard className="size-4 shrink-0 text-[var(--user-ink-soft)]" />
-                            <dt className="w-20 shrink-0 text-sm text-[var(--user-ink-muted)]">用户 ID</dt>
-                            <dd className="min-w-0 flex-1 break-all text-right text-sm">{user.id}</dd>
-                            <Button type="text" htmlType="button" aria-label="复制用户 ID" icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} onClick={() => void copyUserID()} />
-                        </div>
+                    <div className="settings-profile-field">
+                        <label htmlFor="profile-username">登录用户名</label>
+                        <Input
+                            id="profile-username"
+                            aria-describedby="profile-username-help"
+                            aria-invalid={usernameError ? true : undefined}
+                            disabled={busy}
+                            size="large"
+                            value={username}
+                            placeholder="输入登录用户名"
+                            showCount={{ formatter: ({ value }) => `${Array.from(value).length}/9` }}
+                            status={usernameError ? "error" : undefined}
+                            onChange={(event) => setUsername(event.target.value)}
+                            autoComplete="username"
+                        />
+                        <p id="profile-username-help" className="settings-profile-note" data-invalid={Boolean(usernameError)}>
+                            {usernameError || "用户名为 3–9 位，可使用中文、英文字母和数字；英文字母将自动转为小写。"}
+                        </p>
+                    </div>
+                    <div className="settings-profile-footer">
+                        <Button htmlType="button" disabled={busy || unchanged} onClick={resetProfile}>
+                            重置修改
+                        </Button>
+                        <Button type="primary" htmlType="submit" icon={<Save className="size-4" />} loading={saving} disabled={busy || Boolean(usernameError) || unchanged}>
+                            保存资料
+                        </Button>
+                    </div>
+                </form>
+                <section className="settings-profile-card settings-profile-account" aria-labelledby="profile-account-title">
+                    <h3 id="profile-account-title">账户信息</h3>
+                    <p className="settings-profile-note">联系方式可在账号安全中验证和修改。</p>
+                    <dl className="settings-profile-facts">
+                        <InfoRow label="邮箱">{user.email || "未绑定邮箱"}</InfoRow>
+                        <InfoRow label="注册时间">{registeredAt}</InfoRow>
+                        <InfoRow label="用户 ID">
+                            <span className="settings-profile-id">
+                                <span>{user.id}</span>
+                                <Button type="text" htmlType="button" aria-label="复制用户 ID" icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} onClick={() => void copyUserID()} />
+                            </span>
+                        </InfoRow>
                     </dl>
-                    <p className="mt-3 text-xs text-[var(--user-ink-muted)]">用户 ID 是积分、项目、画布和素材的永久关联标识，修改资料不会影响现有数据。</p>
+                    <p className="settings-profile-note">用户 ID 是积分、项目、画布和素材的永久关联标识，修改资料不会影响现有数据。</p>
                 </section>
-
-                <div className="flex flex-col-reverse gap-2 border-t border-[var(--user-border)] px-5 py-5 sm:flex-row sm:justify-end sm:px-7">
-                    <Button htmlType="button" size="large" disabled={busy || unchanged} onClick={resetProfile}>
-                        重置修改
-                    </Button>
-                    <Button type="primary" htmlType="submit" size="large" icon={<Save className="size-4" />} loading={saving} disabled={busy || Boolean(usernameError) || unchanged}>
-                        保存资料
-                    </Button>
-                </div>
-            </form>
+            </div>
         </div>
     );
 }
@@ -272,12 +276,11 @@ function usernameChangeQuotaText(user: LocalUser) {
     return policy.customized ? `本次修改将计入过去 ${policy.windowDays} 天最多 ${policy.limit} 次的限额。` : "这是首次自选用户名，不计入修改限额。";
 }
 
-function InfoRow({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+function InfoRow({ label, children }: { label: string; children: ReactNode }) {
     return (
-        <div className="flex min-h-14 items-center gap-3 py-3">
-            <span className="text-[var(--user-ink-soft)] [&_svg]:size-4">{icon}</span>
-            <dt className="w-20 shrink-0 text-sm text-[var(--user-ink-muted)]">{label}</dt>
-            <dd className="min-w-0 flex-1 break-all text-right text-sm">{value}</dd>
+        <div>
+            <dt>{label}</dt>
+            <dd>{children}</dd>
         </div>
     );
 }

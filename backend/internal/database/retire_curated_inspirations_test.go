@@ -35,8 +35,7 @@ func TestRetireCuratedInspirationsUpgradeAndRepeat(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			const previousVersion = 149
-			if err := db.Where("version > ?", previousVersion).Delete(&schemaMigration{}).Error; err != nil {
+			if err := db.Where("version >= ?", 150).Delete(&schemaMigration{}).Error; err != nil {
 				t.Fatal(err)
 			}
 			var before []schemaMigration
@@ -59,7 +58,7 @@ func TestRetireCuratedInspirationsUpgradeAndRepeat(t *testing.T) {
 				}
 			}
 			var after []schemaMigration
-			if err := db.Order("version").Find(&after).Error; err != nil || len(after) != len(before)+int(CurrentSchemaVersion-previousVersion) || !reflect.DeepEqual(before, after[:len(before)]) {
+			if err := db.Order("version").Find(&after).Error; err != nil || int64(len(after)) != CurrentSchemaVersion || len(after) <= len(before) || !reflect.DeepEqual(before, after[:len(before)]) || after[len(before)].Name != "retire_curated_inspirations" {
 				t.Fatalf("migration history changed: %v", err)
 			}
 			var keptPersonal model.UserPrompt

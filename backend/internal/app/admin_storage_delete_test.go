@@ -135,6 +135,9 @@ func TestDeleteAdminResourcesIgnoresTerminalTaskOutputHistory(t *testing.T) {
 		}
 	}
 
+	if err := svc.repo.BackfillTaskResourceReferences(100); err != nil {
+		t.Fatal(err)
+	}
 	result, err := svc.DeleteAdminResources(admin, AdminResourceDeleteRequest{ResourceIDs: []string{"terminal-output", "running-output", "terminal-input"}})
 	if err != nil {
 		t.Fatal(err)

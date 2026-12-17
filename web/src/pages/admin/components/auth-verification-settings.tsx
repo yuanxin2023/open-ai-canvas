@@ -9,7 +9,6 @@ import { SettingsSectionCard } from "./admin-ui";
 
 const fields: { key: keyof VerificationPolicy; label: string }[] = [
     { key: "emailRegistration", label: "邮箱验证码注册" },
-    { key: "smsRegistration", label: "短信验证码注册" },
     { key: "smsAndEmailRegistration", label: "短信加邮箱双重验证注册" },
     { key: "emailLogin", label: "邮箱验证码登录" },
     { key: "smsLogin", label: "短信验证码登录" },
@@ -53,8 +52,8 @@ export function AuthVerificationSettings({ refreshKey, disabled, onDirtyChange, 
     const change = (key: keyof VerificationPolicy, enabled: boolean) => {
         if (!draft || saving || disabled) return;
         const next = { ...draft, [key]: enabled };
-        if (enabled && key === "smsAndEmailRegistration") next.smsRegistration = next.emailRegistration = false;
-        if (enabled && (key === "smsRegistration" || key === "emailRegistration")) next.smsAndEmailRegistration = false;
+        if (enabled && key === "smsAndEmailRegistration") next.emailRegistration = false;
+        if (enabled && key === "emailRegistration") next.smsAndEmailRegistration = false;
         setDraft(next);
     };
 
@@ -113,22 +112,22 @@ export function AuthVerificationSettings({ refreshKey, disabled, onDirtyChange, 
                     <div className="admin-access-registration-policy">
                         <div className="admin-access-policy-copy">
                             <strong>注册验证方式</strong>
-                            <p>邮箱与短信可同时提供；双重验证要求两项都通过，与单通道互斥。启用前请配置对应服务。</p>
+                            <p>注册需要验证邮箱。启用双重验证时，还需要通过短信验证。</p>
                         </div>
                     </div>
                     <div className="admin-access-registration-methods">
-                        {fields.slice(0, 3).map(({ key, label }) => (
+                        {fields.slice(0, 2).map(({ key, label }) => (
                             <Checkbox key={key} checked={draft[key]} disabled={saving || disabled} onChange={(event) => change(key, event.target.checked)}>
                                 {label}
                             </Checkbox>
                         ))}
                     </div>
-                    {!draft.emailRegistration && !draft.smsRegistration && !draft.smsAndEmailRegistration ? (
+                    {!draft.emailRegistration && !draft.smsAndEmailRegistration ? (
                         <p className="admin-access-verification-warning" role="status">
                             未提供注册验证方式，新用户将无法完成注册。
                         </p>
                     ) : null}
-                    {fields.slice(3).map(({ key, label }) => (
+                    {fields.slice(2).map(({ key, label }) => (
                         <div key={key} className="admin-access-registration-policy">
                             <div className="admin-access-policy-copy">
                                 <strong>{label}</strong>

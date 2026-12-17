@@ -177,6 +177,9 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                 } as CSSProperties
             }
             onMouseDown={(event) => onMouseDown(event, data.id)}
+            onPointerDown={(event) => {
+                if (event.pointerType === "touch") onMouseDown(event, data.id);
+            }}
             onDoubleClick={(event) => {
                 if (!collapsed || (event.target instanceof Element && event.target.closest("button,input"))) return;
                 event.stopPropagation();

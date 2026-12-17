@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 152
+const CurrentSchemaVersion int64 = 157
 
 //go:embed seed/inspirations.json
 var inspirationSeedJSON []byte
@@ -171,21 +171,54 @@ func buildSchemaMigrationPlan() []migration {
 	}})
 	plan = append(plan, upstreamV190Migrations()...)
 	plan = append(plan, upstreamMainMigrations()...)
-	return append(plan,
+	plan = append(plan,
 		migration{version: 150, name: "retire_curated_inspirations", checksum: "sha256:retire-curated-inspirations-v150", apply: retireCuratedInspirations},
-		migration{version: 151, name: "wallet_available_balance_snapshot", checksum: "sha256:wallet-available-balance-snapshot-v151", apply: func(tx *gorm.DB) error {
-			if tx.Migrator().HasColumn(&model.CreditLedgerEntry{}, "TotalAvailableAfterMicrocredits") {
-				return nil
-			}
-			return tx.Migrator().AddColumn(&model.CreditLedgerEntry{}, "TotalAvailableAfterMicrocredits")
-		}},
-		migration{version: 152, name: "wallet_settled_balance_snapshot", checksum: "sha256:wallet-settled-balance-snapshot-v152", apply: func(tx *gorm.DB) error {
-			if tx.Migrator().HasColumn(&model.CreditLedgerEntry{}, "SettledBalanceAfterMicrocredits") {
-				return nil
-			}
-			return tx.Migrator().AddColumn(&model.CreditLedgerEntry{}, "SettledBalanceAfterMicrocredits")
+		migration{version: 151, name: "resource_objects", checksum: "sha256:resource-objects-v151", apply: migrateResourceObjects},
+		migration{version: 152, name: "canvas_transfer", checksum: "sha256:canvas-transfer-v152", apply: migrateCanvasTransfer},
+		migration{version: 153, name: "task_resource_references", checksum: "sha256:task-resource-references-v153", apply: migrateTaskResourceReferences},
+		migration{version: 154, name: "payment_reconciliation_bill_import", checksum: "sha256:payment-reconciliation-bill-import-v154", apply: migratePaymentReconciliationBillImport},
+		migration{version: 155, name: "database_backup_jobs", checksum: "sha256:database-backup-jobs-v155", apply: func(tx *gorm.DB) error {
+			return tx.AutoMigrate(&model.DatabaseBackup{})
 		}},
 	)
+	return append(plan, walletBalanceMigrations()...)
+}
+
+func migratePaymentReconciliationBillImport(tx *gorm.DB) error {
+	for _, change := range []struct {
+		entity any
+		fields []string
+	}{
+		{&model.PaymentReconciliationRun{}, []string{"BillImportedAt", "AttemptID"}},
+		{&model.PaymentReconciliationItem{}, []string{"ProviderPaidAt", "CheckedAt"}},
+	} {
+		if !tx.Migrator().HasTable(change.entity) {
+			if err := tx.AutoMigrate(change.entity); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, field := range change.fields {
+			if !tx.Migrator().HasColumn(change.entity, field) {
+				if err := tx.Migrator().AddColumn(change.entity, field); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := tx.Exec("DROP INDEX IF EXISTS idx_payment_reconciliation_items_merchant_order_no").Error; err != nil {
+		return err
+	}
+	if err := tx.Exec("DROP INDEX IF EXISTS idx_payment_reconciliation_items_provider_trade_no").Error; err != nil {
+		return err
+	}
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec(`ALTER TABLE payment_reconciliation_items
+		ALTER COLUMN merchant_order_no TYPE text,
+		ALTER COLUMN provider_trade_no TYPE text,
+		ALTER COLUMN currency TYPE text`).Error
 }
 
 func migrateSixCharacterReferralCodes(tx *gorm.DB) error {
@@ -514,6 +547,10 @@ func migrationsForDatabase(db *gorm.DB) ([]migration, error) {
 		}
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("读取数据库迁移 24：%w", err)
+	}
+	plan, err = walletFirstMigrationPlan(db, plan)
+	if err != nil {
+		return nil, err
 	}
 
 	var applied schemaMigration

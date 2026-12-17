@@ -2,53 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { App, Button, Input } from "antd";
 import { useTranslation } from "react-i18next";
 import { startVerification, type VerificationDraft, type VerificationMethod, type VerificationPurpose } from "@/services/api/verification";
-
-// 验证码输入框与「获取验证码」按钮同排显示：按钮贴右侧、竖线分隔。
-// 倒计时文案长度变化会撑动按钮宽度，因此按钮用 tabular-nums + nowrap 固定视觉节奏，
-// 输入框通过 flex: 1 吸收剩余宽度，避免每次倒计时跳一下布局。
-function CodeField({
-    label,
-    value,
-    onChange,
-    onSend,
-    sending,
-    remaining,
-    targetReady,
-    disabled,
-    placeholder,
-    autoComplete,
-    inputMode,
-    sendLabel,
-}: {
-    label: string;
-    value: string;
-    onChange: (next: string) => void;
-    onSend?: () => void;
-    sending: boolean;
-    remaining: number;
-    targetReady: boolean;
-    disabled: boolean;
-    placeholder: string;
-    autoComplete: string;
-    inputMode: "text" | "email" | "tel" | "numeric";
-    sendLabel: string;
-}) {
-    const counting = remaining > 0;
-    const blocked = disabled || sending || counting || !targetReady;
-    return (
-        <label className="block space-y-2">
-            <span className="auth-scene-label text-xs font-medium">{label}</span>
-            <span className={`auth-code-field${sending ? " is-busy" : ""}`}>
-                <Input aria-label={label} size="large" variant="borderless" value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete} inputMode={inputMode} placeholder={placeholder} disabled={disabled || sending} />
-                {onSend ? (
-                    <Button className="auth-code-send" size="large" type="text" data-counting={counting ? "true" : "false"} loading={sending} disabled={blocked} onClick={onSend}>
-                        {counting ? `${remaining} 秒后重发` : sendLabel}
-                    </Button>
-                ) : null}
-            </span>
-        </label>
-    );
-}
+import type { CaptchaProof } from "@/services/api/captcha";
+import { CaptchaCancelledError, type AuthCaptchaController } from "./use-auth-captcha";
 
 export function VerificationFields({
     purpose,
@@ -57,6 +12,7 @@ export function VerificationFields({
     onChange,
     disabled = false,
     password,
+    captcha,
 }: {
     purpose: VerificationPurpose;
     method: VerificationMethod;
@@ -64,12 +20,23 @@ export function VerificationFields({
     onChange: (value: VerificationDraft) => void;
     disabled?: boolean;
     password?: string;
+    captcha?: AuthCaptchaController;
 }) {
     const { message } = App.useApp();
     const { t } = useTranslation();
     const [sending, setSending] = useState(false);
     const [remaining, setRemaining] = useState(0);
     const inFlight = useRef(false);
+    const mounted = useRef(false);
+    const targetKey = `${purpose}:${method}:${value.email}:${value.phone}`;
+    const targetRef = useRef(targetKey);
+    targetRef.current = targetKey;
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
     const sms = method !== "email",
         email = method !== "sms";
     useEffect(() => {
@@ -79,77 +46,103 @@ export function VerificationFields({
     }, [remaining]);
     const changeTarget = (key: "email" | "phone", target: string) => onChange({ ...value, [key]: target, ticket: "", emailCode: "", smsCode: "" });
     const send = async () => {
-        if (inFlight.current || remaining > 0) return;
+        if (inFlight.current || remaining > 0 || captcha?.busy) return;
         if ((sms && !value.phone.trim()) || (email && !value.email.trim()) || (purpose === "bind" && !password)) {
             message.warning("请先填写联系方式及必要的当前密码");
             return;
         }
         inFlight.current = true;
         setSending(true);
-        // Start cooldown even on ambiguous failures; never encourage instant resends.
-        setRemaining(60);
-        onChange({ ...value, ticket: "", emailCode: "", smsCode: "" });
         try {
-            const result = await startVerification({ purpose, method, email: email ? value.email.trim() : undefined, phone: sms ? value.phone.trim() : undefined, password });
+            const request = (proof: CaptchaProof) => {
+                if (!mounted.current || targetRef.current !== targetKey) return Promise.reject(new CaptchaCancelledError());
+                // Only start the cooldown once a send is attempted, not when a challenge is cancelled.
+                setRemaining(60);
+                onChange({ ...value, ticket: "", emailCode: "", smsCode: "" });
+                return startVerification({ purpose, method, email: email ? value.email.trim() : undefined, phone: sms ? value.phone.trim() : undefined, password, ...proof });
+            };
+            const result = captcha && purpose !== "bind" ? await captcha.run(request) : await request({});
+            if (!mounted.current || targetRef.current !== targetKey) return;
             onChange({ ...value, email: email ? value.email.trim().toLowerCase() : "", phone: sms ? value.phone.trim() : "", emailCode: "", smsCode: "", ticket: result.ticket });
             setRemaining(result.retryAfter);
-            message.success(purpose === "login" ? "如该联系方式已验证且账号可用，验证码将发送至该联系方式" : "验证码已发送，10 分钟内有效");
+            message.success(purpose === "login" || purpose === "password_reset" ? t("auth.verification.sentLogin") : t("auth.verification.sent"));
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "发送失败，请稍后重试");
+            if (error instanceof CaptchaCancelledError || !mounted.current || targetRef.current !== targetKey) return;
+            message.error(error instanceof Error ? error.message : t("auth.verification.sendFailed"));
         } finally {
-            setSending(false);
+            if (mounted.current) setSending(false);
             inFlight.current = false;
         }
     };
-    const sendLabel = method === "sms_email" ? "获取双重验证码" : "获取验证码";
+    const counting = remaining > 0;
+    // 按钮在联系方式为空时保持禁用，避免用户点了才发现没填邮箱/手机号。
+    const targetReady = (sms ? Boolean(value.phone.trim()) : true) && (email ? Boolean(value.email.trim()) : true) && (purpose !== "bind" || Boolean(password));
+    const codeLabel = sms ? t("auth.verification.smsCode") : t("auth.verification.emailCode");
     return (
         <div className="space-y-4">
             {sms && (
                 <label className="block space-y-2">
                     <span className="auth-scene-label text-xs font-medium">手机号</span>
-                    <Input size="large" value={value.phone} onChange={(e) => changeTarget("phone", e.target.value)} autoComplete="tel" inputMode="tel" placeholder="中国大陆手机号，支持 +86" required disabled={disabled || sending} />
+                    <Input
+                        size="large"
+                        value={value.phone}
+                        onChange={(e) => changeTarget("phone", e.target.value)}
+                        autoComplete="tel"
+                        inputMode="tel"
+                        aria-label={t("auth.verification.phone")}
+                        placeholder="中国大陆手机号，支持 +86"
+                        required
+                        disabled={disabled || sending}
+                    />
                 </label>
             )}
             {email && (
-                <label className="block space-y-2">
-                    <span className="auth-scene-label text-xs font-medium">邮箱</span>
-                    <Input aria-label="邮箱" size="large" type="email" value={value.email} onChange={(e) => changeTarget("email", e.target.value)} autoComplete="email" placeholder="请输入邮箱" required disabled={disabled || sending} />
-                </label>
-            )}
-            {sms && (
-                <CodeField
-                    label="短信验证码"
-                    value={value.smsCode}
-                    onChange={(next) => onChange({ ...value, smsCode: next.replace(/\D/g, "").slice(0, 6) })}
-                    onSend={() => void send()}
-                    sending={sending}
-                    remaining={remaining}
-                    // 按钮在联系方式为空时保持禁用，避免用户点了才发现没填邮箱/手机号。
-                    targetReady={(sms ? Boolean(value.phone.trim()) : true) && (email ? Boolean(value.email.trim()) : true) && (purpose !== "bind" || Boolean(password))}
-                    disabled={disabled}
-                    placeholder="6 位数字验证码"
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    sendLabel={sendLabel}
+                <Input
+                    size="large"
+                    type="email"
+                    value={value.email}
+                    onChange={(e) => changeTarget("email", e.target.value)}
+                    autoComplete="email"
+                    aria-label={t("auth.verification.email")}
+                    placeholder={t("auth.verification.emailPlaceholder")}
+                    required
+                    disabled={disabled || sending}
                 />
             )}
-            {email && (
-                <CodeField
-                    label="邮箱验证码"
-                    value={value.emailCode}
-                    onChange={(next) => onChange({ ...value, emailCode: next.replace(/\D/g, "").slice(0, 6) })}
-                    onSend={sms ? undefined : () => void send()}
-                    sending={sending}
-                    remaining={remaining}
-                    targetReady={Boolean(value.email.trim()) && (purpose !== "bind" || Boolean(password))}
-                    disabled={disabled}
-                    placeholder="6 位数字验证码"
+            <div className="auth-code-row">
+                <Input
+                    size="large"
+                    value={method === "email" ? value.emailCode : value.smsCode}
+                    onChange={(event) => {
+                        const code = event.target.value.replace(/\D/g, "").slice(0, 6);
+                        if (method === "email") onChange({ ...value, emailCode: code });
+                        else onChange({ ...value, smsCode: code });
+                    }}
                     autoComplete="one-time-code"
                     inputMode="numeric"
-                    sendLabel={sendLabel}
+                    aria-label={codeLabel}
+                    placeholder={method === "sms_email" ? codeLabel : t("auth.verification.codePlaceholder")}
+                    disabled={disabled || sending}
                 />
+                <Button className="auth-code-button" size="large" data-counting={counting ? "true" : "false"} loading={sending} disabled={disabled || sending || counting || !targetReady || captcha?.blocked || captcha?.busy} onClick={() => void send()}>
+                    {counting ? t("auth.verification.resendIn", { seconds: remaining }) : t("auth.verification.send")}
+                </Button>
+            </div>
+            {method === "sms_email" && (
+                <>
+                    <Input
+                        size="large"
+                        inputMode="numeric"
+                        value={value.emailCode}
+                        autoComplete="off"
+                        aria-label={t("auth.verification.emailCode")}
+                        placeholder={t("auth.verification.emailCode")}
+                        disabled={disabled || sending}
+                        onChange={(e) => onChange({ ...value, emailCode: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+                    />
+                    <p className="auth-scene-muted m-0 text-xs leading-5">{t("auth.verification.dualHint")}</p>
+                </>
             )}
-            {method === "sms_email" && <p className="auth-scene-muted m-0 text-xs leading-5">两项验证必须在本次注册中同时通过；修改联系方式后需要重新获取。</p>}
         </div>
     );
 }

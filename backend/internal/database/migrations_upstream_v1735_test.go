@@ -135,7 +135,7 @@ func TestUpstreamV1735UpgradeHistorical96(t *testing.T) {
 	}
 	var accountBefore model.CreditAccount
 	var profileBefore model.ReferralProfile
-	if err := db.First(&accountBefore, "user_id = ?", "baseline96-user").Error; err != nil {
+	if err := db.Take(&accountBefore, "user_id = ?", "baseline96-user").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.First(&profileBefore, "user_id = ?", "baseline96-user").Error; err != nil {
@@ -150,7 +150,7 @@ func TestUpstreamV1735UpgradeHistorical96(t *testing.T) {
 	if err := db.Order("version").Find(&after).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(after) != 103 || !reflect.DeepEqual(before, after[:96]) {
+	if int64(len(after)) != CurrentSchemaVersion || !reflect.DeepEqual(before, after[:96]) {
 		t.Fatal("upgrade changed the historical ledger")
 	}
 	var accountAfter model.CreditAccount
@@ -161,6 +161,8 @@ func TestUpstreamV1735UpgradeHistorical96(t *testing.T) {
 	if err := db.First(&profileAfter, "user_id = ?", "baseline96-user").Error; err != nil {
 		t.Fatal(err)
 	}
+	accountBefore.ID = model.PersonalCreditAccountID(accountBefore.UserID)
+	accountBefore.Kind = model.CreditAccountPersonal
 	if !reflect.DeepEqual(accountBefore, accountAfter) || !reflect.DeepEqual(profileBefore, profileAfter) {
 		t.Fatal("upgrade changed local credit or referral data")
 	}

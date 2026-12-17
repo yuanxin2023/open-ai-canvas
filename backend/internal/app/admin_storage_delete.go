@@ -391,6 +391,10 @@ func adminResourceReferences(snapshot repository.ResourceReferenceSnapshot, reso
 			appendAdminResourceReference(result, seen, reference.ResourceID, AdminResourceReferenceView{Kind: reference.Kind, ID: reference.ID, Title: reference.Title})
 		case "Agent 待执行引用":
 			appendAdminResourceReference(result, seen, reference.ResourceID, AdminResourceReferenceView{Kind: "活动 Agent", ID: reference.ID, Title: reference.Title})
+		case "任务":
+			if reference.TaskStatus.IsActive() {
+				appendAdminResourceReference(result, seen, reference.ResourceID, AdminResourceReferenceView{Kind: "活动任务", ID: reference.ID, Title: reference.Title})
+			}
 		}
 	}
 	for _, resource := range resources {
@@ -418,8 +422,7 @@ func adminActiveResourceDocumentKind(document repository.ResourceReferenceDocume
 	if document.Kind == "电商项目" {
 		return document.Kind, true
 	}
-	switch document.TaskStatus {
-	case model.TaskStatusQueued, model.TaskStatusRunning, model.TaskStatusTextReplay:
+	if document.TaskStatus.IsActive() {
 		return "活动任务", true
 	}
 	if document.Kind == "创作会话" || document.Kind == "创作执行项" {

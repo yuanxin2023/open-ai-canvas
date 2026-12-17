@@ -2,7 +2,7 @@ import { translate } from "@/i18n";
 import { App, Button } from "antd";
 import { SettingsRow } from "@/components/ui/product/settings-row";
 import { ShieldCheck, BookMarked, ArrowLeft, Boxes, Brain, Bug, CircleDollarSign, Cloud, Inbox, LockKeyhole, MessageSquareText, RadioTower, ReceiptText, SlidersHorizontal, UserRound, Workflow } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -29,6 +29,7 @@ import { AccountSecurityPanel } from "./account-security-panel";
 import { ArkAssetsPane } from "./ark-assets-pane";
 import { PreferencesPane } from "./preferences-pane";
 import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/api/ark-portraits";
+import { getUserOSSSetting, type UserOSSSetting } from "@/services/api/resources";
 import "./settings-page.css";
 
 type ConfigSectionKey = "ark-assets" | "profile" | "security" | "orders" | "wallet" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "diagnostics" | "feedbacks";
@@ -65,6 +66,7 @@ export default function SettingsPage() {
     const { message } = App.useApp();
     const { t } = useTranslation();
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
     const [searchParams, setSearchParams] = useSearchParams();
     const requestedSection = searchParams.get("section");
     const customChannelsEnabled = useUserStore((state) => state.features.customChannelsEnabled);
@@ -73,6 +75,17 @@ export default function SettingsPage() {
     const runtimeStatuses = usePluginStore((state) => state.runtimeStatuses);
     const runningHubPluginEnabled = runtimeStatuses[RUNNINGHUB_PLUGIN_ID] === "enabled";
     const userId = useUserStore((state) => state.user?.id);
+    const userOSSQueryKey = ["user-oss-setting", userId] as const;
+    const userOSSQuery = useQuery({
+        queryKey: userOSSQueryKey,
+        queryFn: async ({ signal }) => (await getUserOSSSetting(signal)).setting,
+        enabled: Boolean(userId),
+        staleTime: 0,
+        gcTime: 0,
+        refetchOnWindowFocus: true,
+    });
+    const storageSetting = userOSSQuery.data?.allowUserS3 === true ? userOSSQuery.data : undefined;
+    const storageVisible = Boolean(storageSetting);
     const arkOverviewQuery = useQuery({ queryKey: arkPortraitOverviewQueryKey, queryFn: ({ signal }) => getArkPortraitOverview(signal), enabled: Boolean(userId), staleTime: 60_000 });
     const arkAssetsVisible = arkOverviewQuery.data ? arkOverviewQuery.data.enabled : requestedSection === "ark-assets";
     const visibleConfigSections = useMemo(
@@ -81,8 +94,9 @@ export default function SettingsPage() {
                 .filter((section) => section.key !== "runninghub" || runningHubPluginEnabled)
                 .filter((section) => section.key !== "feedbacks" || feedbackEnabled)
                 .filter((section) => section.key !== "ark-assets" || arkAssetsVisible)
+                .filter((section) => section.key !== "storage" || storageVisible)
                 .filter((section) => !["wallet", "orders"].includes(section.key) || creditsEnabled),
-        [creditsEnabled, customChannelsEnabled, runningHubPluginEnabled, feedbackEnabled, arkAssetsVisible],
+        [creditsEnabled, customChannelsEnabled, runningHubPluginEnabled, feedbackEnabled, arkAssetsVisible, storageVisible],
     );
     const isVisibleConfigSection = (value: string | null): value is ConfigSectionKey => isConfigSection(value) && visibleConfigSections.some((section) => section.key === value);
     const firstVisibleSection = visibleConfigSections[0]?.key || "models";
@@ -124,6 +138,13 @@ export default function SettingsPage() {
         setSearchParams(next, { replace: true });
     };
 
+    const applySavedStorage = (setting: UserOSSSetting) => {
+        const query = { queryKey: userOSSQueryKey, exact: true };
+        // 个人配置保存期间，管理员可能已关闭权限。
+        queryClient.setQueriesData<UserOSSSetting>(query, (current) => (current?.allowUserS3 === true ? setting : current));
+        void queryClient.invalidateQueries(query);
+    };
+
     const finishConfig = () => {
         const invalidChannel = customChannelsEnabled ? userChannels.find((channel) => channelValidationError(channel, secretKeyProtocols)) : undefined;
         if (invalidChannel) {
@@ -150,13 +171,13 @@ export default function SettingsPage() {
         ),
         security: (
             <SettingsPane>
-                <div className="settings-pane-header">
-                    <div className="min-w-0">
-                        <h2>{translate("local.ui.security")}</h2>
-                        <p>{translate("local.ui.verifyIdentity")}</p>
-                    </div>
-                </div>
-                <div className="settings-section">
+                <div className="settings-security-pane">
+                    <header className="settings-pane-header">
+                        <div className="min-w-0">
+                            <h2>{translate("local.ui.security")}</h2>
+                            <p>{translate("local.ui.securityDescription")}</p>
+                        </div>
+                    </header>
                     <AccountSecurityPanel key={userId} onBusyChange={setAccountBusy} />
                 </div>
             </SettingsPane>
@@ -224,13 +245,13 @@ export default function SettingsPage() {
                 <DiagnosticsPanel taskId={searchParams.get("taskId") || undefined} projectId={searchParams.get("projectId") || undefined} />
             </SettingsPane>
         ),
-        storage: (
+        storage: storageSetting ? (
             <SettingsPane>
                 <div className="settings-section">
-                    <UserOSSSettingsForm />
+                    <UserOSSSettingsForm key={userId} setting={storageSetting} onSaved={applySavedStorage} />
                 </div>
             </SettingsPane>
-        ),
+        ) : null,
         "ark-assets": (
             <SettingsPane>
                 <ArkAssetsPane />

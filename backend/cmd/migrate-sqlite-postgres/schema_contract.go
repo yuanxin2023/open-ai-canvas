@@ -27,6 +27,9 @@ func copySchemas(db *gorm.DB) ([]*schema.Schema, error) {
 }
 
 func verifyTargetStructure(source, target *gorm.DB) error {
+	if err := database.VerifyCopySchemaTriggers(target); err != nil {
+		return err
+	}
 	entities, err := copySchemas(source)
 	if err != nil {
 		return err
