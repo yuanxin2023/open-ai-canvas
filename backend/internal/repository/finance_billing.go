@@ -54,16 +54,17 @@ func reserveBillingOrder(tx *gorm.DB, order *model.BillingOrder) error {
 		ID:        newRepositoryID(),
 		UserID:    order.UserID,
 		AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-		Type:                       model.CreditLedgerReserve,
-		AvailableDeltaMicrocredits: -alloc.General,
-		ReservedDeltaMicrocredits:  alloc.General,
-		AvailableAfterMicrocredits: updatedAccount.AvailableMicrocredits,
-		ReservedAfterMicrocredits:  updatedAccount.ReservedMicrocredits,
-		BillingOrderID:             order.ID,
-		Model:                      order.Model,
-		ChannelID:                  order.ChannelID,
-		Scene:                      order.Scene,
-		Note:                       referenceVideoLedgerNote(*order),
+		Type:                            model.CreditLedgerReserve,
+		AvailableDeltaMicrocredits:      -alloc.General,
+		ReservedDeltaMicrocredits:       alloc.General,
+		AvailableAfterMicrocredits:      updatedAccount.AvailableMicrocredits,
+		SettledBalanceAfterMicrocredits: updatedAccount.SettledBalanceSnapshot(),
+		ReservedAfterMicrocredits:       updatedAccount.ReservedMicrocredits,
+		BillingOrderID:                  order.ID,
+		Model:                           order.Model,
+		ChannelID:                       order.ChannelID,
+		Scene:                           order.Scene,
+		Note:                            referenceVideoLedgerNote(*order),
 	}).Error
 }
 
@@ -481,14 +482,14 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			}
 			if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID, Type: model.CreditLedgerConsume,
 				AmountMicrocredits: -actual, AvailableDeltaMicrocredits: -settlement.Supplement.General, ReservedDeltaMicrocredits: -settlement.OrderReserved.General,
-				AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
+				AvailableAfterMicrocredits: account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: account.ReservedMicrocredits,
 				BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: joinLedgerNotes(consumeNote, referenceVideoLedgerNote(order))}).Error; err != nil {
 				return err
 			}
 			if refund > 0 {
 				if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID, Type: model.CreditLedgerRefund,
 					AmountMicrocredits: refund, AvailableDeltaMicrocredits: settlement.Refund.General,
-					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
+					AvailableAfterMicrocredits: account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: account.ReservedMicrocredits,
 					BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: "Token 预授权差额退回"}).Error; err != nil {
 					return err
 				}
@@ -553,14 +554,14 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			note = joinLedgerNotes(note, referenceVideoLedgerNote(order))
 			if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID, Type: model.CreditLedgerConsume,
 				AmountMicrocredits: -actual, AvailableDeltaMicrocredits: -settlement.Supplement.General, ReservedDeltaMicrocredits: -settlement.OrderReserved.General,
-				AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
+				AvailableAfterMicrocredits: account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: account.ReservedMicrocredits,
 				BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: note}).Error; err != nil {
 				return err
 			}
 			if refund > 0 {
 				if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID, Type: model.CreditLedgerRefund,
 					AmountMicrocredits: refund, AvailableDeltaMicrocredits: settlement.Refund.General,
-					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
+					AvailableAfterMicrocredits: account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: account.ReservedMicrocredits,
 					BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: mediaLabel + "实际时长短于预授权，差额退回"}).Error; err != nil {
 					return err
 				}
@@ -587,16 +588,17 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			ID:        newRepositoryID(),
 			UserID:    order.UserID,
 			AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-			Type:                       model.CreditLedgerConsume,
-			AmountMicrocredits:         -order.AmountMicrocredits,
-			ReservedDeltaMicrocredits:  -settlement.OrderReserved.General,
-			AvailableAfterMicrocredits: account.AvailableMicrocredits,
-			ReservedAfterMicrocredits:  account.ReservedMicrocredits,
-			BillingOrderID:             order.ID,
-			Model:                      order.Model,
-			ChannelID:                  order.ChannelID,
-			Scene:                      order.Scene,
-			Note:                       referenceVideoLedgerNote(order),
+			Type:                            model.CreditLedgerConsume,
+			AmountMicrocredits:              -order.AmountMicrocredits,
+			ReservedDeltaMicrocredits:       -settlement.OrderReserved.General,
+			AvailableAfterMicrocredits:      account.AvailableMicrocredits,
+			SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(),
+			ReservedAfterMicrocredits:       account.ReservedMicrocredits,
+			BillingOrderID:                  order.ID,
+			Model:                           order.Model,
+			ChannelID:                       order.ChannelID,
+			Scene:                           order.Scene,
+			Note:                            referenceVideoLedgerNote(order),
 		}).Error
 	})
 	if err != nil && (observedUsage != nil || observedActualAvailable) {
@@ -773,7 +775,7 @@ func (r *Repository) restoreRefundedBillingOrder(id, providerRequestID string, d
 		if chargeCapped {
 			note += "；已按本轮 Agent 硬上限结算"
 		}
-		if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, Type: model.CreditLedgerConsume, AmountMicrocredits: -actual, AvailableDeltaMicrocredits: -taken.General, AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: note}).Error; err != nil {
+		if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, Type: model.CreditLedgerConsume, AmountMicrocredits: -actual, AvailableDeltaMicrocredits: -taken.General, AvailableAfterMicrocredits: account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: note}).Error; err != nil {
 			return err
 		}
 		if review != nil {
@@ -905,17 +907,18 @@ func refundBillingOrder(tx *gorm.DB, order model.BillingOrder, errorText string)
 		ID:        newRepositoryID(),
 		UserID:    order.UserID,
 		AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-		Type:                       model.CreditLedgerRefund,
-		AmountMicrocredits:         refundTotal,
-		AvailableDeltaMicrocredits: released.General,
-		ReservedDeltaMicrocredits:  -released.General,
-		AvailableAfterMicrocredits: account.AvailableMicrocredits,
-		ReservedAfterMicrocredits:  account.ReservedMicrocredits,
-		BillingOrderID:             order.ID,
-		Model:                      order.Model,
-		ChannelID:                  order.ChannelID,
-		Scene:                      order.Scene,
-		Note:                       truncateRefundReason(errorText, 500),
+		Type:                            model.CreditLedgerRefund,
+		AmountMicrocredits:              refundTotal,
+		AvailableDeltaMicrocredits:      released.General,
+		ReservedDeltaMicrocredits:       -released.General,
+		AvailableAfterMicrocredits:      account.AvailableMicrocredits,
+		SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(),
+		ReservedAfterMicrocredits:       account.ReservedMicrocredits,
+		BillingOrderID:                  order.ID,
+		Model:                           order.Model,
+		ChannelID:                       order.ChannelID,
+		Scene:                           order.Scene,
+		Note:                            truncateRefundReason(errorText, 500),
 	}).Error; err != nil {
 		return err
 	}

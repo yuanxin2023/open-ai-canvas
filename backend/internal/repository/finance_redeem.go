@@ -51,15 +51,16 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 			entryType = model.CreditLedgerAdminGrant
 		}
 		return tx.Create(&model.CreditLedgerEntry{
-			ID:                         newRepositoryID(),
-			UserID:                     userID,
-			Type:                       entryType,
-			AmountMicrocredits:         amount,
-			AvailableDeltaMicrocredits: amount,
-			AvailableAfterMicrocredits: account.AvailableMicrocredits,
-			ReservedAfterMicrocredits:  account.ReservedMicrocredits,
-			ActorUserID:                actorUserID,
-			Note:                       note,
+			ID:                              newRepositoryID(),
+			UserID:                          userID,
+			Type:                            entryType,
+			AmountMicrocredits:              amount,
+			AvailableDeltaMicrocredits:      amount,
+			AvailableAfterMicrocredits:      account.AvailableMicrocredits,
+			SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(),
+			ReservedAfterMicrocredits:       account.ReservedMicrocredits,
+			ActorUserID:                     actorUserID,
+			Note:                            note,
 		}).Error
 	})
 	return &account, err
@@ -110,16 +111,17 @@ func (r *Repository) CreateRedeemBatch(batch *model.RedeemBatch, codes []model.R
 			return nil
 		}
 		return tx.Create(&model.CreditLedgerEntry{
-			ID:                         newRepositoryID(),
-			UserID:                     batch.CreatedBy,
-			Type:                       model.CreditLedgerReserve,
-			AvailableDeltaMicrocredits: -totalMicrocredits,
-			ReservedDeltaMicrocredits:  totalMicrocredits,
-			AvailableAfterMicrocredits: account.AvailableMicrocredits,
-			ReservedAfterMicrocredits:  account.ReservedMicrocredits,
-			RedeemBatchID:              batch.ID,
-			Scene:                      "redeem_code",
-			Note:                       "生成兑换码批次冻结积分",
+			ID:                              newRepositoryID(),
+			UserID:                          batch.CreatedBy,
+			Type:                            model.CreditLedgerReserve,
+			AvailableDeltaMicrocredits:      -totalMicrocredits,
+			ReservedDeltaMicrocredits:       totalMicrocredits,
+			AvailableAfterMicrocredits:      account.AvailableMicrocredits,
+			SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(),
+			ReservedAfterMicrocredits:       account.ReservedMicrocredits,
+			RedeemBatchID:                   batch.ID,
+			Scene:                           "redeem_code",
+			Note:                            "生成兑换码批次冻结积分",
 		}).Error
 	})
 	return account, err
@@ -356,7 +358,7 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			if err := tx.Create(&model.CreditLedgerEntry{
 				ID: newRepositoryID(), UserID: batch.CreatedBy, Type: model.CreditLedgerConsume,
 				AmountMicrocredits: -code.AmountMicrocredits, ReservedDeltaMicrocredits: -code.AmountMicrocredits,
-				AvailableAfterMicrocredits: creatorAccount.AvailableMicrocredits, ReservedAfterMicrocredits: creatorAccount.ReservedMicrocredits,
+				AvailableAfterMicrocredits: creatorAccount.AvailableMicrocredits, SettledBalanceAfterMicrocredits: creatorAccount.SettledBalanceSnapshot(), ReservedAfterMicrocredits: creatorAccount.ReservedMicrocredits,
 				RedeemBatchID: batch.ID, RedeemCodeID: code.ID, Scene: "redeem_code", Note: "兑换码已核销",
 			}).Error; err != nil {
 				return err
@@ -386,16 +388,17 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			return err
 		}
 		if err := tx.Create(&model.CreditLedgerEntry{
-			ID:                         newRepositoryID(),
-			UserID:                     userID,
-			Type:                       model.CreditLedgerRedeem,
-			AmountMicrocredits:         code.AmountMicrocredits,
-			AvailableDeltaMicrocredits: generalDelta,
-			AvailableAfterMicrocredits: account.AvailableMicrocredits,
-			ReservedAfterMicrocredits:  account.ReservedMicrocredits,
-			RedeemCodeID:               code.ID,
-			RedeemBatchID:              batch.ID,
-			Note:                       note,
+			ID:                              newRepositoryID(),
+			UserID:                          userID,
+			Type:                            model.CreditLedgerRedeem,
+			AmountMicrocredits:              code.AmountMicrocredits,
+			AvailableDeltaMicrocredits:      generalDelta,
+			AvailableAfterMicrocredits:      account.AvailableMicrocredits,
+			SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(),
+			ReservedAfterMicrocredits:       account.ReservedMicrocredits,
+			RedeemCodeID:                    code.ID,
+			RedeemBatchID:                   batch.ID,
+			Note:                            note,
 		}).Error; err != nil {
 			return err
 		}
@@ -452,7 +455,7 @@ func settleRedeemCodes(tx *gorm.DB, batch *model.RedeemBatch, codeIDs []string, 
 	entry := model.CreditLedgerEntry{
 		ID: newRepositoryID(), UserID: batch.CreatedBy, Type: model.CreditLedgerRefund,
 		AmountMicrocredits: refunded, AvailableDeltaMicrocredits: refunded, ReservedDeltaMicrocredits: -refunded,
-		AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
+		AvailableAfterMicrocredits: account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: account.ReservedMicrocredits,
 		RedeemBatchID: batch.ID, Scene: "redeem_code", Note: note,
 	}
 	if updated.RowsAffected == 1 {

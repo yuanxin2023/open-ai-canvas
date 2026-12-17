@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	maxActivePaymentOrdersPerUser = 5
+	maxActivePaymentOrdersPerUser = 10
 	maxTopupCreditsMicrocredits   = int64(1_000_000_000) * CreditScale
 )
 

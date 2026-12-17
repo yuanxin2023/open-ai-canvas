@@ -61,7 +61,7 @@ paths:
     get:
       tags: [payments]
       summary: 查询当前登录用户的积分余额与历史
-      description: data 返回 account、checkinAvailableMicrocredits、entries、total、page、pageSize、policy。签到余额为未用、未到期、未预留的限时签到积分，已包含在 account 可用余额中，不能重复相加；永久及历史签到奖励不单独统计。
+      description: data 返回 account、checkinAvailableMicrocredits、entries、total、page、pageSize、policy。entries 的 balanceAfterMicrocredits 为当时的结算后余额，包含其他未结算任务的预留积分，处理中或缺少可靠历史余额时为 null。签到余额为未用、未到期、未预留的限时签到积分，已包含在 account 可用余额中，不能重复相加；永久及历史签到奖励不单独统计。
       responses:
         "200":
           $ref: "#/components/responses/Envelope"

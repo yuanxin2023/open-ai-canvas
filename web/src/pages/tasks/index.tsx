@@ -12,7 +12,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { currentLocale, translate } from "@/i18n";
 
 import { MediaPreview } from "@/components/media-preview";
-import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
+import { PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { formatTaskKind, operationOptions } from "@/lib/generation-task-display";
@@ -419,7 +419,15 @@ export default function TasksPage() {
         setPage(1);
     };
     const renderTaskList = (items: GenerationTask[]) => (
-        <div className="task-center-list" data-billing={creditsEnabled || undefined}>
+        <div className="task-center-list" data-billing={creditsEnabled || undefined} role="table" aria-label={t("library.tasks.page.title")}>
+            <div className="task-center-list-head" role="row">
+                <span role="columnheader">{t("library.tasks.row.task")}</span>
+                <span role="columnheader">{t("library.tasks.detail.status")}</span>
+                <span role="columnheader">{t("library.tasks.detail.model")}</span>
+                <span role="columnheader">{t("library.tasks.detail.createdAt")}</span>
+                {creditsEnabled ? <span role="columnheader">{t("library.tasks.detail.billing")}</span> : null}
+                <span role="columnheader">{t("library.tasks.row.actions")}</span>
+            </div>
             {items.map(renderTaskRow)}
         </div>
     );
@@ -427,22 +435,16 @@ export default function TasksPage() {
     return (
         <>
             <WorkspacePage grid className="library-page task-center-page">
-                <div className="studio-band">
-                    <PageHeader
-                        title={t("library.tasks.page.title")}
-                        description={t("library.tasks.page.description")}
-                        meta={
-                            <span className="app-projects-header-meta">
-                                {t("library.tasks.page.taskCount", { count: taskStats.total })} · {t("library.tasks.filter.today")} {taskStats.today}
-                            </span>
-                        }
-                        actions={
-                            <Button ref={agentCommandRef("taskForm")} type="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
-                                {t("library.tasks.page.newTask")}
-                            </Button>
-                        }
-                    />
-                    {/* 第一行：状态切换和视图；第二行：搜索与筛选。分两行排，窄屏不会把控件挤成一团。 */}
+                <header className="task-center-header">
+                    <div>
+                        <h1>{t("library.tasks.page.title")}</h1>
+                        <p>{t("library.tasks.filter.todayCount", { count: taskStats.today })}</p>
+                    </div>
+                    <Button ref={agentCommandRef("taskForm")} type="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
+                        {t("library.tasks.page.newTask")}
+                    </Button>
+                </header>
+                <div className="task-center-panel">
                     <div className="task-center-statusbar">
                         <TaskStatusFilterBar
                             stats={taskStats}
@@ -485,7 +487,7 @@ export default function TasksPage() {
                             }}
                         />
                         <Select
-                            className="task-center-filter is-wide"
+                            className="task-center-filter"
                             value={projectFilter}
                             onChange={(value) => {
                                 setProjectFilter(value);
@@ -508,7 +510,7 @@ export default function TasksPage() {
                             ]}
                         />
                         <Select
-                            className="task-center-filter is-wide"
+                            className="task-center-filter"
                             value={modelFilter}
                             onChange={(value) => {
                                 setModelFilter(value);
@@ -517,52 +519,52 @@ export default function TasksPage() {
                             options={[{ label: t("library.tasks.page.allModels"), value: "all" }, ...modelOptions.map((model) => ({ label: model, value: model }))]}
                         />
                     </CollectionToolbar>
-                </div>
-
-                <div className="collection-content task-center-content">
-                    {loading && !tasks.length ? (
-                        <TaskCenterSkeleton viewMode={viewMode} label={t("library.tasks.page.loading")} />
-                    ) : visibleTasks.length ? (
-                        viewMode === "grid" ? (
-                            <div className="task-center-grid">{visibleTasks.map(renderTaskGridCard)}</div>
-                        ) : groupingActive ? (
-                            <div className="task-center-groups">
-                                {visibleTaskGroups.map((group) => (
-                                    <section key={group.key} className="task-center-group">
-                                        <TaskGroupHeader group={group} retrying={retryingGroup === group.key} onRetryFailed={() => void retryGroupTasks(group.key, group.tasks)} />
-                                        {renderTaskList(group.tasks)}
-                                    </section>
-                                ))}
-                            </div>
+                    <div className="collection-content task-center-content" data-view={viewMode} data-grouped={groupingActive || undefined}>
+                        {loading && !tasks.length ? (
+                            <TaskCenterSkeleton viewMode={viewMode} label={t("library.tasks.page.loading")} />
+                        ) : visibleTasks.length ? (
+                            viewMode === "grid" ? (
+                                <div className="task-center-grid">{visibleTasks.map(renderTaskGridCard)}</div>
+                            ) : groupingActive ? (
+                                <div className="task-center-groups">
+                                    {visibleTaskGroups.map((group) => (
+                                        <section key={group.key} className="task-center-group">
+                                            <TaskGroupHeader group={group} retrying={retryingGroup === group.key} onRetryFailed={() => void retryGroupTasks(group.key, group.tasks)} />
+                                            {renderTaskList(group.tasks)}
+                                        </section>
+                                    ))}
+                                </div>
+                            ) : (
+                                renderTaskList(visibleTasks)
+                            )
+                        ) : tasks.length && searchOrFilterActive ? (
+                            <WorkspaceNoResultsState compact query={keyword} onClear={resetFilters} />
                         ) : (
-                            renderTaskList(visibleTasks)
-                        )
-                    ) : tasks.length && searchOrFilterActive ? (
-                        <WorkspaceNoResultsState compact query={keyword} onClear={resetFilters} />
-                    ) : (
-                        <WorkspaceState
-                            compact
-                            title={taskEmptyState(statusFilter).title}
-                            description={taskEmptyState(statusFilter).description}
-                            action={
-                                <Button className="library-primary-action" type="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
-                                    {t("library.tasks.page.newTask")}
-                                </Button>
-                            }
-                        />
-                    )}
-                    {!groupingActive ? (
-                        <PaginationBar
-                            current={page}
-                            pageSize={pageSize}
-                            total={filteredTasks.length}
-                            pageSizeOptions={[20, 50, 100]}
-                            onChange={(nextPage, nextPageSize) => {
-                                setPage(nextPageSize !== pageSize ? 1 : nextPage);
-                                setPageSize(nextPageSize);
-                            }}
-                        />
-                    ) : null}
+                            <WorkspaceState
+                                compact
+                                title={taskEmptyState(statusFilter).title}
+                                description={taskEmptyState(statusFilter).description}
+                                action={
+                                    <Button className="library-primary-action" type="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
+                                        {t("library.tasks.page.newTask")}
+                                    </Button>
+                                }
+                            />
+                        )}
+                        {!groupingActive ? (
+                            <PaginationBar
+                                className="task-center-pagination"
+                                current={page}
+                                pageSize={pageSize}
+                                total={filteredTasks.length}
+                                pageSizeOptions={[20, 50, 100]}
+                                onChange={(nextPage, nextPageSize) => {
+                                    setPage(nextPageSize !== pageSize ? 1 : nextPage);
+                                    setPageSize(nextPageSize);
+                                }}
+                            />
+                        ) : null}
+                    </div>
                 </div>
             </WorkspacePage>
             <AppModal className="library-modal" title={t("library.tasks.create.title")} open={createOpen} onCancel={() => setCreateOpen(false)} onOk={submitTask} confirmLoading={creating} okText={t("library.tasks.create.submit")} destroyOnHidden={false}>
@@ -641,10 +643,12 @@ function TaskCenterSkeleton({ viewMode, label }: { viewMode: TaskViewMode; label
         <div className="task-center-list" aria-busy="true" aria-label={label}>
             {Array.from({ length: 6 }, (_, index) => (
                 <div key={index} className="task-center-row is-skeleton" aria-hidden="true">
-                    <span className="task-center-thumb" />
-                    <div className="task-center-row-main">
-                        <span className="task-center-skeleton-line" />
-                        <span className="task-center-skeleton-line is-sm" />
+                    <div className="task-center-row-task">
+                        <span className="task-center-thumb" />
+                        <div className="task-center-row-main">
+                            <span className="task-center-skeleton-line" />
+                            <span className="task-center-skeleton-line is-sm" />
+                        </div>
                     </div>
                 </div>
             ))}

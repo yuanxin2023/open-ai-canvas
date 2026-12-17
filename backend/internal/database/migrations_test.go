@@ -31,8 +31,8 @@ func TestCurrentSchemaVersionMatchesMigrationPlan(t *testing.T) {
 			}
 		}
 		latest := plan[len(plan)-1]
-		if CurrentSchemaVersion != latest.version || latest.name != "database_backup_jobs" {
-			t.Fatalf("%s latest migration = %d/%q, want %d/database_backup_jobs", name, latest.version, latest.name, CurrentSchemaVersion)
+		if CurrentSchemaVersion != latest.version || latest.name != "wallet_settled_balance_snapshot" {
+			t.Fatalf("%s latest migration = %d/%q, want %d/wallet_settled_balance_snapshot", name, latest.version, latest.name, CurrentSchemaVersion)
 		}
 	}
 }
@@ -301,7 +301,7 @@ func TestMigrateSchemaSupportsLocalAndUpstreamPost23Lineages(t *testing.T) {
 			if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
 				t.Fatalf("status = %+v, err = %v", status, err)
 			}
-			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, 149: "channel_catalog_model_identity", 150: "retire_curated_inspirations", CurrentSchemaVersion: "database_backup_jobs"} {
+			for version, expectedName := range map[int64]string{24: scenario.expectedV24Name, 114: scenario.expectedTailName, 149: "channel_catalog_model_identity", 150: "retire_curated_inspirations", 155: "database_backup_jobs", 156: "wallet_available_balance_snapshot", CurrentSchemaVersion: "wallet_settled_balance_snapshot"} {
 				var record schemaMigration
 				if err := db.First(&record, "version = ?", version).Error; err != nil {
 					t.Fatal(err)

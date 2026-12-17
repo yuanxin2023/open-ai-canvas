@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { App, Button, Checkbox, Grid, Input, Space } from "antd";
+import { App, Button, Checkbox, Input, Space } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import type { ColumnsType } from "antd/es/table";
 import { Copy, Pencil, Plus, Power, RefreshCw, Search, Trash2 } from "lucide-react";
 
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
 import { ChannelModelIdentity } from "../channels/channel-model-identity";
+import { channelModelColumn, channelModelTableComponents } from "../channels/channel-model-table";
 import { AdminRecordCell } from "../ui/record";
 import { modelProtocolDefinition, modelProtocolLabel, type ModelProtocol } from "@/lib/model-protocols";
 import { fetchPluginProviderCatalog } from "@/services/api/plugin-catalog";
@@ -65,7 +66,6 @@ export function ChannelModelManager({
     filters?: ChannelModelFilters;
 }) {
     const { message, modal } = App.useApp();
-    const screens = Grid.useBreakpoint();
     const [togglingId, setTogglingId] = useState<string | null>(null);
     const [items, setItems] = useState<ChannelModel[]>([]);
     const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
@@ -326,26 +326,23 @@ export function ChannelModelManager({
     const columns: ColumnsType<ChannelModel> = [
         {
             title: "模型",
-            width: 260,
+            className: "admin-channel-model-identity-cell",
             render: (_, item) => <ChannelModelIdentity item={item} />,
         },
-        { title: "描述 / 标签", key: "details", width: 200, render: (_, item) => <ChannelModelDetailsCell description={item.description} tags={item.tags} /> },
+        { ...channelModelColumn("描述 / 标签"), key: "details", render: (_, item) => <ChannelModelDetailsCell description={item.description} tags={item.tags} /> },
         {
-            title: "请求协议",
+            ...channelModelColumn("请求协议"),
             dataIndex: "protocol",
-            width: 190,
             render: (value: ModelProtocol) =>
                 value ? <AdminRecordCell primary={modelProtocolLabel(value, availableProtocols)} secondary={modelProtocolDefinition(value, availableProtocols)?.create} /> : <AdminStatusBadge label="待配置" tone="warning" />,
         },
-        { title: "稳定性（24h）", key: "health", width: 140, render: (_, item) => <ChannelModelHealthCell health={health?.get(channelModelHealthKey(channel.id, item.modelKey))} loading={healthLoading} /> },
-        { title: "规格成本价 / 销售价 / 加价", width: 310, render: (_, item) => <ChannelModelCostSummary item={item} /> },
-        { title: "价格版本", dataIndex: "priceVersion", width: 80, render: (value) => `v${value}` },
-        { title: "状态", dataIndex: "enabled", width: 80, render: (enabled) => <AdminStatusBadge label={enabled ? "启用" : "停用"} tone={enabled ? "success" : "neutral"} /> },
+        { ...channelModelColumn("稳定性（24h）"), key: "health", render: (_, item) => <ChannelModelHealthCell health={health?.get(channelModelHealthKey(channel.id, item.modelKey))} loading={healthLoading} /> },
+        { ...channelModelColumn("规格成本价 / 销售价 / 加价"), key: "pricing", render: (_, item) => <ChannelModelCostSummary item={item} /> },
+        { ...channelModelColumn("价格版本"), dataIndex: "priceVersion", render: (value) => `v${value}` },
+        { ...channelModelColumn("状态"), dataIndex: "enabled", render: (enabled) => <AdminStatusBadge label={enabled ? "启用" : "停用"} tone={enabled ? "success" : "neutral"} /> },
         {
             title: "操作",
-            width: 146,
-            align: "right",
-            fixed: screens.md ? "right" : undefined,
+            className: "admin-channel-model-actions-cell",
             render: (_, item) => (
                 <AdminRowActions
                     primary={{ label: opensModelParameters(item) ? "编辑参数" : "编辑", icon: <Pencil className="size-3.5" />, disabled: deletingSelected, onClick: () => startEdit(item) }}
@@ -554,7 +551,8 @@ export function ChannelModelManager({
                     </AdminBatchBar>
                 }
                 table={{
-                    className: "app-data-table",
+                    className: "app-data-table admin-channel-model-table",
+                    components: channelModelTableComponents,
                     rowKey: "id",
                     size: "small",
                     loading,
@@ -570,8 +568,6 @@ export function ChannelModelManager({
                     columns,
                     dataSource: pagedItems,
                     pagination: false,
-                    tableLayout: "fixed",
-                    scroll: { x: 1455 },
                 }}
                 footer={
                     filteredItems.length > pageSize ? (

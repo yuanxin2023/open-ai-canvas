@@ -132,7 +132,7 @@ export default function AnalyticsPanel({ users, channels }: Props) {
             title: "模型",
             dataIndex: "model",
             fixed: "left",
-            width: 210,
+            width: 224,
             render: (value, row) => (
                 <div>
                     <div className="font-medium">{value}</div>
@@ -142,13 +142,13 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                 </div>
             ),
         },
-        { title: "任务 / 请求", width: 120, render: (_, row) => `${row.tasks} / ${row.requests}` },
-        { title: "用户", dataIndex: "uniqueUsers", width: 80 },
-        { title: "任务成功率", dataIndex: "taskSuccessRate", width: 110, render: percent },
-        { title: "请求成功率", dataIndex: "requestSuccessRate", width: 110, render: percent },
-        { title: "P50 / P95", width: 145, render: (_, row) => `${formatDuration(row.p50DurationMs)} / ${formatDuration(row.p95DurationMs)}` },
-        { title: "Token（入 / 出 / 缓存）", width: 190, render: (_, row) => (row.usageAvailable ? `${formatNumber(row.inputTokens)} / ${formatNumber(row.outputTokens)} / ${formatNumber(row.cachedTokens)}` : "--") },
-        { title: "媒体 / 视频秒", width: 125, render: (_, row) => `${row.mediaCount} / ${row.videoSeconds}` },
+        { title: "任务 / 请求", width: 92, render: (_, row) => `${row.tasks} / ${row.requests}` },
+        { title: "用户", dataIndex: "uniqueUsers", width: 56 },
+        { title: "任务成功率", dataIndex: "taskSuccessRate", width: 95, render: percent },
+        { title: "请求成功率", dataIndex: "requestSuccessRate", width: 95, render: percent },
+        { title: "P50 / P95", width: 108, render: (_, row) => `${formatDuration(row.p50DurationMs)} / ${formatDuration(row.p95DurationMs)}` },
+        { title: "Token（入 / 出 / 缓存）", width: 158, render: (_, row) => (row.usageAvailable ? `${formatNumber(row.inputTokens)} / ${formatNumber(row.outputTokens)} / ${formatNumber(row.cachedTokens)}` : "--") },
+        { title: "媒体 / 视频秒", width: 106, render: (_, row) => `${row.mediaCount} / ${row.videoSeconds}` },
         ...analyticsFinanceColumns,
     ];
 
@@ -189,7 +189,9 @@ export default function AnalyticsPanel({ users, channels }: Props) {
     const failureTotal = failureRows.reduce((sum, item) => sum + item.count, 0);
     const topFailure = failureRows.reduce<AdminAnalytics["failures"][number] | undefined>((current, item) => (!current || item.count > current.count ? item : current), undefined);
     const finance = data?.kpi.finance;
+    const profitMicrocredits = finance ? finance.profitMicrocredits : null;
     const financeUnavailable = data !== null && (!finance || modelRows.some((row) => !row.finance));
+    const missingCostOrders = finance && finance.costedOrders < finance.settledOrders ? finance.settledOrders - finance.costedOrders : 0;
     const trendHasData = trendMetric === "volume" ? trend.some((item) => item.tasks > 0 || item.requests > 0) : trendMetric === "quality" ? trend.some((item) => item.requests > 0) : trend.some((item) => item.activeUsers > 0);
     const trendTitle = trendMetric === "volume" ? "任务与请求趋势" : trendMetric === "quality" ? "请求质量趋势" : "用户活跃趋势";
     const pageRows = <T,>(rows: T[], page: number) => rows.slice((page - 1) * analyticsPageSize, page * analyticsPageSize);
@@ -227,19 +229,6 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                 }}
                 trailing={
                     <>
-                        <div className="admin-analytics-range-picker" role="group" aria-label="时间范围">
-                            <span className="sr-only">时间范围</span>
-                            <DatePicker.RangePicker
-                                allowClear={false}
-                                value={range}
-                                onChange={(value) => {
-                                    if (value?.[0] && value?.[1]) {
-                                        setRangePreset(undefined);
-                                        setRange([value[0], value[1]]);
-                                    }
-                                }}
-                            />
-                        </div>
                         <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void reload()}>
                             刷新
                         </Button>
@@ -275,6 +264,19 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                             {label}
                         </button>
                     ))}
+                </div>
+                <div className="admin-analytics-range-picker" role="group" aria-label="时间范围">
+                    <DatePicker.RangePicker
+                        allowClear={false}
+                        classNames={{ popup: { root: "admin-analytics-range-popup" } }}
+                        value={range}
+                        onChange={(value) => {
+                            if (value?.[0] && value?.[1]) {
+                                setRangePreset(undefined);
+                                setRange([value[0], value[1]]);
+                            }
+                        }}
+                    />
                 </div>
             </ListToolbar>
 
@@ -324,33 +326,6 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                     tone={!data || !data.kpi.upstreamRequests ? "neutral" : data.kpi.successRate < 90 ? "warning" : "success"}
                 />
                 <AnalyticsHealthCard icon={<Clock3 className="size-4" />} label="P95 请求耗时" value={data && data.kpi.upstreamRequests > 0 ? formatDuration(data.kpi.p95DurationMs) : "--"} detail="模型生成请求，不含状态查询与下载" />
-                <AnalyticsHealthCard icon={<Workflow className="size-4" />} label="当前排队" value={data ? formatNumber(data.kpi.currentQueuedTasks) : "--"} detail="实时快照 · 非历史累计" tone={data?.kpi.currentQueuedTasks ? "warning" : "neutral"} />
-                <AnalyticsHealthCard
-                    icon={<CircleDollarSign className="size-4" />}
-                    label="成本与利润（积分）"
-                    value={
-                        finance ? (
-                            <dl className="admin-analytics-finance-values">
-                                <div>
-                                    <dt>成本</dt>
-                                    <dd>{formatFinanceCost(finance)}</dd>
-                                </div>
-                                <div>
-                                    <dt>利润</dt>
-                                    <dd>{formatCredits(finance.profitMicrocredits)}</dd>
-                                </div>
-                                <div>
-                                    <dt>利润率</dt>
-                                    <dd>{formatFinanceMargin(finance.profitMargin)}</dd>
-                                </div>
-                            </dl>
-                        ) : (
-                            "--"
-                        )
-                    }
-                    detail={finance ? `成本覆盖 ${finance.costedOrders}/${finance.settledOrders} 笔已结算订单` : undefined}
-                    tone={finance && (finance.costedOrders < finance.settledOrders || (finance.profitMicrocredits ?? 0) < 0) ? "warning" : "neutral"}
-                />
             </section>
 
             <div className="admin-analytics-overview-grid">
@@ -379,7 +354,7 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                             <ResponsiveContainer width="100%" height="100%">
                                 <ComposedChart data={data?.trend || []} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}>
                                     <CartesianGrid stroke="currentColor" className="text-foreground/10" vertical={false} />
-                                    <XAxis dataKey="day" tickFormatter={(value) => value.slice(5)} tick={{ fontSize: 11 }} />
+                                    <XAxis dataKey="day" tickFormatter={(value) => value.slice(5)} tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={28} />
                                     {trendMetric === "quality" ? <YAxis yAxisId="primary" domain={[0, 100]} tickFormatter={(value) => `${value}%`} tick={{ fontSize: 11 }} /> : <YAxis yAxisId="primary" allowDecimals={false} tick={{ fontSize: 11 }} />}
                                     <ChartTooltip labelFormatter={(value) => `日期 ${value}`} />
                                     {trendMetric === "volume" ? <Legend wrapperStyle={{ fontSize: 12 }} /> : null}
@@ -405,15 +380,12 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                     )}
                 </section>
 
-                <aside className="admin-analytics-attention" aria-labelledby="admin-analytics-attention-title">
-                    <div className="admin-analytics-attention-heading">
-                        <div>
+                <div className="admin-analytics-overview-side">
+                    <section className="admin-analytics-attention" aria-labelledby="admin-analytics-attention-title">
+                        <div className="admin-analytics-attention-heading">
                             <h2 id="admin-analytics-attention-title">需要关注</h2>
-                            <p>优先展示可能需要处理的运行状态。</p>
+                            <AdminStatusBadge label={!data ? "状态未知" : failureTotal > 0 ? `${formatNumber(failureTotal)} 次异常` : "未记录异常"} tone={!data ? "neutral" : failureTotal > 0 ? "warning" : "success"} />
                         </div>
-                        <AdminStatusBadge label={!data ? "状态未知" : failureTotal > 0 ? `${formatNumber(failureTotal)} 次异常` : "未记录异常"} tone={!data ? "neutral" : failureTotal > 0 ? "warning" : "success"} />
-                    </div>
-                    <div className="admin-analytics-attention-list">
                         <AnalyticsAttentionItem
                             icon={<AlertTriangle className="size-4" />}
                             label="异常请求"
@@ -426,36 +398,36 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                             icon={<Clock3 className="size-4" />}
                             label="当前队列"
                             value={data ? formatNumber(data.kpi.currentQueuedTasks) : "--"}
-                            description={!data ? "数据尚未就绪" : data.kpi.currentQueuedTasks ? "存在等待执行的生成任务" : "没有排队中的生成任务"}
+                            description={!data ? "数据尚未就绪" : data.kpi.currentQueuedTasks ? "实时快照 · 有生成任务等待执行" : "实时快照 · 无排队中的生成任务"}
                             tone={!data ? "neutral" : data.kpi.currentQueuedTasks ? "warning" : "success"}
                         />
-                        <AnalyticsAttentionItem
-                            icon={<CircleDollarSign className="size-4" />}
-                            label="成本覆盖订单"
-                            value={finance ? `${finance.costedOrders}/${finance.settledOrders}` : "--"}
-                            description={
-                                !finance
-                                    ? "财务统计尚未返回"
-                                    : finance.settledOrders
-                                      ? finance.costedOrders === finance.settledOrders
-                                          ? "已结算订单成本完整"
-                                          : `${finance.settledOrders - finance.costedOrders} 笔缺少成本快照或有效用量`
-                                      : "当前范围暂无已结算订单"
-                            }
-                            tone={finance && finance.costedOrders < finance.settledOrders ? "warning" : "neutral"}
-                            onClick={() => openAnalysis("models")}
-                        />
-                    </div>
-                </aside>
+                    </section>
+                    <section className="admin-analytics-finance" aria-labelledby="admin-analytics-finance-title">
+                        <h2 id="admin-analytics-finance-title">成本与利润（积分）</h2>
+                        <dl className="admin-analytics-finance-values">
+                            <div>
+                                <dt>成本</dt>
+                                <dd>{formatFinanceCost(finance)}</dd>
+                            </div>
+                            <div>
+                                <dt>利润</dt>
+                                <dd data-tone={(profitMicrocredits ?? 0) < 0 ? "warning" : undefined}>{formatCredits(profitMicrocredits)}</dd>
+                            </div>
+                            <div>
+                                <dt>利润率</dt>
+                                <dd>{formatFinanceMargin(finance?.profitMargin)}</dd>
+                            </div>
+                        </dl>
+                        <button type="button" className="admin-analytics-finance-coverage" onClick={() => openAnalysis("models")}>
+                            <span>{finance ? `成本覆盖 ${formatNumber(finance.costedOrders)}/${formatNumber(finance.settledOrders)} 笔已结算订单` : "财务统计尚未返回"}</span>
+                            {missingCostOrders > 0 ? <span className="admin-analytics-finance-coverage-note">{formatNumber(missingCostOrders)} 笔缺少成本快照或有效用量</span> : null}
+                        </button>
+                    </section>
+                </div>
             </div>
 
-            <section id="admin-analytics-analysis" className="admin-analytics-analysis-section">
-                <div className="admin-analytics-analysis-heading">
-                    <div>
-                        <h2>深度分析</h2>
-                        <p>按模型、用户或异常类型继续核对当前统计范围。</p>
-                    </div>
-                </div>
+            <section id="admin-analytics-analysis" className="admin-analytics-analysis-section" aria-labelledby="admin-analytics-analysis-title">
+                <h2 id="admin-analytics-analysis-title">深度分析</h2>
                 <Tabs
                     activeKey={analysisTab}
                     onChange={(key) => setAnalysisTab(key as AnalysisTab)}
@@ -466,7 +438,7 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                             label: "模型分析",
                             children: (
                                 <AdminDataTable
-                                    table={{ rowKey: (row) => `${row.model}:${row.capability}`, size: "small", loading, columns: modelColumns, dataSource: pageRows(modelRows, modelPage), pagination: false, scroll: { x: 1600 } }}
+                                    table={{ rowKey: (row) => `${row.model}:${row.capability}`, size: "small", loading, columns: modelColumns, dataSource: pageRows(modelRows, modelPage), pagination: false, scroll: { x: 1365 } }}
                                     empty={<AdminTableEmpty />}
                                     skeletonColumns={12}
                                     footer={<PaginationBar alwaysShow current={modelPage} pageSize={analyticsPageSize} total={modelRows.length} onChange={(page) => setModelPage(page)} pageSizeOptions={[analyticsPageSize]} />}
@@ -504,14 +476,16 @@ export default function AnalyticsPanel({ users, channels }: Props) {
     );
 }
 
-function AnalyticsHealthCard({ icon, label, value, trend, detail, tone = "neutral" }: { icon: ReactNode; label: string; value: ReactNode; trend?: { value: string; tone?: AdminStatusTone }; detail?: string; tone?: AdminStatusTone }) {
+function AnalyticsHealthCard({ icon, label, value, trend, detail, tone = "neutral" }: { icon: ReactNode; label: string; value: string; trend?: { value: string; tone?: AdminStatusTone }; detail?: string; tone?: AdminStatusTone }) {
     return (
         <article className="admin-analytics-health-card" data-tone={tone}>
             <div className="admin-analytics-health-card-heading">
                 <span aria-hidden="true">{icon}</span>
                 <span>{label}</span>
             </div>
-            <div className="admin-analytics-health-card-value">{value}</div>
+            <div className="admin-analytics-health-card-value" title={value}>
+                {value}
+            </div>
             <div className="admin-analytics-health-card-meta">
                 {trend ? <AdminStatusBadge label={trend.value} tone={trend.tone || "neutral"} /> : null}
                 {detail ? <span>{detail}</span> : null}

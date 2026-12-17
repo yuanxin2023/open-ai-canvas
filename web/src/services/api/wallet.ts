@@ -62,6 +62,7 @@ export type WalletBillingEntry = {
     reservedMicrocredits: number;
     chargedMicrocredits: number;
     refundedMicrocredits: number;
+    balanceAfterMicrocredits?: number | null;
     model?: string;
     scene?: string;
     note?: string;
@@ -69,6 +70,7 @@ export type WalletBillingEntry = {
 };
 
 export type WalletCreditEntry = Pick<CreditLedgerEntry, "id" | "type" | "amountMicrocredits" | "model" | "scene" | "note" | "createdAt"> & {
+    balanceAfterMicrocredits?: number | null;
     paymentProviderId?: string;
     paymentProviderName?: string;
 };

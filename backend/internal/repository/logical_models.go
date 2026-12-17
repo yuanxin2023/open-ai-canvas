@@ -356,7 +356,7 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 					ID: newRepositoryID(), UserID: order.UserID, Type: entryType,
 					AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
 					AvailableDeltaMicrocredits: -resDelta.General, ReservedDeltaMicrocredits: resDelta.General,
-					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
+					AvailableAfterMicrocredits: account.AvailableMicrocredits, SettledBalanceAfterMicrocredits: account.SettledBalanceSnapshot(), ReservedAfterMicrocredits: account.ReservedMicrocredits,
 					BillingOrderID: order.ID, Model: order.Model, ChannelID: channelID, Scene: order.Scene,
 					Note: "备用供应线路价格调整",
 				}).Error; err != nil {

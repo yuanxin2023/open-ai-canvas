@@ -15,8 +15,8 @@ export function formatFinanceMargin(value: number | null | undefined) {
 }
 
 export const analyticsFinanceColumns: ColumnsType<AdminAnalytics["models"][number]> = [
-    { title: "收入（积分）", width: 130, render: (_, row) => formatCredits(row.finance?.revenueMicrocredits) },
-    { title: "成本（积分）", width: 150, render: (_, row) => formatFinanceCost(row.finance) },
-    { title: "利润（积分）", width: 130, render: (_, row) => formatCredits(row.finance?.profitMicrocredits) },
-    { title: "利润率", width: 100, render: (_, row) => formatFinanceMargin(row.finance?.profitMargin) },
+    { title: "收入（积分）", width: 106, render: (_, row) => formatCredits(row.finance?.revenueMicrocredits) },
+    { title: "成本（积分）", width: 124, render: (_, row) => formatFinanceCost(row.finance) },
+    { title: "利润（积分）", width: 106, render: (_, row) => formatCredits(row.finance?.profitMicrocredits) },
+    { title: "利润率", width: 92, render: (_, row) => formatFinanceMargin(row.finance?.profitMargin) },
 ];

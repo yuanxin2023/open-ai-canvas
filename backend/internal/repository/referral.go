@@ -219,7 +219,7 @@ func (r *Repository) ReviewReferralReward(id, reviewerID string, approve bool, n
 			if err := tx.First(&account, "user_id = ?", reward.InviterID).Error; err != nil {
 				return err
 			}
-			if err := tx.Model(&entry).Updates(map[string]any{"available_delta_microcredits": reward.RewardMicrocredits, "available_after_microcredits": account.AvailableMicrocredits, "reserved_after_microcredits": account.ReservedMicrocredits}).Error; err != nil {
+			if err := tx.Model(&entry).Updates(map[string]any{"available_delta_microcredits": reward.RewardMicrocredits, "available_after_microcredits": account.AvailableMicrocredits, "settled_balance_after_microcredits": account.SettledBalanceSnapshot(), "reserved_after_microcredits": account.ReservedMicrocredits}).Error; err != nil {
 				return err
 			}
 		}

@@ -5,7 +5,7 @@ description: AI 创作工作台后端核心持久化表与状态边界
 
 # 后端数据库
 
-当前整合 Schema 为 **155**。本地 1–150 的编号、名称和校验和保持稳定。官方 122–126 依次追加为本地 151–155。`yingce_schema_migrations` 附属账本保持 1–9。原版本映射及验证见 [v1.9.0 本地整合](./upstream-v190-integration)。现有库先执行 `migrate-schema up`，再用 `migrate-schema verify` 核对迁移记录。
+当前整合 Schema 为 **157**。本地 1–150 的编号、名称和校验和保持稳定。新库及已采用整合谱系的数据库将官方 122–126 保留为本地 151–155，积分余额快照追加为 156–157。已在 151–152 执行积分余额快照的数据库保留这两条历史记录，官方后续迁移按 153–157 追加；仅接受已知名称与校验和，不修改任何已执行迁移的编号、校验和或时间。下文涉及 151–155 的说明采用新库编号，积分优先谱系的对应编号加 2。`yingce_schema_migrations` 附属账本保持 1–9。原版本映射及验证见 [v1.9.0 本地整合](./upstream-v190-integration)。升级前备份数据库和业务文件，在副本执行 `migrate-schema up`、`migrate-schema verify` 并核对原有记录后，再升级日常库。
 
 ## 可续跑的支付对账（本地 Schema 154）
 
@@ -1010,6 +1010,10 @@ schema v27 为 `channel_model_price_tiers` 和 `billing_orders` 添加 `cost_con
 Schema 150 清空 `inspirations`、`inspiration_catalog_records`、`inspiration_cover_drafts`，移除 `admin.content.inspirations` 授权，并停止补种。旧表空结构保留供历史迁移及既有资源引用检查使用。封面资源不在迁移中直接物理删除，继续通过通用资源引用检查与闲置资源清理处理。
 
 个人提示词、平台模板、用户灵感库、`inspiration_feed_entries` 和静态内容包保留。升级前备份，再执行 `migrate-schema up` 与 `verify`；回退使用升级前备份。
+
+Schema 156（积分优先谱系为 151）为 `credit_ledger_entries` 增加可空字段 `total_available_after_microcredits`，记录通用、图片和视频可用积分之和。
+
+Schema 157（积分优先谱系为 152）增加可空字段 `settled_balance_after_microcredits`。积分变动事务记录通用、图片和视频的可用额及预留额之和。已有记录原样保留。钱包可用同一笔旧流水的通用可用额和预留额相加，条件是账户当时尚无专项积分兑换。其余缺少结算快照的历史余额留空。
 
 ## 系统公告
 

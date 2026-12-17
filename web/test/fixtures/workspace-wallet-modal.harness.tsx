@@ -45,12 +45,14 @@ const billing: WalletHistoryEntry = {
     reservedMicrocredits: 11_666,
     chargedMicrocredits: 3_904,
     refundedMicrocredits: 7_762,
+    balanceAfterMicrocredits: 133_000_000,
     createdAt,
 };
 const income: WalletHistoryEntry = {
     id: "income",
     type: "payment_topup",
     amountMicrocredits: 1_000_000,
+    balanceAfterMicrocredits: 134_000_000,
     paymentProviderId: "wechat-native",
     paymentProviderName: "微信支付",
     createdAt,
@@ -107,17 +109,17 @@ test("统一历史按筛选与分页读取，晚到响应不能覆盖当前筛�
     try {
         expect(view.requests[0]).toMatchObject({ type: "all", page: 1 });
         await act(async () => view.requests[0]!.reply([billing], 21));
-        expect(document.querySelector(".workspace-wallet-ledger-amount")?.textContent).toBe("-0.003904积分");
-        expect(document.querySelector(".workspace-wallet-ledger-status")?.textContent).toBe("已结算");
+        expect([...document.querySelectorAll(".workspace-wallet-ledger-amount")].map((cell) => cell.textContent)).toEqual(["-0.003904", "133"]);
         await clickButton("下一页");
         expect(view.requests[1]).toMatchObject({ type: "all", page: 2 });
         await filter("充值与调整");
         expect(view.requests[2]).toMatchObject({ type: "income", page: 1 });
         await act(async () => view.requests[2]!.reply([income], 21));
         expect(document.body.textContent).toContain("充值渠道：微信支付");
-        await act(async () => view.requests[1]!.reply([{ ...billing, note: "过期消费响应" }]));
+        await act(async () => view.requests[1]!.reply([{ ...billing, model: "过期消费响应" }]));
         expect(document.body.textContent).not.toContain("过期消费响应");
         expect(document.body.textContent).toContain("充值渠道：微信支付");
+        expect([...document.querySelectorAll(".workspace-wallet-ledger-amount")].map((cell) => cell.textContent)).toEqual(["+1", "134"]);
         await filter("模型消费");
         expect(view.requests[3]).toMatchObject({ type: "consume", page: 1 });
         await act(async () => view.requests[3]!.reply([]));

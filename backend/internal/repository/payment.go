@@ -616,9 +616,10 @@ func creditPaymentTopup(tx *gorm.DB, order *model.PaymentOrder, referenceKey str
 		return err
 	}
 	return tx.Model(&entry).Updates(map[string]any{
-		"available_delta_microcredits": order.CreditsMicrocredits,
-		"available_after_microcredits": account.AvailableMicrocredits,
-		"reserved_after_microcredits":  account.ReservedMicrocredits,
+		"available_delta_microcredits":       order.CreditsMicrocredits,
+		"available_after_microcredits":       account.AvailableMicrocredits,
+		"settled_balance_after_microcredits": account.SettledBalanceSnapshot(),
+		"reserved_after_microcredits":        account.ReservedMicrocredits,
 	}).Error
 }
 
