@@ -23,7 +23,6 @@ const REASON_MESSAGES: Record<string, string> = {
     provider_request_failed: MODEL_SERVICE_ERROR_MESSAGE,
     model_catalog_mismatch: "模型配置已更新，请重新选择模型后再试。",
     invalid_model_selection: "模型选择无效，请重新选择模型后再试。",
-    quota_exceeded: "积分或额度不足，请充值后再试。",
     storage_capacity_exceeded: "账号存储空间不足，请清理素材或联系管理员调整配额。",
     agent_history_capacity_exceeded: "Agent 历史容量不足，请联系管理员调高 Agent 历史额度或清理历史。",
     drama_budget_exhausted: "这部短剧已达到预算上限（含画布精修花费），请在短剧设置里提高预算后再生成。",
@@ -83,6 +82,7 @@ export function generationErrorMessage(error: unknown) {
     if (isContentModerationError(raw)) return contentModerationMessage(raw);
 
     const reason = structuredErrorReason(error);
+    if (reason === "quota_exceeded") return raw || "账号资源配额不足，请联系管理员检查配额。";
     if (reason === "model_capability_not_supported") return MODEL_CAPABILITY_ERROR_MESSAGE;
     if (reason === "invalid_argument" && isModelCapabilityFailure(raw)) return MODEL_CAPABILITY_ERROR_MESSAGE;
     if (reason === "invalid_argument" && isModelParameterFailure(raw)) return MODEL_PARAMETER_ERROR_MESSAGE;

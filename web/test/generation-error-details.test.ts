@@ -1,6 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { CONTENT_MODERATION_MESSAGE, generationErrorMessage, generationFailureMetadata } from "../src/lib/generation-error";
 import { STORAGE_LIMIT_REASONS } from "../src/lib/workspace-storage";
+import { ApiError } from "../src/services/api/request";
+
+test("generation preserves the resource limit without suggesting a credit purchase", () => {
+    const message = "每个账号 UTC 自然日上传额度不足以容纳一个最大生成文件（64MB）";
+    const error = new ApiError(message, { status: 403, code: 40301, reason: "quota_exceeded" });
+    expect(generationErrorMessage(error)).toBe(message);
+    expect(generationFailureMetadata(error, "test")).toEqual({ errorDetails: message });
+    expect(generationErrorMessage({ reason: "quota_exceeded" })).toContain("资源配额");
+    expect(generationErrorMessage({ reason: "quota_exceeded", msg: "账号素材数量已达到 100 个上限；上游：https://private.test" })).toBe("账号素材数量已达到 100 个上限");
+});
+
+test("only an actual credit shortfall retains image purchase guidance", () => {
+    const error = new ApiError("积分不足，请充值后重试", { status: 400, code: 40001, reason: "insufficient_credits" });
+    expect(generationErrorMessage(error)).toBe(error.message);
+    expect(generationFailureMetadata(error, "test")).toEqual({ errorDetails: error.message, generationErrorReason: "insufficient_credits" });
+});
 
 test("Agent history quota explains recovery without offering file storage", () => {
     const reason = "agent_history_capacity_exceeded";
