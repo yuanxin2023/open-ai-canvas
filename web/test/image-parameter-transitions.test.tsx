@@ -6,6 +6,7 @@ import { IMAGE_RATIOS, imagePresetForRatio, imageSizeConfigWithPresets } from ".
 import { defaultImageCapabilityConfig, type ImageCapabilityConfig } from "../src/lib/model-capabilities";
 import { projectLogicalCapability } from "../src/lib/user-session";
 import { capabilitySpecFromChannelModel } from "../src/pages/admin/logical-models/model-routing-capabilities";
+import { resolveImageWireSize } from "../src/services/api/image-validation";
 import type { ChannelModel } from "../src/services/api/wallet";
 
 const definitions: ImageParameter[] = [
@@ -144,6 +145,22 @@ describe("图片尺寸与分辨率配置顺序", () => {
         const disabled = change(profile, "size", { enabled: false });
         expect(imageParameterRequest(disabled, { size: "16:9", imageResolution: "2k" }, true)).toEqual({ imageResolution: "2k" });
         expect(change(disabled, "size", { enabled: true }).size.presets).toEqual([exact]);
+    });
+
+    test("同一画幅的 1K 和 8K 分开保存，直连只使用对应档位的精确像素", () => {
+        let profile = change(disabledProfile(), "size", { enabled: true, values: ["1:1", "16:9"] });
+        profile = change(profile, "imageResolution", { enabled: true, values: ["1k", "8k"], default: "8k" });
+        const presets = [imagePresetForRatio("1k", "1:1"), imagePresetForRatio("1k", "16:9"), { tier: "8k", ratio: "1:1", width: 8192, height: 8192, size: "8192x8192" }];
+        profile = updateImageParameterSize(profile, imageSizeConfigWithPresets(profile, presets));
+        const reopened = resolveImageParameters(JSON.parse(JSON.stringify(profile)), definitions, "gemini-nano-banana-3", "openai-image");
+        const spec = capabilitySpecFromChannelModel({ capability: "image", capabilityConfig: { version: 1, image: reopened } } as ChannelModel)!;
+        const projected = projectLogicalCapability(spec, {}).image!;
+        expect(imageParameterRequest(projected, { size: "1:1", imageResolution: "8k" }, true)).toEqual({ size: "1:1", imageResolution: "8k" });
+        expect(projected.size.presets).toEqual(presets);
+        expect(resolveImageWireSize(reopened, "1k", "1:1")).toEqual({ parameter: "size", value: "1024x1024" });
+        expect(resolveImageWireSize(reopened, "8k", "1:1")).toEqual({ parameter: "size", value: "8192x8192" });
+        expect(resolveImageWireSize(reopened, "auto", "1:1")?.value).toBe("8192x8192");
+        expect(() => resolveImageWireSize(reopened, "8k", "16:9")).toThrow("当前分辨率");
     });
 
     test("没有换算规则的档位保留待填写比例并显示提示", () => {

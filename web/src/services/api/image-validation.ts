@@ -1,4 +1,5 @@
 import { imageSizeRequest, type ImageCapabilityConfig } from "@/lib/model-capabilities";
+import { imageSizePresets } from "@/lib/image-size-presets";
 import type { ReferenceImage } from "@/types/image";
 
 const QUALITY_BASE: Record<string, number> = {
@@ -18,6 +19,7 @@ const IMAGE_SIZE_STEP = 16;
 const IMAGE_MIN_PIXELS = 655360;
 const IMAGE_MAX_PIXELS = 8294400;
 const IMAGE_MAX_EDGE = 3840;
+const DECLARED_IMAGE_MAX_EDGE = 100000;
 const IMAGE_MAX_RATIO = 3;
 const VOLCENGINE_ARK_IMAGE_MAX_PIXELS = 4624220;
 
@@ -77,13 +79,29 @@ export function parseImageDimensions(value: string) {
     return { width: Number(match[1]), height: Number(match[2]) };
 }
 
-export function validateImageSize(width: number, height: number, requireStepAlignment = true) {
+function validatePositiveDimensions(width: number, height: number) {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) throw new Error("图像尺寸必须是正整数，例如 1024x1024");
+}
+
+// 声明式预设与后端 validateImageCapabilityConfig 使用相同的边长上限，不能套用自由输入的像素预算。
+export function validateDeclaredImageSize(width: number, height: number) {
+    validatePositiveDimensions(width, height);
+    if (Math.max(width, height) > DECLARED_IMAGE_MAX_EDGE) throw new Error(`图像尺寸最长边不能超过 ${DECLARED_IMAGE_MAX_EDGE}px，请调整尺寸`);
+}
+
+export function validateImageSize(width: number, height: number, requireStepAlignment = true) {
+    validatePositiveDimensions(width, height);
     if (requireStepAlignment && (width % IMAGE_SIZE_STEP !== 0 || height % IMAGE_SIZE_STEP !== 0)) throw new Error("图像尺寸的宽高必须是 16 的倍数，请调整尺寸");
     if (Math.max(width, height) > IMAGE_MAX_EDGE) throw new Error("图像尺寸最长边不能超过 3840px，请调整尺寸");
     if (Math.max(width, height) / Math.min(width, height) > IMAGE_MAX_RATIO) throw new Error("图像宽高比不能超过 3:1，请调整尺寸");
     const pixels = width * height;
     if (pixels < IMAGE_MIN_PIXELS || pixels > IMAGE_MAX_PIXELS) throw new Error("图像总像素需在 655360 到 8294400 之间，请调整尺寸");
+}
+
+export function validateImagePixelSelection(profile: ImageCapabilityConfig, width: number, height: number) {
+    const exact = profile.size.values.includes(`${width}x${height}`);
+    if (exact && profile.parameters) validateDeclaredImageSize(width, height);
+    else validateImageSize(width, height, !exact);
 }
 
 export function resolveRequestSize(quality: string | undefined, size: string) {
@@ -112,24 +130,43 @@ function dimensionGCD(left: number, right: number) {
     return Math.max(1, left);
 }
 
+function imageSelectionTier(profile: ImageCapabilityConfig, qualityOrResolution?: string) {
+    if (profile.parameters) {
+        if (!profile.resolution.supported) return undefined;
+        if (qualityOrResolution && qualityOrResolution !== "auto" && profile.resolution.values.includes(qualityOrResolution)) return qualityOrResolution;
+        return profile.resolution.default === "auto" ? profile.size.defaultTier : profile.resolution.default;
+    }
+    const normalized = normalizeQuality(qualityOrResolution || profile.quality.default);
+    return normalized === "low" ? "1k" : normalized === "medium" ? "2k" : normalized === "high" ? "4k" : undefined;
+}
+
 export function resolveImageRequestSize(profile: ImageCapabilityConfig, quality: string | undefined, size: string) {
     const request = imageSizeRequest(profile, size);
     if (!request) return undefined;
     if (request.parameter === "aspect_ratio" && !profile.size.allowCustom && profile.size.presets?.length) {
-        const normalized = normalizeQuality(quality || profile.quality.default);
-        const tier = normalized === "low" ? "1k" : normalized === "medium" ? "2k" : normalized === "high" ? "4k" : undefined;
+        const tier = imageSelectionTier(profile, quality);
         if (tier && !profile.size.presets.some((preset) => preset.tier === tier && preset.ratio === request.value)) {
             throw new Error("当前分辨率不支持所选图片宽高比");
         }
     }
     const dimensions = parseImageDimensions(request.value);
-    // 模型声明的精确预设（如 1920x1080）不应被自定义尺寸的 16 像素对齐规则拒绝。
-    if (request.parameter === "size" && dimensions && profile.size.values.includes(request.value)) {
-        validateImageSize(dimensions.width, dimensions.height, false);
-        return request;
+    if (request.parameter === "size" && dimensions) {
+        validateImagePixelSelection(profile, dimensions.width, dimensions.height);
+        return { parameter: request.parameter, value: `${dimensions.width}x${dimensions.height}` };
     }
     const value = request.parameter === "size" ? resolveRequestSize(quality, request.value) : resolveAspectRatio(request.value);
     return value ? { parameter: request.parameter, value } : undefined;
+}
+
+// 直连与后端 resolveImageTaskSize 一样，只在出网时把逻辑比例编码为模型声明的像素。
+export function resolveImageWireSize(profile: ImageCapabilityConfig, qualityOrResolution: string | undefined, size: string) {
+    const request = resolveImageRequestSize(profile, qualityOrResolution, size);
+    if (request?.parameter !== "aspect_ratio" || !profile.parameters?.some((field) => field.name === "size" && field.enabled !== false && field.encoding === "pixels")) return request;
+    const tier = imageSelectionTier(profile, qualityOrResolution);
+    const preset = imageSizePresets(profile).find((item) => item.ratio === request.value && (!tier || item.tier === tier));
+    if (!preset || preset.size !== `${preset.width}x${preset.height}`) throw new Error("当前分辨率未配置所选画幅的精确像素");
+    validateDeclaredImageSize(preset.width, preset.height);
+    return { parameter: "size" as const, value: preset.size };
 }
 
 export function validateImageCapability(profile: ImageCapabilityConfig, references: ReferenceImage[], mask?: ReferenceImage) {

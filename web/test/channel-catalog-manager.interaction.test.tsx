@@ -1,9 +1,9 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
 const dom = new Window({ url: "http://localhost/" });
 const originals = new Map<string, PropertyDescriptor | undefined>();
-for (const [key, value] of Object.entries({
+const domGlobals = {
     window: dom,
     document: dom.document,
     navigator: dom.navigator,
@@ -22,16 +22,19 @@ for (const [key, value] of Object.entries({
     ResizeObserver: dom.ResizeObserver,
     getComputedStyle: dom.getComputedStyle.bind(dom),
     IS_REACT_ACT_ENVIRONMENT: true,
-})) {
-    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+};
+for (const key of Object.keys(domGlobals)) originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+function installDom() {
+    for (const [key, value] of Object.entries(domGlobals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
+installDom();
 const { act, StrictMode } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { App } = await import("antd");
 const { apiClient } = await import("../src/services/api/request");
 const { ChannelModelManager } = await import("../src/pages/admin/components/channel-model-manager");
 const { useChannelKeySort } = await import("../src/pages/admin/channels/use-channel-key-sort");
+beforeEach(installDom);
 afterAll(() => {
     dom.happyDOM.abort();
     for (const [key, descriptor] of originals) {
@@ -294,7 +297,7 @@ test("网站共享筛选重置各组分页和选择，排序仍使用对应 Key"
         const b = host.querySelector('[data-group="b"]')!;
         expect(host.querySelectorAll(".admin-list-toolbar")).toHaveLength(0);
         expect(b.querySelector(".admin-table-pagination")).toBeNull();
-        await act(async () => (a.querySelector('[aria-label="下一页"]') as HTMLButtonElement).click());
+        await act(async () => (a.querySelector(".app-pagination-next") as HTMLButtonElement).click());
         expect(a.textContent).toContain("a-name-20");
         await act(async () => (a.querySelector('tbody input[type="checkbox"]') as HTMLInputElement).click());
         expect(a.textContent).toContain("统一调价");

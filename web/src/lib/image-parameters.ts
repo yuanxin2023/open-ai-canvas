@@ -161,7 +161,7 @@ export function projectImageParameters(profile: ImageCapabilityConfig, parameter
                   allowCustom: !size.values?.length,
                   presets: profile.size.presets?.filter(
                       (p) =>
-                          (!size.values?.length || size.values.includes(p.ratio) || size.values.includes(p.size)) &&
+                          ((!p.size && size.encoding === "pixels" && profile.size.parameter === "size") || !size.values?.length || size.values.includes(p.ratio) || size.values.includes(p.size)) &&
                           (!active.has("imageResolution") || !active.get("imageResolution")?.values?.length || active.get("imageResolution")!.values!.includes(p.tier)),
                   ),
               }

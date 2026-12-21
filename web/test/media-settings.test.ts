@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import axios from "axios";
-import { requestGeneration } from "../src/services/api/image";
+import { requestEdit, requestGeneration } from "../src/services/api/image";
 import { defaultModelCapabilityConfig, modelCapabilityConfigFor } from "../src/lib/model-capabilities";
 import { preserveVideoSettings, preserveImageSettings, videoSettingIssues, imageSettingIssues, mediaSettingIssues, resolvedMediaConfig } from "../src/lib/media-settings";
 import { projectImageParameters } from "../src/lib/image-parameters";
@@ -163,6 +163,41 @@ describe("媒体模型切换兼容设置", () => {
             axios.request = original;
         }
     });
+    for (const value of ["1:1", "8192x8192"]) {
+        test(`OpenAI Images 按声明的 ${value} 报价，生成与编辑都发送 8K 精确像素`, async () => {
+            const image = projectImageParameters(defaultModelCapabilityConfig().image!, [
+                { name: "size", label: "尺寸", type: "string", values: [value], default: value, encoding: "pixels" },
+                { name: "imageResolution", label: "分辨率", type: "string", enabled: false },
+            ]);
+            image.size.defaultTier = "8k";
+            image.size.presets = [{ tier: "8k", ratio: "1:1", size: "8192x8192", width: 8192, height: 8192 }];
+            const channel = createModelChannel({
+                id: "direct",
+                scope: "system",
+                interfaceType: "openai-image",
+                models: ["B"],
+                modelCosts: [{ model: "B", capability: "image", billingMode: "fixed_request", unitPriceMicrocredits: 0, capabilityConfig: { version: 1, image } }],
+            });
+            const config = { ...defaultConfig, channels: [channel], model: "direct::B", size: "1:1", quality: "auto", count: "1", imageParameters: "{}" };
+            const original = axios.request;
+            const bodies: unknown[] = [];
+            axios.request = (async (input: { data: unknown }) => {
+                bodies.push(input.data);
+                return { data: { data: [{ b64_json: "abc" }] } };
+            }) as typeof original;
+            try {
+                expect(modelQuoteRequest(config, config.model, "image")!.intent.options?.size).toBe(value);
+                await requestGeneration(config, "图片");
+                expect(bodies[0]).toMatchObject({ size: "8192x8192" });
+                expect(bodies[0]).not.toHaveProperty("aspect_ratio");
+                await requestEdit(config, "编辑", [{ id: "ref", name: "ref.png", type: "image/png", dataUrl: "data:image/png;base64,iVBORw0KGgo=" }]);
+                expect((bodies[1] as FormData).get("size")).toBe("8192x8192");
+                expect((bodies[1] as FormData).has("aspect_ratio")).toBe(false);
+            } finally {
+                axios.request = original;
+            }
+        });
+    }
     test("A→B→A 与同值重选保持原设置，同批显式新值优先", () => {
         const original: CanvasNodeData = {
             id: "roundtrip",

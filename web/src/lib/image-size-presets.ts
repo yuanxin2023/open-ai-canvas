@@ -189,7 +189,7 @@ export function imagePresetValue(profile: ImageCapabilityConfig, preset: ImageRe
 }
 
 export function imageSizeConfigWithPresets(profile: ImageCapabilityConfig, presets: ImageResolutionOption[]): ImageCapabilityConfig["size"] {
-    const values = [...new Set(presets.map((preset) => (profile.size.parameter === "aspect_ratio" ? preset.ratio : preset.size || preset.ratio)))];
+    const values = [...new Set(presets.map((preset) => (profile.size.parameter === "aspect_ratio" ? preset.ratio : preset.size)).filter(Boolean))];
     if (profile.size.values.includes("auto")) values.unshift("auto");
     if (!values.length) values.push("auto");
     return { ...profile.size, presets, values, default: values.includes(profile.size.default) ? profile.size.default : values[0] || "auto" };

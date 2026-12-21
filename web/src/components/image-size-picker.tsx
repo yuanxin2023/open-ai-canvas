@@ -5,7 +5,7 @@ import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { imageResolutionTiers, imagePresetForRatio, imagePresetValue, imageQualityForSelection, imageQualityForTier, imageResolutionUsesQuality, imageSizePresets, imageTierAvailable, imageDeclaredSizePresets } from "@/lib/image-size-presets";
 import { buildImageResolutionOptions, type ImageResolutionOption, type ImageResolutionTier } from "@/lib/image-resolution-tiers";
 
-import { resolveImageRequestSize, validateImageSize } from "@/services/api/image-validation";
+import { resolveImageRequestSize, validateImagePixelSelection, validateImageSize } from "@/services/api/image-validation";
 
 export function ImageSizePicker({
     profile,
@@ -80,11 +80,11 @@ export function ImageSizePicker({
         (restoredCustom && imageTierAvailable(profile, restoredCustom.tier) ? restoredCustom : undefined);
     const available = (value: ImageResolutionTier) => imageTierAvailable(profile, value) && (profile.size.allowCustom || presets.some((preset) => preset.tier === value));
     const tier =
-        (ungrouped && !pixelTierSelection ? IMAGE_RESOLUTIONS[0] : undefined) ||
-        (active && visibleTiers.includes(active.tier) ? active.tier : undefined) ||
-        (profile.size.parameter === "aspect_ratio" && imageResolutionUsesQuality(profile) ? visibleTiers.find((value) => imageQualityForTier(profile, value) === (quality || profile.quality.default)) : undefined) ||
-        (selectedTier && visibleTiers.includes(selectedTier) ? selectedTier : undefined) ||
-        (visibleTiers.includes(chosenTier) ? chosenTier : visibleTiers[0]) ||
+        (ungrouped && !pixelTierSelection ? IMAGE_RESOLUTIONS[0] : undefined) ??
+        (active && visibleTiers.includes(active.tier) ? active.tier : undefined) ??
+        (profile.size.parameter === "aspect_ratio" && imageResolutionUsesQuality(profile) ? visibleTiers.find((value) => imageQualityForTier(profile, value) === (quality || profile.quality.default)) : undefined) ??
+        (selectedTier !== undefined && visibleTiers.includes(selectedTier) ? selectedTier : undefined) ??
+        (visibleTiers.includes(chosenTier) ? chosenTier : visibleTiers[0]) ??
         "1k";
     const choices = presets.filter((preset) => preset.tier === tier);
     const select = (preset: ImageResolutionOption) => {
@@ -140,7 +140,7 @@ export function ImageSizePicker({
                 return;
             }
             const value = `${width}x${height}`;
-            validateImageSize(width, height, !profile.size.values.includes(value));
+            validateImagePixelSelection(profile, width, height);
             const preset = presets.find((item) => item.size === value) || {
                 ...imagePresetForRatio(width * height <= 2_000_000 ? "1k" : width * height <= 4_300_000 ? "2k" : "4k", `${width}:${height}`),
                 width,
