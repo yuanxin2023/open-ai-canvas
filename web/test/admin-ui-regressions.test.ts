@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { resolve } from "node:path";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ApiCallLog } from "../src/services/api/auth";
@@ -234,6 +235,12 @@ test("commerce and finance are separate collapsible navigation groups", async ()
     expect(payments).toContain('orders: { title: "支付订单"');
     expect(payments).toContain('reconciliation: { title: "支付对账"');
 });
+
+test("支付订单的商品、订单号与用户信息分列，详情入口遵守权限", () => {
+    const result = Bun.spawnSync([process.execPath, "test", "--timeout", "15000", "./test/fixtures/admin-payment-orders.harness.tsx"], { cwd: resolve(import.meta.dir, ".."), timeout: 60000 });
+    const output = new TextDecoder().decode(result.stdout) + new TextDecoder().decode(result.stderr);
+    expect(result.exitCode, output).toBe(0);
+}, 65000);
 
 test("admin navigation keeps the storage resource page reachable", async () => {
     const [source, chromeCss] = await Promise.all([Bun.file(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url)).text(), Bun.file(new URL("../src/pages/admin/theme/admin-chrome.css", import.meta.url)).text()]);

@@ -380,36 +380,18 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
             key: "order",
             width: 215,
             render: (_, order) => (
-                <div className="min-w-0">
-                    {order.user ? (
-                        <>
-                            <div className="flex min-w-0 items-baseline gap-2">
-                                {canViewUserDetails ? (
-                                    <button type="button" className="admin-table-primary-link truncate font-medium" title={order.user.username} onClick={() => setSelectedUserId(order.user!.id)}>
-                                        {order.user.username}
-                                    </button>
-                                ) : (
-                                    <span className="truncate font-medium" title={order.user.username}>
-                                        {order.user.username}
-                                    </span>
-                                )}
-                                <span className="truncate text-xs text-foreground/45" title={`@${order.user.username}`}>
-                                    @{order.user.username}
-                                </span>
-                            </div>
-                            <div className="mt-1 truncate text-xs text-foreground/60" title={order.user.email}>
-                                {order.user.email || "未填写邮箱"}
-                            </div>
-                        </>
-                    ) : (
-                        <>
-                            <div className="text-foreground/60">用户不存在</div>
-                            <Typography.Text className="text-xs" copyable={order.userId ? { text: order.userId } : false}>
-                                {order.userId ? `${order.userId.slice(0, 8)}…${order.userId.slice(-6)}` : "--"}
-                            </Typography.Text>
-                        </>
-                    )}
-                </div>
+                <AdminRecordCell
+                    primary={
+                        <button type="button" className="admin-table-primary-link" title={order.productName} onClick={() => setSelectedOrder(order)}>
+                            {order.productName}
+                        </button>
+                    }
+                    secondary={
+                        <Typography.Text className="font-mono text-xs" title={order.merchantOrderNo} copyable={{ text: order.merchantOrderNo }}>
+                            {order.merchantOrderNo.length > 20 ? `${order.merchantOrderNo.slice(0, 10)}…${order.merchantOrderNo.slice(-6)}` : order.merchantOrderNo}
+                        </Typography.Text>
+                    }
+                />
             ),
         },
         {
@@ -420,9 +402,13 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
                 user ? (
                     <AdminRecordCell
                         primary={
-                            <button type="button" className="admin-table-primary-link" title={user.displayName || user.username} onClick={() => setSelectedUserId(user.id)}>
-                                {user.displayName || user.username}
-                            </button>
+                            canViewUserDetails ? (
+                                <button type="button" className="admin-table-primary-link" title={user.displayName || user.username} onClick={() => setSelectedUserId(user.id)}>
+                                    {user.displayName || user.username}
+                                </button>
+                            ) : (
+                                user.displayName || user.username
+                            )
                         }
                         secondary={`@${user.username} · ${user.email || "未填写邮箱"}`}
                     />
@@ -466,7 +452,6 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
                 </div>
             ),
         },
-        { title: "创建时间", dataIndex: "createdAt", width: 130, render: (value) => <span title={formatDateTime(value)}>{dayjs(value).format("MM-DD HH:mm")}</span> },
         {
             title: "操作",
             key: "actions",
