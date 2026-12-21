@@ -573,6 +573,28 @@ describe("创作历史离线队列与修订合并", () => {
         expect(b.value()).toHaveLength(0);
     });
 
+    test("图片重试参数保留在本机，云端回执不覆盖本机快照，也不把参数传给其他设备", async () => {
+        const remote = server();
+        const localImageSettings = { imageParameters: '{"raw":false,"cw":0}', imageResolution: "2k", transparentBackground: "true" };
+        const item: CreationMessage = { ...message("m"), role: "user", mode: "image", model: "a::mj", localImageSettings };
+        const a = device(remote, [conversation("c", [item])]);
+        await a.load();
+        await a.sync.sync();
+        expect(a.value()[0].messages[0].localImageSettings).toEqual(localImageSettings);
+        expect(remote.rows.get("c")!.messages[0].data).not.toHaveProperty("localImageSettings");
+        const reopened = device(remote, [], { initial: a.disk() });
+        expect((await reopened.load())[0].messages[0].localImageSettings).toEqual(localImageSettings);
+        const b = device(remote);
+        await b.load();
+        await b.sync.sync();
+        expect(b.value()[0].messages[0].localImageSettings).toBeUndefined();
+        await b.save([conversation("c", [{ ...b.value()[0].messages[0], content: "另一台设备修改了提示词" }])]);
+        await b.sync.sync();
+        await reopened.sync.sync();
+        expect(reopened.value()[0].messages[0].content).toBe("另一台设备修改了提示词");
+        expect(reopened.value()[0].messages[0].localImageSettings).toBeUndefined();
+    });
+
     test("云端 payload 不包含临时地址、嵌套配置或渠道密钥", () => {
         const payload = historyMessagePayload({
             ...message("m"),

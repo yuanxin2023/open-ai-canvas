@@ -6,12 +6,19 @@ import { scopedLocalStorage } from "@/lib/user-scope";
 export type CreationModePreference = "text" | "image" | "video";
 
 export type CreationImagePreferences = {
-    model?: string;
     imageParameters?: string;
+    transparentBackground?: string;
     ratio?: string;
     quality?: string;
     imageResolution?: string;
     count?: string;
+};
+
+type CommonImagePreferences = Pick<CreationImagePreferences, "ratio" | "imageResolution" | "count">;
+
+export type CreationImagePreferenceMap = {
+    common: CommonImagePreferences;
+    byModel: Record<string, CreationImagePreferences>;
 };
 
 export type CreationVideoPreferences = {
@@ -22,7 +29,7 @@ export type CreationVideoPreferences = {
 
 export type CreationComposerPreferences = {
     mode?: CreationModePreference;
-    image?: CreationImagePreferences;
+    image?: CreationImagePreferenceMap;
     video?: CreationVideoPreferences;
 };
 
@@ -30,7 +37,7 @@ type CreationPreferencesStore = {
     hydrated: boolean;
     preferences: CreationComposerPreferences;
     rememberMode: (mode: CreationModePreference) => void;
-    rememberImageSettings: (settings: CreationImagePreferences) => void;
+    rememberImageSettings: (model: string, settings: CreationImagePreferences, initial?: CommonImagePreferences) => void;
     rememberVideoSettings: (settings: CreationVideoPreferences) => void;
 };
 
@@ -40,18 +47,30 @@ function nonEmptyString(value: unknown): value is string {
     return typeof value === "string" && Boolean(value.trim());
 }
 
-function normalizeImagePreferences(value: unknown): CreationImagePreferences | undefined {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-    const raw = value as Record<string, unknown>;
-    const preferences = {
-        ...(nonEmptyString(raw.model) ? { model: raw.model } : {}),
-        ...(nonEmptyString(raw.imageParameters) ? { imageParameters: raw.imageParameters } : {}),
+function commonImagePreferences(raw: CommonImagePreferences): CommonImagePreferences {
+    return {
         ...(nonEmptyString(raw.ratio) ? { ratio: raw.ratio } : {}),
-        ...(nonEmptyString(raw.quality) ? { quality: raw.quality } : {}),
         ...(nonEmptyString(raw.imageResolution) ? { imageResolution: raw.imageResolution } : {}),
         ...(nonEmptyString(raw.count) ? { count: raw.count } : {}),
     };
-    return Object.keys(preferences).length ? preferences : undefined;
+}
+
+function normalizeImagePreferences(value: unknown): CreationImagePreferenceMap | undefined {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const raw = value as Partial<CreationImagePreferenceMap> & CommonImagePreferences;
+    // 旧单份偏好中的 model 只在部分编辑时写入，不能证明质量和扩展参数属于它。
+    const common = commonImagePreferences(raw.common || raw);
+    const byModel: Record<string, CreationImagePreferences> = {};
+    for (const [model, settings] of Object.entries(raw.byModel || {})) {
+        if (!nonEmptyString(model) || !settings || typeof settings !== "object" || Array.isArray(settings) || model === "__proto__") continue;
+        byModel[model] = {
+            ...commonImagePreferences(settings),
+            ...(nonEmptyString(settings.quality) ? { quality: settings.quality } : {}),
+            ...(nonEmptyString(settings.imageParameters) ? { imageParameters: settings.imageParameters } : {}),
+            ...(nonEmptyString(settings.transparentBackground) ? { transparentBackground: settings.transparentBackground } : {}),
+        };
+    }
+    return { common, byModel };
 }
 
 function normalizeVideoPreferences(value: unknown): CreationVideoPreferences | undefined {
@@ -83,7 +102,15 @@ export const useCreationPreferencesStore = create<CreationPreferencesStore>()(
             hydrated: false,
             preferences: {},
             rememberMode: (mode) => set((state) => ({ preferences: { ...state.preferences, mode } })),
-            rememberImageSettings: (settings) => set((state) => ({ preferences: { ...state.preferences, image: { ...state.preferences.image, ...settings } } })),
+            rememberImageSettings: (model, settings, initial) => {
+                if (!model.trim()) return;
+                set(({ preferences }) => {
+                    const image = preferences.image;
+                    const previous = image?.byModel[model] ?? commonImagePreferences(initial ?? image?.common ?? {});
+                    const next = { ...previous, ...settings };
+                    return { preferences: { ...preferences, image: { common: commonImagePreferences(next), byModel: { ...image?.byModel, [model]: next } } } };
+                });
+            },
             rememberVideoSettings: (settings) => set((state) => ({ preferences: { ...state.preferences, video: { ...state.preferences.video, ...settings } } })),
         }),
         {

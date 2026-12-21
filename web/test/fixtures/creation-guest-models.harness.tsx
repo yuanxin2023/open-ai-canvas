@@ -1,5 +1,6 @@
 import { afterAll, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
+import nanoProfile from "./nano-banana-2-model-capability.json";
 
 const dom = new Window({ url: "http://localhost/create" });
 Object.defineProperty(globalThis, "HTMLAnchorElement", { configurable: true, value: dom.HTMLAnchorElement });
@@ -81,9 +82,11 @@ const { createModelChannel, defaultConfig, normalizeConfigSnapshot, useConfigSto
 const { apiClient } = await import("@/services/api/request");
 const { ModelPicker } = await import("@/components/model-picker");
 let composer: any;
+const imageRenders: Array<{ model: string; parameters: string }> = [];
 mock.module("@/pages/create/creation-workspace", () => ({
     CreationComposer: (props: any) => {
         composer = props;
+        if (props.mode === "image") imageRenders.push({ model: props.model, parameters: props.config.imageParameters });
         return (
             <button data-testid="start-creation" onClick={props.onSubmit}>
                 开始创作
@@ -138,8 +141,7 @@ const draft = {
     ratio: "1:1",
     seconds: "6",
     quality: "high",
-    imageResolution: "1k",
-    imageParameters: "{}",
+    localImageSettings: { imageResolution: "1k", imageParameters: '{"raw":false}', transparentBackground: "true" },
     videoQuality: "720",
     count: "2",
     textStreaming: true,
@@ -396,4 +398,87 @@ test("actual creation page opens a modal in place and restores the guest draft w
     expect(composer.ratio).toBe("1:1");
     expect(await readCreationLoginDraft()).toBeNull();
     expect(quotes).toBe(0);
+});
+
+test("creation model changes isolate private options from the first render through quote and submission", async () => {
+    const { mediaSettingIssues } = await import("@/lib/media-settings");
+    const { systemModelQuoteRequest } = await import("@/lib/model-pricing");
+    const { prepareBackendGenerationTask } = await import("@/services/api/generation-task");
+    const mj = { raw: false, mjQuality: 1, stylize: 100, chaos: 0, weird: 0, hd: false, cw: 0 };
+    const profile = structuredClone(nanoProfile) as any;
+    profile.image.parameters.push(...Object.entries(mj).map(([name, value]) => ({ name, label: name, type: typeof value, default: value })), { name: "transparentBackground", label: "透明背景", type: "boolean", default: false });
+    const models = ["midjourney", "nano-banana-3"];
+    const channel = createModelChannel({
+        id: "system",
+        scope: "system",
+        models,
+        imageModels: models,
+        modelCosts: models.map((model, index) => ({ model, capability: "image", protocol: "change2pro-image", capabilityConfig: index ? nanoProfile : profile, billingMode: "fixed_request", unitPriceMicrocredits: 1000000 })),
+    });
+    await act(async () => {
+        useConfigStore.getState().replaceConfig(normalizeConfigSnapshot({ config: { ...defaultConfig, channels: [channel], imageModel: "system::midjourney" } }).config);
+        useUserStore.setState({ hydrated: true, user: null });
+        useModelCatalogStore.setState({ status: "ready" });
+        useCreationPreferencesStore.setState({ hydrated: true, preferences: { mode: "image" } });
+        root.render(
+            <antd.App>
+                <MemoryRouter key="image-switch" initialEntries={["/create"]}>
+                    <WorkspaceAuthProvider>
+                        <CreatePage />
+                    </WorkspaceAuthProvider>
+                </MemoryRouter>
+            </antd.App>,
+        );
+    });
+    expect(composer.model).toBe("system::midjourney");
+    await act(async () => {
+        composer.setPrompt("雨中的城市");
+        composer.setRatio("9:16");
+        composer.setImageResolution("2k");
+        composer.setTransparentBackground("true");
+        composer.setImageParameters(JSON.stringify({ ...mj, stylize: 250 }));
+    });
+    imageRenders.length = 0;
+    await act(async () => composer.onModelChange("system::nano-banana-3"));
+    expect(composer.model).toBe("system::nano-banana-3");
+    expect(mediaSettingIssues(composer.config, "image")).toEqual([]);
+    for (const render of imageRenders.filter((entry) => entry.model === composer.model)) expect(JSON.parse(render.parameters)).toEqual({});
+    expect(composer.prompt).toBe("雨中的城市");
+    expect(composer.config).toMatchObject({ size: "9:16", imageResolution: "2k", transparentBackground: "false" });
+    const quote = systemModelQuoteRequest(composer.config, composer.model, "image", composer.modelRequirements);
+    expect(quote?.intent.options).toEqual({ size: "9:16", imageResolution: "2k", count: 1 });
+    const task = await prepareBackendGenerationTask({ mode: "image", prompt: composer.prompt, config: composer.config });
+    expect(task.input.config.imageParameters).toEqual(quote!.intent.options);
+    await act(async () => composer.setRatio("1:1"));
+    await act(async () => composer.onModelChange("system::midjourney"));
+    expect(composer.config).toMatchObject({ size: "9:16", transparentBackground: "true" });
+    expect(JSON.parse(composer.imageParameters)).toEqual({ ...mj, stylize: 250 });
+    await act(async () => composer.onModelChange("system::nano-banana-3"));
+    expect(composer.ratio).toBe("1:1");
+});
+
+test("login with a retired image model restores the prompt without replacing the active model's settings", async () => {
+    const channel = createModelChannel({ id: "system", scope: "system", models: ["available"], modelCosts: [{ model: "available", capability: "image", billingMode: "fixed_request", unitPriceMicrocredits: 1000000 }] });
+    const model = "system::available";
+    await saveCreationLoginDraft(draft);
+    await act(async () => {
+        useConfigStore.getState().replaceConfig(normalizeConfigSnapshot({ config: { ...defaultConfig, channels: [channel], imageModel: model } }).config);
+        useUserStore.setState({ hydrated: true, user: { id: "logged-in-user", username: "creator", role: "user", status: "active" } as any });
+        useModelCatalogStore.setState({ status: "ready" });
+        useCreationPreferencesStore.setState({ hydrated: true, preferences: {} });
+        useCreationPreferencesStore.getState().rememberImageSettings(model, { count: "1", quality: "low" });
+        root.render(
+            <antd.App>
+                <MemoryRouter key="retired-image" initialEntries={["/create"]}>
+                    <WorkspaceAuthProvider>
+                        <CreatePage />
+                    </WorkspaceAuthProvider>
+                </MemoryRouter>
+            </antd.App>,
+        );
+    });
+    expect(composer.prompt).toBe(draft.prompt);
+    expect(composer.model).toBe(model);
+    expect(useCreationPreferencesStore.getState().preferences.image?.byModel).toEqual({ [model]: { count: "1", quality: "low" } });
+    expect(await readCreationLoginDraft()).toBeNull();
 });

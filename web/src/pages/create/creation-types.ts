@@ -10,6 +10,7 @@ export type { CreationMode };
 
 export type CreationStatus = "streaming" | "pending" | "done" | "error" | "cancelled";
 export type CreationSettings = { ratio: string; seconds: string; quality: string; videoQuality: string; count: string };
+export type LocalImageSettings = { imageResolution: string; imageParameters: string; transparentBackground: string };
 export type CreationRetryContext = GenerationRetryContext & { retryContextsByBatchIndex?: GenerationRetryContext[] };
 
 export type CreationMessage = {
@@ -32,6 +33,8 @@ export type CreationMessage = {
     attachments?: CreationAttachment[];
     references?: CreationReference[];
     settings?: CreationSettings;
+    /** 仅本机重试和变体使用，不进入云端历史或画布的 settings。 */
+    localImageSettings?: LocalImageSettings;
     taskIds?: string[];
     clientOperationId?: string;
     retryOf?: string;

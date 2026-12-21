@@ -220,7 +220,12 @@ export class CreationHistorySync {
                     const current = local.messages.find((m) => m.id === message.id);
                     if (!current || conflicts.has(message.id)) return message;
                     const old = known.get(message.id);
-                    return old && fingerprint(historyMessagePayload(old)) === fingerprint(historyMessagePayload(current)) ? message : current;
+                    if (!old || fingerprint(historyMessagePayload(old)) !== fingerprint(historyMessagePayload(current))) return current;
+                    // 同一条图片消息的云端回执不携带本机参数快照。
+                    if (current.localImageSettings && message.role === "user" && message.mode === "image" && message.model === current.model && message.content === current.content && fingerprint(message.settings) === fingerprint(current.settings)) {
+                        return { ...message, localImageSettings: current.localImageSettings };
+                    }
+                    return message;
                 });
                 const tombstones = new Set(detail.messages.filter((m) => m.deleted).map((m) => m.id));
                 remote.messages.push(...local.messages.filter((m) => !serverIDs.has(m.id) && !tombstones.has(m.id)));

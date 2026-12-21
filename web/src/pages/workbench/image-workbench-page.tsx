@@ -20,7 +20,7 @@ import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { preserveImageSettings as normalizeImageValue, preserveVideoSettings as normalizeVideoValue, mediaSettingIssues, imageSettingIssues, videoSettingIssues } from "@/lib/media-settings";
 import { MediaSettingsNotice } from "@/components/media-settings-notice";
 import { modelQuoteRequest, requestCreditCost } from "@/lib/model-pricing";
-import { creationVideoConfig } from "@/pages/create/creation-generation-config";
+import { creationImageSettings, creationVideoConfig } from "@/pages/create/creation-generation-config";
 import { resolveBrowserMediaDownloadHref, startBrowserDownload } from "@/services/browser-download";
 import { prepareBackendGenerationTask } from "@/services/api/generation-task";
 import { quoteModel } from "@/services/api/logical-models";
@@ -43,7 +43,7 @@ import {
 } from "@/services/api/workbench";
 import { loadWorkbenchSubmission, reserveWorkbenchSubmission, clearWorkbenchSubmission, workbenchPayloadHash, type PendingWorkbenchSubmission } from "@/services/workbench-submission-journal";
 import { resolveWorkbenchRestoreModel, type WorkbenchRestoreModel } from "./workbench-restore-model";
-import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
+import { useCreationPreferencesStore, type CreationImagePreferences } from "@/stores/use-creation-preferences-store";
 import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -245,14 +245,12 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     const [uploadSlotKey, setUploadSlotKey] = useState<string | undefined>();
     const [assetPicker, setAssetPicker] = useState<{ slotKey?: string } | null>(null);
 
-    const preferencesHydrated = useCreationPreferencesStore((state) => state.hydrated);
+    const settingsReady = useCreationPreferencesStore((state) => state.hydrated);
+    const imagePreferences = useCreationPreferencesStore((state) => state.preferences.image);
     const rememberImageSettings = useCreationPreferencesStore((state) => state.rememberImageSettings);
     const rememberVideoSettings = useCreationPreferencesStore((state) => state.rememberVideoSettings);
-    const [settingsReady, setSettingsReady] = useState(false);
-    const [ratio, setRatio] = useState(kind === "image" ? "1:1" : "16:9");
-    const [quality, setQuality] = useState("auto");
-    const [imageResolution, setImageResolution] = useState("auto");
-    const [count, setCount] = useState(1);
+    const [videoRatio, setVideoRatio] = useState("16:9");
+    const [videoCount, setVideoCount] = useState(1);
     const [seconds, setSeconds] = useState("6");
     const [videoQuality, setVideoQuality] = useState("720");
 
@@ -290,6 +288,14 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     const profile = useMemo(() => modelCapabilityConfigFor(config, selectedModel), [config, selectedModel]);
     const imageProfile = profile.image;
     const videoProfile = profile.video;
+    const image = useMemo(
+        () => (kind === "image" && imageProfile ? creationImageSettings(imageProfile, resolveModelRequestConfig(config, selectedModel).interfaceType, imagePreferences, selectedModel, "workbench") : undefined),
+        [kind, imageProfile, config, selectedModel, imagePreferences],
+    );
+    const ratio = image?.size ?? videoRatio;
+    const quality = image?.quality ?? "auto";
+    const imageResolution = image?.imageResolution ?? "auto";
+    const count = kind === "image" ? Number(image?.count || 1) : videoCount;
     const maxOutputsPerTask = kind === "image" ? Math.max(1, imageProfile?.maxOutputs || 1) : 1;
     const batchLimit = workbenchBatchLimit(kind, maxOutputsPerTask, activeTaskLimit);
     const requestedCount = Math.min(batchLimit, Math.max(1, Math.floor(count) || 1));
@@ -316,11 +322,8 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         [references],
     );
     const composerConfig = useMemo(
-        () =>
-            kind === "video" && selectedModel
-                ? creationVideoConfig(config, selectedModel, { ratio, seconds, videoQuality })
-                : { ...config, model: selectedModel, imageModel: selectedModel, size: ratio, quality, imageResolution, count: String(plan[0] || 1) },
-        [config, imageResolution, kind, plan, quality, ratio, seconds, selectedModel, videoQuality],
+        () => (kind === "video" && selectedModel ? creationVideoConfig(config, selectedModel, { ratio, seconds, videoQuality }) : { ...config, ...image, model: selectedModel, imageModel: selectedModel, count: String(plan[0] || 1) }),
+        [config, image, kind, plan, ratio, seconds, selectedModel, videoQuality],
     );
 
     const loadDirectory = useCallback(
@@ -349,61 +352,6 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
 
     // ---------- 设置恢复：保留兼容值，按所选模型自动适配 ----------
     useEffect(() => {
-        if (!preferencesHydrated || settingsReady || !imageProfile || !videoProfile) return;
-        const saved = useCreationPreferencesStore.getState().preferences;
-        if (kind === "image") {
-            const normalized = normalizeImageValue(
-                imageProfile,
-                {
-                    size: saved.image?.ratio || imageProfile.size.default,
-                    quality: saved.image?.quality || imageProfile.quality.default,
-                    imageResolution: saved.image?.imageResolution,
-                    count: "1",
-                },
-                resolveModelRequestConfig(config, selectedModel).interfaceType,
-            );
-            setRatio(normalized.size);
-            setQuality(normalized.quality);
-            setImageResolution(normalized.imageResolution || imageProfile.resolution.default || "auto");
-            // 批量数量可以超过模型单次张数（会拆成多个任务），不能用单任务上限收敛。
-            setCount(Math.max(1, Math.floor(Number(saved.image?.count)) || 1));
-        } else {
-            const normalized = normalizeVideoValue(
-                videoProfile,
-                {
-                    seconds: saved.video?.seconds || String(videoProfile.duration.default),
-                    ratio: saved.video?.ratio || videoProfile.defaultRatio,
-                    resolution: saved.video?.videoQuality || videoProfile.defaultResolution,
-                },
-                resolveModelRequestConfig(config, selectedModel).interfaceType,
-            );
-            setSeconds(normalized.seconds);
-            setRatio(normalized.ratio);
-            setVideoQuality(normalized.resolution.replace(/p$/i, ""));
-        }
-        setSettingsReady(true);
-    }, [imageProfile, kind, preferencesHydrated, settingsReady, videoProfile]);
-
-    useEffect(() => {
-        if (!settingsReady || kind !== "image" || !imageProfile) return;
-        const saved = useCreationPreferencesStore.getState().preferences.image;
-        const normalized = normalizeImageValue(
-            imageProfile,
-            {
-                size: saved?.ratio || imageProfile.size.default,
-                quality: saved?.quality || imageProfile.quality.default,
-                imageResolution: saved?.imageResolution,
-                count: "1",
-            },
-            resolveModelRequestConfig(config, selectedModel).interfaceType,
-        );
-        setRatio(normalized.size);
-        setQuality(normalized.quality);
-        setImageResolution(normalized.imageResolution || imageProfile.resolution.default || "auto");
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [imageProfile, kind, selectedModel, settingsReady]);
-
-    useEffect(() => {
         if (!settingsReady || kind !== "video" || !videoProfile) return;
         const saved = useCreationPreferencesStore.getState().preferences.video;
         const normalized = normalizeVideoValue(
@@ -416,7 +364,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
             resolveModelRequestConfig(config, selectedModel).interfaceType,
         );
         setSeconds(normalized.seconds);
-        setRatio(normalized.ratio);
+        setVideoRatio(normalized.ratio);
         setVideoQuality(normalized.resolution.replace(/p$/i, ""));
     }, [kind, selectedModel, settingsReady, videoProfile]);
 
@@ -947,22 +895,16 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     }, [directoryLoading, kind, searchParams, tool]);
 
     // ---------- 参数 ----------
-    const updateImageSettings = (size: string, nextQuality?: string, nextResolution?: string) => {
-        setRatio(size);
-        rememberImageSettings({ ratio: size });
-        if (nextQuality) {
-            setQuality(nextQuality);
-            rememberImageSettings({ quality: nextQuality });
-        }
-        if (nextResolution) {
-            setImageResolution(nextResolution);
-            rememberImageSettings({ imageResolution: nextResolution });
-        }
+    const updateImageSettings = (patch: Pick<CreationImagePreferences, "ratio" | "quality" | "imageResolution" | "count">) => {
+        rememberImageSettings(selectedModel, patch, { ratio, imageResolution, count: String(requestedCount) });
+    };
+    const changeImageSize = (size: string, nextQuality?: string, nextResolution?: string) => {
+        updateImageSettings({ ratio: size, ...(nextQuality ? { quality: nextQuality } : {}), ...(nextResolution ? { imageResolution: nextResolution } : {}) });
     };
 
     const changeCount = (value: number) => {
-        setCount(value);
-        if (kind === "image") rememberImageSettings({ count: String(value) });
+        if (kind === "image") updateImageSettings({ count: String(value) });
+        else setVideoCount(value);
     };
 
     const resetComposer = () => {
@@ -977,11 +919,9 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         setPreset(null);
         setPresetPending(null);
         setPrompt("");
-        setCount(1);
-        if (kind === "image") rememberImageSettings({ count: "1" });
-        setRatio(kind === "image" ? imageProfile?.size.default || "1:1" : videoProfile?.defaultRatio || "16:9");
-        setQuality(imageProfile?.quality.default || "auto");
-        setImageResolution(imageProfile?.resolution.default || "auto");
+        if (kind === "image") updateImageSettings({ count: "1", ratio: imageProfile?.size.default, quality: imageProfile?.quality.default, imageResolution: imageProfile?.resolution.default });
+        setVideoCount(1);
+        setVideoRatio(videoProfile?.defaultRatio || "16:9");
         setSeconds(String(videoProfile?.duration.default || 6));
         setVideoQuality((videoProfile?.defaultResolution || "720p").replace(/p$/i, ""));
         const params = new URLSearchParams(searchParams);
@@ -1027,20 +967,12 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         if (submittedPrompt.length > promptMaxChars) return "描述超过当前模型支持的长度";
         const logicalModelId = logicalModelIDForConfig({ ...composerConfig, model: selectedModel });
         const channel = resolveModelChannel(config, selectedModel);
-        const imageRequest =
-            kind === "image" && imageProfile
-                ? normalizeImageValue(
-                      imageProfile,
-                      { size: ratio, quality, imageResolution, imageParameters: config.imageParameters, count: "1", transparentBackground: config.transparentBackground },
-                      resolveModelRequestConfig(config, selectedModel).interfaceType,
-                  )
-                : null;
         const videoRequest = kind === "video" && videoProfile ? normalizeVideoValue(videoProfile, { seconds, ratio, resolution: videoQuality }, resolveModelRequestConfig(config, selectedModel).interfaceType) : null;
-        const parameters: Record<string, unknown> = imageRequest
+        const parameters: Record<string, unknown> = image
             ? {
-                  ...(imageProfile?.size.parameter !== "none" ? { size: imageRequest.size } : {}),
-                  ...(imageRequest.quality && !["auto", "any"].includes(imageRequest.quality.toLowerCase()) ? { quality: imageRequest.quality } : {}),
-                  ...(imageRequest.imageResolution && !["auto", "any"].includes(imageRequest.imageResolution.toLowerCase()) ? { imageResolution: imageRequest.imageResolution } : {}),
+                  ...(imageProfile?.size.parameter !== "none" ? { size: image.size } : {}),
+                  ...(image.quality && !["auto", "any"].includes(image.quality.toLowerCase()) ? { quality: image.quality } : {}),
+                  ...(image.imageResolution && !["auto", "any"].includes(image.imageResolution.toLowerCase()) ? { imageResolution: image.imageResolution } : {}),
               }
             : {
                   ...(videoProfile?.durationSupported !== false ? { seconds: Number(videoRequest?.seconds || seconds) } : {}),
@@ -1052,7 +984,6 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
         const generationConfig = {
             ...composerConfig,
             model: selectedModel,
-            ...(imageRequest ? { imageModel: selectedModel, size: imageRequest.size, quality: imageRequest.quality, imageResolution: imageRequest.imageResolution } : {}),
             ...(videoRequest ? { videoModel: selectedModel, size: videoRequest.ratio, videoSeconds: videoRequest.seconds, vquality: videoRequest.resolution.replace(/p$/i, "") } : {}),
         };
         const readyReferences = references.filter((reference) => reference.resourceId);
@@ -1354,15 +1285,19 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
             try {
                 if (kind === "image") {
                     if (!capability.image) throw new Error("图片能力已变化");
-                    const normalized = normalizeImageValue(capability.image, {
-                        size: String(parameters.size),
-                        quality: String(parameters.quality),
-                        imageResolution: String(parameters.imageResolution || "auto"),
-                        count: String(parameters.count),
-                        imageParameters: current.imageParameters,
-                    });
+                    const protocol = resolveModelRequestConfig(current, restoredModel).interfaceType;
+                    const normalized = normalizeImageValue(
+                        capability.image,
+                        {
+                            size: String(parameters.size),
+                            quality: String(parameters.quality),
+                            imageResolution: String(parameters.imageResolution || "auto"),
+                            count: String(parameters.count),
+                        },
+                        protocol,
+                    );
                     if (
-                        imageSettingIssues(capability.image, normalized).length ||
+                        imageSettingIssues(capability.image, normalized, protocol).length ||
                         normalized.size !== parameters.size ||
                         normalized.quality !== parameters.quality ||
                         (normalized.imageResolution || "auto") !== (parameters.imageResolution || "auto") ||
@@ -1388,21 +1323,13 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
             }
         }
         if (kind === "image") {
-            const restoredRatio = typeof parameters.size === "string" ? parameters.size : ratio;
-            const restoredQuality = typeof parameters.quality === "string" ? parameters.quality : quality;
-            const restoredResolution = typeof parameters.imageResolution === "string" ? parameters.imageResolution : "auto";
-            const restoredCount = parameters.count != null ? String(parameters.count) : String(count);
-            setRatio(restoredRatio);
-            setQuality(restoredQuality);
-            setImageResolution(restoredResolution);
-            setCount(Number(restoredCount));
-            rememberImageSettings({ ratio: restoredRatio, quality: restoredQuality, imageResolution: restoredResolution, count: restoredCount });
+            if (restoredModel) rememberImageSettings(restoredModel, { ratio: String(parameters.size), quality: String(parameters.quality), imageResolution: String(parameters.imageResolution || "auto"), count: String(parameters.count) });
         } else {
             const restoredSeconds = parameters.seconds != null ? String(parameters.seconds) : seconds;
             const restoredRatio = typeof parameters.ratio === "string" ? parameters.ratio : ratio;
             const restoredQuality = typeof parameters.resolution === "string" ? parameters.resolution.replace(/p$/i, "") : videoQuality;
             setSeconds(restoredSeconds);
-            setRatio(restoredRatio);
+            setVideoRatio(restoredRatio);
             setVideoQuality(restoredQuality);
             rememberVideoSettings({ seconds: restoredSeconds, ratio: restoredRatio, videoQuality: restoredQuality });
             if (typeof parameters.generateAudio === "boolean") updateConfig("videoGenerateAudio", String(parameters.generateAudio));
@@ -1643,17 +1570,9 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
     const specControls =
         kind === "image" && imageProfile ? (
             <>
-                <ImageSizePicker profile={imageProfile} size={ratio} quality={quality} imageResolution={imageResolution} declaredSizeOptions ratioHint={(value) => workbenchRatioUsage("image", value)} onChange={updateImageSettings} />
+                <ImageSizePicker profile={imageProfile} size={ratio} quality={quality} imageResolution={imageResolution} declaredSizeOptions ratioHint={(value) => workbenchRatioUsage("image", value)} onChange={changeImageSize} />
                 {imageProfile.quality.supported && !imageResolutionUsesQuality(imageProfile) && imageProfile.quality.values.length > 1 ? (
-                    <ChoiceChips
-                        label="画质"
-                        value={quality}
-                        options={imageProfile.quality.values.map((value) => ({ value, label: imageQualityLabel(value) }))}
-                        onChange={(value) => {
-                            setQuality(value);
-                            rememberImageSettings({ quality: value });
-                        }}
-                    />
+                    <ChoiceChips label="画质" value={quality} options={imageProfile.quality.values.map((value) => ({ value, label: imageQualityLabel(value) }))} onChange={(value) => updateImageSettings({ quality: value })} />
                 ) : null}
             </>
         ) : videoProfile ? (
@@ -1676,7 +1595,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
                         options={videoRatioOptions(videoProfile.ratios)}
                         columns={videoProfile.ratios.length <= 4 ? videoProfile.ratios.length : 3}
                         onChange={(value) => {
-                            setRatio(value);
+                            setVideoRatio(value);
                             rememberVideoSettings({ ratio: value });
                         }}
                     />
@@ -1824,7 +1743,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
                         <ComposerSection title="模型与规格" hint="可选参数随模型变化">
                             {models.length ? (
                                 <ModelPicker
-                                    config={config}
+                                    config={composerConfig}
                                     value={modelChoiceRequired ? "" : selectedModel}
                                     capability={capability}
                                     requirements={modelChoiceRequired ? { capability } : pickerRequirements}
@@ -1834,6 +1753,7 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
                                     showSelectedPrice={false}
                                     showOptionPrices
                                     onChange={(value) => {
+                                        if (kind === "image" && !modelChoiceRequired && selectedModel !== value) updateImageSettings({});
                                         setModelChoiceRequired(false);
                                         updateConfig(kind === "image" ? "imageModel" : "videoModel", value);
                                         updateConfig("model", value);
@@ -1855,14 +1775,15 @@ function ScopedWorkbenchPage({ kind, userId }: { kind: WorkbenchKind; userId: st
                                         capability={kind}
                                         onChange={(field, value) => {
                                             if (field === "size") {
-                                                setRatio(value);
-                                                kind === "image" ? rememberImageSettings({ ratio: value }) : rememberVideoSettings({ ratio: value });
+                                                if (kind === "image") updateImageSettings({ ratio: value });
+                                                else {
+                                                    setVideoRatio(value);
+                                                    rememberVideoSettings({ ratio: value });
+                                                }
                                             } else if (field === "quality") {
-                                                setQuality(value);
-                                                rememberImageSettings({ quality: value });
+                                                updateImageSettings({ quality: value });
                                             } else if (field === "imageResolution") {
-                                                setImageResolution(value);
-                                                rememberImageSettings({ imageResolution: value });
+                                                updateImageSettings({ imageResolution: value });
                                             } else if (field === "videoSeconds") {
                                                 setSeconds(value);
                                                 rememberVideoSettings({ seconds: value });

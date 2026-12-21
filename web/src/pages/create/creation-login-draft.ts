@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { scopedStorageKey } from "@/lib/user-scope";
 import type { CreationAttachment } from "./creation-assets";
 import type { CreationReference } from "./creation-references";
-import type { CreationMode } from "./creation-types";
+import type { CreationMode, LocalImageSettings } from "./creation-types";
 import type { ThinkingLevel } from "@/lib/text-thinking";
 
 export type CreationLoginDraft = {
@@ -13,8 +13,7 @@ export type CreationLoginDraft = {
     ratio: string;
     seconds: string;
     quality: string;
-    imageResolution: string;
-    imageParameters: string;
+    localImageSettings?: LocalImageSettings;
     videoQuality: string;
     count: string;
     textStreaming: boolean;

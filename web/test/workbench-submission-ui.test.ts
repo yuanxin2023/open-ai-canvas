@@ -6,5 +6,5 @@ test("actual workbench receipts, concurrent clicks and account isolation", () =>
     const output = new TextDecoder().decode(result.stdout) + new TextDecoder().decode(result.stderr);
     expect(result.exitCode, output).toBe(0);
     expect(output).toContain("0 fail");
-    expect(output).toContain("19 pass");
+    expect(output).toContain("20 pass");
 }, 20000);

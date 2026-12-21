@@ -33,6 +33,7 @@ const { createRoot } = await import("react-dom/client");
 const { create: createStore } = await import("zustand");
 const { MemoryRouter } = await import("react-router");
 const { useUserStore, defaultFeatureAvailability } = await import("@/stores/use-user-store");
+const { useCreationPreferencesStore } = await import("@/stores/use-creation-preferences-store");
 let editor: any;
 let channelScope = "system";
 let creates = 0;
@@ -156,14 +157,14 @@ const video = {
     generateAudio: { supported: true },
     watermark: { supported: true },
 };
-let normalizeRestoredImage = (input: any) => input;
 mock.module("@/lib/model-capabilities", () => ({
     ...modelCapabilities,
     modelCapabilityConfigFor: () => ({ image, video }),
-    normalizeImageValue: (_: any, input: any) => normalizeRestoredImage(input),
     normalizeVideoValue: (_: any, input: any) => ({ ...input, resolution: String(input.resolution || "720").replace(/p$/i, "") + "p" }),
 }));
+const { creationImageSettings } = await import("@/pages/create/creation-generation-config");
 mock.module("@/pages/create/creation-generation-config", () => ({
+    creationImageSettings,
     creationVideoConfig: (current: any, model: string, settings: any) => ({ ...current, model, videoModel: model, size: settings.ratio, videoSeconds: settings.seconds, vquality: settings.videoQuality }),
 }));
 mock.module("@/lib/model-pricing", () => ({ modelQuoteRequest: () => null, requestCreditCost: () => null }));
@@ -221,9 +222,6 @@ mock.module("@/services/api/resources", () => ({
         throw new Error("unexpected upload");
     },
 }));
-const preferences = { hydrated: false, rememberImageSettings() {}, rememberVideoSettings() {}, preferences: {} };
-const preferencesHook = Object.assign((select: any) => select(preferences), { getState: () => preferences });
-mock.module("@/stores/use-creation-preferences-store", () => ({ useCreationPreferencesStore: preferencesHook }));
 const config = { model: "test-model", imageModel: "test-model" };
 const configState = createStore<{ config: typeof config }>(() => ({ config }));
 const updateConfig = (key: string, value: string) => configState.setState((current) => ({ config: { ...current.config, [key]: value } }));
@@ -243,6 +241,7 @@ document.body.append(host);
 const root = createRoot(host);
 async function mount(id: string, kind: "image" | "video" = "image") {
     await act(async () => {
+        useCreationPreferencesStore.setState({ hydrated: true, preferences: {} });
         useUserStore.setState({ user: { id, role: "user" } as any, features: { ...defaultFeatureAvailability, creditsEnabled: false } });
         root.render(
             <MemoryRouter>
@@ -456,7 +455,6 @@ async function historyFixture(account: string, source = sourceTask(), options = 
     historyTasks = [source];
     modelOptions = options;
     logicalIdentities = identities;
-    normalizeRestoredImage = (input: any) => input;
     await act(async () => configState.setState({ config: { model: options[0]!, imageModel: options[0]! } }));
     resourcePreview = async () => "https://media.example/owned-image";
     retryIntent = async () => ({ task: source, retryOf: source.id, retryVersion: sourceVersion, modelSelector: !source.logicalModelId && source.model?.includes("::") ? source.model : undefined });
@@ -497,6 +495,7 @@ test("ambiguous history model requires a visible explicit channel choice before 
     await historyFixture("history-ambiguous", sourceTask({ model: "same", logicalModelId: undefined }), ["a::same", "b::same"], {});
     await loadHistory();
     expect(modelPicker.value).toBe("");
+    expect(useCreationPreferencesStore.getState().preferences.image).toBeUndefined();
     expect(creates).toBe(0);
     await act(async () => editor.onSubmit());
     expect(creates).toBe(0);
@@ -504,6 +503,24 @@ test("ambiguous history model requires a visible explicit channel choice before 
     await act(async () => submit());
     await waitForUI(() => creates === 1);
     expect(wireRequests[0]).toMatchObject({ channelId: "b", model: "same", retryOf: "history-source", retryVersion: sourceVersion });
+});
+test("workbench restores specs only to their channel and never submits private creation settings", async () => {
+    await historyFixture("history-switch", sourceTask(), ["a::same", "b::same"], { "a::same": "logical-source" });
+    await act(async () => {
+        updateConfig("imageParameters", '{"mjQuality":1}');
+        updateConfig("transparentBackground", "true");
+        useCreationPreferencesStore.getState().rememberImageSettings("a::same", { imageParameters: '{"raw":false}', transparentBackground: "true" });
+    });
+    await loadHistory();
+    expect(modelPicker.config).toMatchObject({ model: "a::same", quality: "high", size: "16:9", imageParameters: "{}", transparentBackground: "false" });
+    await act(async () => modelPicker.onChange("b::same"));
+    expect(modelPicker.config).toMatchObject({ model: "b::same", quality: "auto", size: "16:9", imageParameters: "{}", transparentBackground: "false" });
+    await act(async () => modelPicker.onChange("a::same"));
+    expect(modelPicker.config.quality).toBe("high");
+    expect(useCreationPreferencesStore.getState().preferences.image?.byModel["a::same"].imageParameters).toBe('{"raw":false}');
+    await act(async () => submit());
+    await waitForUI(() => creates === 1);
+    expect(wireRequests[0].parameters).toEqual({ size: "16:9", quality: "high", imageResolution: "2k", count: 2 });
 });
 test("fee and media recovery denials preserve the current draft and never submit", async () => {
     for (const reason of ["费用核对中", "请使用重试保存"]) {

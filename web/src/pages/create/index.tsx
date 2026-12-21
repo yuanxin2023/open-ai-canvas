@@ -26,7 +26,7 @@ import { continueCreationConversationOnCanvas } from "@/services/creation-canvas
 import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
 import { LEGACY_TEXT_THINKING_CONFIG, isThinkingLevel, resolveThinkingLevel, thinkingLevelsFor, type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 import { modelCapabilityConfigFor, videoDurationAllowed, videoDurationOptions } from "@/lib/model-capabilities";
-import { preserveImageSettings as normalizeImageValue, mediaSettingIssues } from "@/lib/media-settings";
+import { mediaSettingIssues } from "@/lib/media-settings";
 import { inferVideoOperation, modelGroupReferenceLimits, resolveCompatibleModel, mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
 import type { BackendGenerationResult } from "@/services/api/generation-task";
 import type { Skill } from "@/services/api/skills";
@@ -38,7 +38,7 @@ import { creationHistoryAPI } from "@/services/api/creation-history";
 import { CreationHistorySync, CREATION_HISTORY_SYNC_KEY, type HistorySyncStatus } from "@/services/creation-history-sync";
 import { creationHistoryMedia, restoreHistoryMedia } from "@/services/creation-history-media";
 import { resolveModelChannel, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
-import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
+import { useCreationPreferencesStore, type CreationImagePreferences } from "@/stores/use-creation-preferences-store";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
@@ -103,7 +103,7 @@ import { CreationRecentCanvases } from "./creation-recent-canvases";
 import { CreationAgentEntry } from "./creation-agent-entry";
 import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
-import { creationVideoConfig, creationVideoSettings } from "./creation-generation-config";
+import { creationImageSettings, creationVideoConfig, creationVideoSettings } from "./creation-generation-config";
 import { creationImageBatchCount, creationImageTaskConfig } from "./prompt-hubs-image-batch";
 import { useWorkspaceAuth } from "@/components/auth/workspace-auth-context";
 import { discardCreationLoginDraft, readCreationLoginDraft, saveCreationLoginDraft } from "./creation-login-draft";
@@ -190,6 +190,7 @@ function CreationPageContent() {
     const config = useEffectiveConfig();
     const composerPreferencesHydrated = useCreationPreferencesStore((state) => state.hydrated);
     const rememberMode = useCreationPreferencesStore((state) => state.rememberMode);
+    const imagePreferences = useCreationPreferencesStore((state) => state.preferences.image);
     const rememberImageSettings = useCreationPreferencesStore((state) => state.rememberImageSettings);
     const rememberVideoSettings = useCreationPreferencesStore((state) => state.rememberVideoSettings);
     const initialComposerPreferences = useCreationPreferencesStore.getState().preferences;
@@ -262,13 +263,9 @@ function CreationPageContent() {
     const canUseSkills = useSkillLibraryAccess();
     const [addedSkills, setAddedSkills] = useState<Skill[]>([]);
     const addedSkillsRequestedRef = useRef(false);
-    const [ratio, setRatio] = useState("16:9");
+    const [videoRatio, setVideoRatio] = useState("16:9");
     const [seconds, setSeconds] = useState("6");
-    const [quality, setQuality] = useState("auto");
-    const [imageResolution, setImageResolution] = useState("auto");
-    const [imageParameters, setImageParameters] = useState("{}");
     const [videoQuality, setVideoQuality] = useState(config.vquality || "720");
-    const [count, setCount] = useState(String(Math.max(1, Math.min(4, Number(config.count) || 1))));
     const [textStreaming, setTextStreaming] = useState(() => readComposerPref(TEXT_STREAMING_PREF_KEY, true));
     const [textThinkingPrefs, setTextThinkingPrefs] = useState(readThinkingLevelPrefs);
     const [conversationSidebarOpen, setConversationSidebarOpen] = useState(() => readComposerPref(CONVERSATION_SIDEBAR_OPEN_PREF_KEY, true));
@@ -323,7 +320,7 @@ function CreationPageContent() {
     const activeGenerationTaskIdsRef = useRef(new Set<string>());
     const retryPreparingRef = useRef(new Set<string>());
     const submitGateRef = useRef(createCreationSubmitGate());
-    const pendingRetryRef = useRef<{ context: CreationRetryContext; lockKey: string } | null>(null);
+    const pendingRetryRef = useRef<{ context: CreationRetryContext; lockKey: string; imageModel?: string } | null>(null);
     const [retrySequence, setRetrySequence] = useState(0);
     // 递增即重建恢复监听：订阅服务会缓存已结束的任务快照，任务被重新拉起或交接时需要重新订阅。
     const [recoveryEpoch, setRecoveryEpoch] = useState(0);
@@ -340,6 +337,14 @@ function CreationPageContent() {
         [activeId, conversations, inspirationHomeOpen],
     );
     const preferredModel = mode === "text" ? config.textModel : mode === "image" ? config.imageModel : config.videoModel;
+    const imageProfile = useMemo(() => modelCapabilityConfigFor(config, config.imageModel).image!, [config]);
+    const imageProtocol = resolveModelRequestConfig(config, config.imageModel).interfaceType;
+    const image = useMemo(() => creationImageSettings(imageProfile, imageProtocol, imagePreferences, config.imageModel, "create"), [imageProfile, imageProtocol, imagePreferences, config.imageModel]);
+    const { quality, imageResolution, imageParameters, transparentBackground } = image;
+    const ratio = mode === "image" ? image.size : videoRatio;
+    const count = String(creationImageBatchCount(imageProtocol, image.count ?? Math.min(4, Number(config.count) || 1), imageBatchLimit, imageBatchLimit));
+    // 创作页每张图片独立提交，配置和报价使用单任务张数，控件继续展示整批张数。
+    const imageConfig = useMemo(() => ({ ...config, ...image, model: config.imageModel, count: "1" }), [config, image]);
     const hasPrompt = Boolean(prompt.trim());
     const modelRequirements = useMemo<ModelRequirements>(
         () => ({
@@ -355,29 +360,18 @@ function CreationPageContent() {
             imageSize: mode === "image" ? ratio : undefined,
             options:
                 mode === "image"
-                    ? (imageParameterRequest(
-                          modelCapabilityConfigFor(config, preferredModel).image!,
-                          creationImageTaskConfig({ ...config, size: ratio, imageResolution, quality, count, imageParameters }, resolveModelRequestConfig(config, preferredModel).interfaceType),
-                          false,
-                          resolveModelRequestConfig(config, preferredModel).interfaceType,
-                      ) ?? { size: ratio, imageResolution, quality, count: Number(creationImageTaskConfig({ count }, resolveModelRequestConfig(config, preferredModel).interfaceType).count), transparentBackground: config.transparentBackground === "true" })
+                    ? (imageParameterRequest(imageProfile, imageConfig, false, imageProtocol) ?? { size: ratio, imageResolution, quality, count: 1, transparentBackground: transparentBackground === "true" })
                     : mode === "video"
                       ? { size: ratio, videoSeconds: Number(seconds), vquality: videoQuality }
                       : {},
         }),
-        [attachments, config, preferredModel, count, hasPrompt, imageResolution, imageParameters, mode, quality, ratio, seconds, videoQuality],
+        [attachments, hasPrompt, imageProfile, imageConfig, imageProtocol, imageResolution, transparentBackground, mode, quality, ratio, seconds, videoQuality],
     );
     const selectedModel = resolveCompatibleModel(config, preferredModel, modelRequirements) || preferredModel;
     const generationConfig = useMemo(
-        () =>
-            mode === "video"
-                ? creationVideoConfig(config, selectedModel, { ratio, seconds, videoQuality })
-                : mode === "image"
-                  ? creationImageTaskConfig({ ...config, model: selectedModel, imageModel: selectedModel, size: ratio, quality, imageResolution, imageParameters, count }, resolveModelRequestConfig(config, selectedModel).interfaceType)
-                  : config,
-        [config, mode, ratio, seconds, selectedModel, videoQuality, quality, imageResolution, imageParameters, count],
+        () => (mode === "video" ? creationVideoConfig(config, selectedModel, { ratio, seconds, videoQuality }) : mode === "image" ? imageConfig : config),
+        [config, mode, ratio, seconds, selectedModel, videoQuality, imageConfig],
     );
-    const imageProfile = useMemo(() => modelCapabilityConfigFor(config, selectedModel).image!, [config, selectedModel]);
     const videoProfile = useMemo(() => modelCapabilityConfigFor(config, selectedModel).video!, [config, selectedModel]);
     const textThinkingConfig = useMemo(() => (mode === "text" ? modelCapabilityConfigFor(config, selectedModel).text?.thinking || LEGACY_TEXT_THINKING_CONFIG : undefined), [config, mode, selectedModel]);
     const textThinkingLevels = useMemo(() => thinkingLevelsFor(textThinkingConfig), [textThinkingConfig]);
@@ -444,13 +438,8 @@ function CreationPageContent() {
         const saved = useCreationPreferencesStore.getState().preferences;
         const nextMode = workspaceTeamId ? "text" : saved.mode || defaultCreationMode;
         setMode(nextMode);
-        if (nextMode === "image" && saved.image) {
-            if (saved.image.ratio) setRatio(saved.image.ratio);
-            if (saved.image.quality) setQuality(saved.image.quality);
-            if (saved.image.count) setCount(saved.image.count);
-        }
         if (nextMode === "video" && saved.video) {
-            if (saved.video.ratio) setRatio(saved.video.ratio);
+            if (saved.video.ratio) setVideoRatio(saved.video.ratio);
             if (saved.video.seconds) setSeconds(saved.video.seconds);
             if (saved.video.videoQuality) setVideoQuality(saved.video.videoQuality);
         }
@@ -458,35 +447,12 @@ function CreationPageContent() {
     }, [composerPreferencesHydrated, composerPreferencesInitialized]);
 
     useEffect(() => {
-        if (!composerPreferencesHydrated || !composerPreferencesInitialized || mode !== "image") return;
-        const saved = useCreationPreferencesStore.getState().preferences.image;
-        // 优先恢复用户上次选择；只有当前模型不支持该值时，normalizeImageValue 才回退到模型默认值。
-        const normalized = normalizeImageValue(
-            imageProfile,
-            {
-                size: saved?.ratio || imageProfile.size.default,
-                quality: saved?.quality || imageProfile.quality.default,
-                imageResolution: saved?.imageResolution,
-                imageParameters: saved?.imageParameters,
-                count: saved?.count || count,
-            },
-            resolveModelRequestConfig(config, selectedModel).interfaceType,
-        );
-        setRatio(normalized.size);
-        setQuality(normalized.quality);
-        setImageResolution(normalized.imageResolution || imageProfile.resolution.default);
-        setImageParameters(normalized.imageParameters || "{}");
-        // 恢复上次张数时按账号同时任务数 clamp，不再被单模型 maxOutputs(=1) 压回 1。
-        setCount(String(creationImageBatchCount(resolveModelRequestConfig(config, selectedModel).interfaceType, saved?.count || count, imageBatchLimit, imageBatchLimit)));
-    }, [composerPreferencesHydrated, composerPreferencesInitialized, mode, selectedModel, imageProfile]);
-
-    useEffect(() => {
         if (!composerPreferencesHydrated || !composerPreferencesInitialized || mode !== "video") return;
         const saved = useCreationPreferencesStore.getState().preferences.video;
         // 恢复旧消息或偏好时使用与最终提交相同的目标协议适配。
         const normalized = creationVideoSettings(config, selectedModel, saved);
         setSeconds(normalized.seconds);
-        setRatio(normalized.ratio);
+        setVideoRatio(normalized.ratio);
         setVideoQuality(normalized.videoQuality);
     }, [composerPreferencesHydrated, composerPreferencesInitialized, mode, selectedModel, videoProfile]);
 
@@ -500,8 +466,7 @@ function CreationPageContent() {
                 ratio,
                 seconds,
                 quality,
-                imageResolution,
-                imageParameters,
+                localImageSettings: mode === "image" ? { imageResolution, imageParameters, transparentBackground } : undefined,
                 videoQuality,
                 count,
                 textStreaming,
@@ -513,7 +478,7 @@ function CreationPageContent() {
         return () => {
             prepareDraft.current = null;
         };
-    }, [prepareDraft, userId, mode, prompt, selectedModel, ratio, seconds, quality, imageResolution, imageParameters, videoQuality, count, textStreaming, textThinkingRequest, textThinkingLevel, attachments, draftReferences]);
+    }, [prepareDraft, userId, mode, prompt, selectedModel, ratio, seconds, quality, imageResolution, imageParameters, transparentBackground, videoQuality, count, textStreaming, textThinkingRequest, textThinkingLevel, attachments, draftReferences]);
 
     useEffect(() => {
         if (!userSessionHydrated || !composerPreferencesInitialized || catalogStatus !== "ready" || loginDraftRestored.current) return;
@@ -526,19 +491,17 @@ function CreationPageContent() {
                 const draft = saved.draft;
                 const model = selectableModelsByCapability(config, draft.mode).includes(draft.model) ? draft.model : "";
                 rememberMode(draft.mode);
-                if (draft.mode === "image") rememberImageSettings({ model, ratio: draft.ratio, quality: draft.quality, imageResolution: draft.imageResolution, imageParameters: draft.imageParameters, count: draft.count });
+                if (draft.mode === "image" && model) rememberImageSettings(model, { ratio: draft.ratio, quality: draft.quality, count: draft.count, ...draft.localImageSettings });
                 if (draft.mode === "video") rememberVideoSettings({ ratio: draft.ratio, seconds: draft.seconds, videoQuality: draft.videoQuality });
                 if (model) updateConfig(draft.mode === "text" ? "textModel" : draft.mode === "image" ? "imageModel" : "videoModel", model);
                 else if (draft.model) toast.warning(translate("local.ui.modelUnavailable"));
                 setMode(draft.mode);
                 setPrompt(draft.prompt);
-                setRatio(draft.ratio);
-                setSeconds(draft.seconds);
-                setQuality(draft.quality);
-                setImageResolution(draft.imageResolution);
-                setImageParameters(draft.imageParameters);
-                setVideoQuality(draft.videoQuality);
-                setCount(draft.count);
+                if (draft.mode === "video") {
+                    setVideoRatio(draft.ratio);
+                    setSeconds(draft.seconds);
+                    setVideoQuality(draft.videoQuality);
+                }
                 setTextStreaming(draft.textStreaming);
                 setTextThinkingPrefs((current) => {
                     const next = { ...current };
@@ -923,30 +886,23 @@ function CreationPageContent() {
         }
     };
 
+    const updateImageSettings = (patch: CreationImagePreferences) => {
+        if (mode === "image") rememberImageSettings(selectedModel, patch, { ratio, imageResolution, count });
+    };
     const setComposerRatio = (value: string) => {
-        setRatio(value);
-        if (mode === "image") rememberImageSettings({ ratio: value });
-        if (mode === "video") rememberVideoSettings({ ratio: value });
+        if (mode === "image") updateImageSettings({ ratio: value });
+        if (mode === "video") {
+            setVideoRatio(value);
+            rememberVideoSettings({ ratio: value });
+        }
     };
     const setComposerSeconds = (value: string) => {
         setSeconds(value);
         if (mode === "video") rememberVideoSettings({ seconds: value });
     };
-    const setComposerQuality = (value: string) => {
-        setQuality(value);
-        if (mode === "image") rememberImageSettings({ quality: value });
-    };
-    const setComposerImageResolution = (value: string) => {
-        setImageResolution(value);
-        if (mode === "image") rememberImageSettings({ imageResolution: value });
-    };
     const setComposerVideoQuality = (value: string) => {
         setVideoQuality(value);
         if (mode === "video") rememberVideoSettings({ videoQuality: value });
-    };
-    const setComposerCount = (value: string) => {
-        setCount(value);
-        if (mode === "image") rememberImageSettings({ count: value });
     };
 
     const externalLibraryItems = useMemo<AssetLibraryPickerItem[]>(
@@ -1277,7 +1233,8 @@ function CreationPageContent() {
         const expandedPrompt = skillExecution.prompt;
         const referenceMetadata = skillExecution.metadata;
         followLatestMessageRef.current = true;
-        const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references, settings });
+        const localImageSettings = mode === "image" ? { imageResolution, imageParameters, transparentBackground } : undefined;
+        const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references, settings, localImageSettings });
         const assistantMessage = newMessage("assistant", "", { mode, model: selectedModel, status: mode === "text" && textStreaming ? "streaming" : "pending", settings, ...retryContext });
         const originConversationId = activeConversation.id;
         const updateOriginAssistant = (updater: (item: CreationMessage) => CreationMessage) => updateConversationMessage(originConversationId, assistantMessage.id, updater);
@@ -1333,21 +1290,10 @@ function CreationPageContent() {
         const controller = new AbortController();
         const requestLifecycle = runtime.beginGenerationConsumer(controller.signal);
         abortRef.current = controller;
-        const normalizedImage =
-            mode === "image"
-                ? imageProfile.parameters
-                    ? { size: ratio, quality, imageResolution, imageParameters, count }
-                    : normalizeImageValue(imageProfile, { size: ratio, quality, imageResolution, imageParameters, count }, resolveModelRequestConfig(config, selectedModel).interfaceType)
-                : undefined;
         const requestConfig = {
             ...generationConfig,
             model: selectedModel,
-            imageModel: selectedModel,
-            imageResolution: normalizedImage?.imageResolution || imageResolution,
-            imageParameters: normalizedImage?.imageParameters || imageParameters,
-            videoModel: selectedModel,
-            textModel: selectedModel,
-            ...(mode === "image" ? { size: normalizedImage?.size || ratio, quality: normalizedImage?.quality || quality, count: normalizedImage?.count || count, videoSeconds: config.videoSeconds } : {}),
+            ...(mode === "text" ? { textModel: selectedModel } : {}),
         };
         let handedOverToRecovery = false;
         try {
@@ -1373,12 +1319,12 @@ function CreationPageContent() {
                 if (!result.text?.trim()) throw new Error(t("create.page.noTextResult"));
                 updateOriginAssistant((item) => ({ ...item, content: result.text || "", reasoning: result.reasoning }));
             } else if (mode === "image") {
-                const taskCount = creationImageBatchCount(resolveModelRequestConfig(config, selectedModel).interfaceType, count, imageBatchLimit, imageBatchLimit);
+                const taskCount = Number(count);
                 const settled = await runtime.runGenerationOperationOnce(retryContext?.clientOperationId, () =>
                     runtime.runBackendGenerationTaskBatch({
                         mode: "image",
                         prompt: expandedPrompt,
-                        config: creationImageTaskConfig({ ...requestConfig, count: "1" }, resolveModelRequestConfig(config, selectedModel).interfaceType),
+                        config: creationImageTaskConfig(requestConfig, imageProtocol),
                         referenceImages,
                         signal: requestLifecycle.signal,
                         metadata: { source: "create-page", conversationId: activeConversation.id, messageId: assistantMessage.id, ...referenceMetadata },
@@ -1538,6 +1484,11 @@ function CreationPageContent() {
         const pending = pendingRetryRef.current;
         if (!pending) return;
         pendingRetryRef.current = null;
+        if (pending.imageModel && (mode !== "image" || selectedModel !== pending.imageModel || !selectableModelsByCapability(config, "image").includes(selectedModel))) {
+            retryPreparingRef.current.delete(pending.lockKey);
+            toast.warning(translate("local.ui.modelUnavailable"));
+            return;
+        }
         void submit(pending.context, pending.lockKey);
     }, [retrySequence]);
 
@@ -1715,15 +1666,21 @@ function CreationPageContent() {
         setPrompt(item.content);
         setAttachments(item.attachments ? [...item.attachments] : []);
         setDraftReferences(item.references ? [...item.references] : []);
+        if (nextMode === "image" && (!item.model || !selectableModelsByCapability(config, "image").includes(item.model))) {
+            toast.warning(translate("local.ui.modelUnavailable"));
+            return false;
+        }
         if (item.model) updateConfig(nextMode === "text" ? "textModel" : nextMode === "image" ? "imageModel" : "videoModel", item.model);
-        if (!nextSettings) return;
-        setRatio(nextSettings.ratio);
-        setSeconds(nextSettings.seconds);
-        setQuality(nextSettings.quality);
-        setVideoQuality(nextSettings.videoQuality);
-        setCount(nextSettings.count);
-        if (nextMode === "image") rememberImageSettings({ ratio: nextSettings.ratio, quality: nextSettings.quality, count: nextSettings.count });
-        if (nextMode === "video") rememberVideoSettings({ ratio: nextSettings.ratio, seconds: nextSettings.seconds, videoQuality: nextSettings.videoQuality });
+        if (nextSettings && nextMode === "image" && item.model) {
+            rememberImageSettings(item.model, { ratio: nextSettings.ratio, quality: nextSettings.quality, count: nextSettings.count, ...item.localImageSettings });
+        }
+        if (nextSettings && nextMode === "video") {
+            setVideoRatio(nextSettings.ratio);
+            setSeconds(nextSettings.seconds);
+            setVideoQuality(nextSettings.videoQuality);
+            rememberVideoSettings({ ratio: nextSettings.ratio, seconds: nextSettings.seconds, videoQuality: nextSettings.videoQuality });
+        }
+        return true;
     };
 
     const retryFailedMessage = async (item: CreationMessage, index: number) => {
@@ -1732,7 +1689,7 @@ function CreationPageContent() {
         const retryOf = item.taskIds?.[0];
         const restoreForRetry = () => {
             followLatestMessageRef.current = true;
-            restoreMessageDraft(previous);
+            if (!restoreMessageDraft(previous)) return false;
             const removedIds = new Set([item.id, previous.id]);
             if (activeConversation)
                 void historySessionRef.current?.removeMessages(activeConversation.id, [...removedIds]).catch((error: unknown) => setHistorySync({ phase: "error", message: error instanceof Error ? error.message : "本地删除记录保存失败" }));
@@ -1741,6 +1698,7 @@ function CreationPageContent() {
                 const firstPrompt = messages.find((message) => message.role === "user")?.content.trim();
                 return { ...conversation, title: firstPrompt ? firstPrompt.slice(0, 24) : "新创作", updatedAt: new Date().toISOString(), messages };
             });
+            return true;
         };
         if (!retryOf) {
             restoreForRetry();
@@ -1755,8 +1713,11 @@ function CreationPageContent() {
                 ...(await runtime.createGenerationRetryContext(retryOf, attemptGroupId)),
                 ...(item.taskIds && item.taskIds.length > 1 ? { retryContextsByBatchIndex: await runtime.createGenerationBatchRetryContexts(item.taskIds, attemptGroupId) } : {}),
             };
-            restoreForRetry();
-            pendingRetryRef.current = { context, lockKey: retryOf };
+            if (!restoreForRetry()) {
+                retryPreparingRef.current.delete(retryOf);
+                return;
+            }
+            pendingRetryRef.current = { context, lockKey: retryOf, imageModel: previous.mode === "image" ? previous.model : undefined };
             setRetrySequence((current) => current + 1);
         } catch (error) {
             retryPreparingRef.current.delete(retryOf);
@@ -1869,25 +1830,25 @@ function CreationPageContent() {
         imageProfile,
         videoProfile,
         config: generationConfig,
-        onModelChange: (value: string) => updateConfig(mode === "text" ? "textModel" : mode === "image" ? "imageModel" : "videoModel", value),
+        onModelChange: (value: string) => {
+            if (mode === "image" && selectedModel !== value) updateImageSettings({});
+            updateConfig(mode === "text" ? "textModel" : mode === "image" ? "imageModel" : "videoModel", value);
+        },
         ratio,
         setRatio: setComposerRatio,
         seconds,
         setSeconds: setComposerSeconds,
         quality,
-        setQuality: setComposerQuality,
+        setQuality: (value: string) => updateImageSettings({ quality: value }),
         imageResolution,
-        setImageResolution: setComposerImageResolution,
+        setImageResolution: (value: string) => updateImageSettings({ imageResolution: value }),
         imageParameters,
-        setImageParameters: (value: string) => {
-            setImageParameters(value);
-            rememberImageSettings({ model: selectedModel, imageParameters: value });
-        },
-        setTransparentBackground: (value: string) => useConfigStore.getState().updateConfig("transparentBackground", value),
+        setImageParameters: (value: string) => updateImageSettings({ imageParameters: value }),
+        setTransparentBackground: (value: string) => updateImageSettings({ transparentBackground: value }),
         videoQuality,
         setVideoQuality: setComposerVideoQuality,
         count,
-        setCount: setComposerCount,
+        setCount: (value: string) => updateImageSettings({ count: value }),
         textStreaming,
         setTextStreaming,
         textThinkingLevels,
