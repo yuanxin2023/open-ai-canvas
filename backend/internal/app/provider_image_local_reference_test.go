@@ -1,13 +1,87 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/protocol"
 )
+
+func TestOpenAIImageObjectReferenceSentAsMultipart(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	service, db, imageBytes := cloudAgentVisionFixture(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/private-bucket/ref-one.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(imageBytes)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/images/edits":
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			defer r.MultipartForm.RemoveAll()
+			file, _, err := r.FormFile("image")
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			defer file.Close()
+			if pixels, err := io.ReadAll(file); err != nil || !bytes.Equal(pixels, imageBytes) {
+				t.Errorf("multipart reference did not contain the stored image: %v", err)
+			}
+			if r.FormValue("model") != "gemini-nano-banana-3" {
+				t.Errorf("model = %q", r.FormValue("model"))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"b64_json": base64.StdEncoding.EncodeToString(imageBytes)}}})
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	setting, err := json.Marshal(ossSettingValue{
+		Enabled: true, Provider: s3Provider, Endpoint: server.URL, Region: "us-east-1", Bucket: "private-bucket",
+		AccessKeyID: "test-id", AccessKeySecret: "test-secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repo.SaveSystemSetting(&model.SystemSetting{Key: ossSettingKey, ValueJSON: string(setting)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.Resource{}).Where("id = ?", "ref-one").Updates(map[string]any{
+		"provider": s3Provider, "endpoint": server.URL, "bucket": "private-bucket",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	input := canvasGenerationInput{
+		Mode: "image", Prompt: "Edit the reference image",
+		Config: providerConfig{InterfaceType: "openai-image", Model: "gemini-nano-banana-3", BaseURL: server.URL, APIKey: "test-key"},
+		ReferenceImages: []providerMedia{{Name: "reference.png", StorageKey: "resource:ref-one",
+			URL: "https://stale.example.invalid/reference.png", DataURL: "data:image/png;base64,ZmFrZQ=="}},
+	}
+	ctx := ensureOfficialProtocolAdapter(context.Background(), input.Config.InterfaceType)
+	if err := service.hydrateGenerationMedia("user", &input, providerMediaHydrationPolicyFor(ctx, input)); err != nil {
+		t.Fatal(err)
+	}
+	if ref := input.ReferenceImages[0]; ref.URL != "" || ref.DataURL != dataURL("image/png", imageBytes) {
+		t.Fatal("object storage reference did not hydrate from the authorized original")
+	}
+	if _, err := runImageTask(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestOpenAIImageLocalReferencesWithoutPublicURL(t *testing.T) {
 	service, _, imageBytes := cloudAgentVisionFixture(t)
@@ -19,11 +93,8 @@ func TestOpenAIImageLocalReferencesWithoutPublicURL(t *testing.T) {
 	}
 	ctx := ensureOfficialProtocolAdapter(context.Background(), input.Config.InterfaceType)
 	policy := providerMediaHydrationPolicyFor(ctx, input)
-	if policy.requireURL {
-		t.Fatal("local OpenAI image references must not require a public URL")
-	}
-	if !policy.preferURL || !policy.imageOnly || !policy.ownedInlineOnly || policy.maxBytes <= 0 {
-		t.Fatal("OpenAI references must prefer URLs and enforce the image boundary")
+	if policy.requireURL || policy.preferURL || !policy.imageOnly || !policy.ownedInlineOnly || policy.maxBytes <= 0 {
+		t.Fatal("OpenAI references must use stored image bytes and enforce the image boundary")
 	}
 	if err := service.hydrateGenerationMedia("user", &input, policy); err != nil {
 		t.Fatal(err)

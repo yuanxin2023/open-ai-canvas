@@ -338,7 +338,8 @@ type providerMediaHydrationPolicy struct {
 func providerMediaHydrationPolicyFor(ctx context.Context, input canvasGenerationInput) providerMediaHydrationPolicy {
 	policy := providerMediaHydrationPolicy{preferURL: providerPrefersMediaURLs(input.Config.InterfaceType, input)}
 	if input.Mode == "image" && strings.TrimSpace(input.Config.InterfaceType) == string(model.ChannelInterfaceOpenAIImage) {
-		policy.preferURL, policy.imageOnly = true, true
+		// Multipart edits need file bytes even when the source is in object storage.
+		policy.imageOnly = true
 		policy.ownedInlineOnly = true
 		profile := input.ImageCapability
 		if profile == nil && input.Config.CapabilityConfig != nil {

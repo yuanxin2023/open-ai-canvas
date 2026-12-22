@@ -5,6 +5,14 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 # 待测试
 
+## SubRouter Nano Banana 3 独立协议
+
+- [ ] 在云端测试模型绑定 `subrouter-nb3-image`，沿用 `4k-image` 渠道和「协议默认」，检查文生图、单张及多张对象存储参考图的请求路径、参考效果、精确像素、透明 PNG、结果保存与计费，确认原 OpenAI Images 模型不受影响。
+
+## OpenAI Images 对象存储参考图
+
+- [ ] 在 SubRouter `4k-image` 的 `gemini-nano-banana-3` 上保留 `OpenAI Images` 协议，图片参考素材发送方式选「协议默认」。使用已上传到对象存储的参考图生成，确认请求日志为 `POST /v1/images/edits`，不再出现 `/task/provider-preflight`，并核对返回图片。
+
 ## 图片模型精确尺寸
 
 - [ ] 在 OpenAI Images 渠道的 `gemini-nano-banana-3` 中为 `1:1` 配置 `8192x8192`，保存后重开，确认工作台可选中该尺寸。若同时配置 1K 和 8K，切换时检查两档的像素与报价分别匹配。

@@ -1,0 +1,334 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "subrouter-nb3-image",
+  "name": "SubRouter Nano Banana 3",
+  "version": "1.0.0",
+  "author": "本地定制",
+  "description": "SubRouter 4k-image：文生图使用 JSON，有参考图时自动改用文件上传。",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "runtime": {
+    "backend": "declarative"
+  },
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "subrouter-nb3-image",
+        "label": "SubRouter Nano Banana 3",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "requiresPublicMediaUrls": false,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "imageParameters": [
+          {
+            "name": "size",
+            "label": "画幅 / 尺寸",
+            "type": "string",
+            "binding": "aspectRatio",
+            "encoding": "pixels",
+            "pricing": true
+          },
+          {
+            "name": "imageResolution",
+            "label": "分辨率",
+            "type": "string",
+            "binding": "resolution",
+            "enabled": false,
+            "pricing": true
+          },
+          {
+            "name": "count",
+            "label": "生成数量",
+            "type": "integer",
+            "binding": "imageCount",
+            "min": 1,
+            "max": 1,
+            "default": 1
+          },
+          {
+            "name": "transparentBackground",
+            "label": "透明背景",
+            "type": "boolean",
+            "binding": "transparentBackground",
+            "default": false,
+            "enabled": false
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "上游模型 ID 为 gemini-nano-banana-3。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "生成或编辑图片的提示词。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "image / image[]",
+            "description": "不传时文生图，传入时按顺序上传参考图文件。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "size",
+            "description": "精确像素尺寸，例如 1024x1024。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$ref": "request.model"
+                },
+                "gemini-nano-banana-3"
+              ]
+            },
+            "message": "请将上游模型 ID 设为 gemini-nano-banana-3。"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$ref": "request.imageCount"
+                },
+                [
+                  0,
+                  1
+                ]
+              ]
+            },
+            "message": "每次请求仅生成一张图片。"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.images"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$ref": "media.role"
+                          },
+                          "mask"
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "当前线路未确认支持蒙版编辑，请使用普通参考图。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/images/generations",
+          "pathTemplate": {
+            "$if": {
+              "condition": {
+                "$gt": [
+                  {
+                    "$len": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  0
+                ]
+              },
+              "then": "/v1/images/edits",
+              "else": "/v1/images/generations"
+            }
+          },
+          "contentType": "application/json",
+          "contentTypeTemplate": {
+            "$if": {
+              "condition": {
+                "$gt": [
+                  {
+                    "$len": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  0
+                ]
+              },
+              "then": "multipart/form-data",
+              "else": "application/json"
+            }
+          },
+          "files": [
+            {
+              "name": "image",
+              "source": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$len": {
+                          "$ref": "request.images"
+                        }
+                      },
+                      1
+                    ]
+                  },
+                  "then": {
+                    "$ref": "request.images"
+                  },
+                  "else": null
+                }
+              }
+            },
+            {
+              "name": "image[]",
+              "source": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$ref": "request.images"
+                        }
+                      },
+                      1
+                    ]
+                  },
+                  "then": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "else": null
+                }
+              }
+            }
+          ],
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "n": 1,
+            "size": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$trim": {
+                            "$ref": "request.aspectRatio"
+                          }
+                        }
+                      },
+                      [
+                        "",
+                        "auto"
+                      ]
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.aspectRatio"
+                  }
+                }
+              }
+            },
+            "background": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "request.extra.transparentBackground"
+                      },
+                      "true"
+                    ]
+                  },
+                  "then": "transparent",
+                  "else": null
+                }
+              }
+            },
+            "output_format": "png"
+          }
+        },
+        "response": {
+          "status": "succeeded",
+          "images": {
+            "$map": {
+              "from": {
+                "$ref": "response.data"
+              },
+              "as": "item",
+              "in": {
+                "url": {
+                  "$omitEmpty": {
+                    "$ref": "item.url"
+                  }
+                },
+                "b64_json": {
+                  "$omitEmpty": {
+                    "$ref": "item.b64_json"
+                  }
+                }
+              }
+            }
+          },
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "error.code",
+            "error.message"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        }
+      }
+    ]
+  },
+  "documentation": "# SubRouter Nano Banana 3 v1.0.0\n\n适配 [4k-image 线路](https://subrouter.ai/docs?tab=channels&source=self&model=gemini-nano-banana-3&provider=4k-image)。协议标识为 `subrouter-nb3-image`，独立于 OpenAI Images 和 Gemini 原生协议。不含可执行代码、渠道地址或密钥。\n\n1. 在「插件管理」上传 `.yingce-plugin` 文件并确认启用。已有该插件时不必再通过「请求协议」发布同一版本。\n2. 使用已经能文生图的 SubRouter 渠道地址和密钥组。给测试模型绑定 `SubRouter Nano Banana 3`，上游模型 ID 填 `gemini-nano-banana-3`，核对价格、图片能力和参考图数量上限，关闭蒙版。\n3. 图片参考素材发送方式选「协议默认」，不要强制 URL 或 Base64。建议先选 `1024x1024`，用一张已上传的参考图新建任务，查看日志是否为 `POST /v1/images/edits`。真实调用可能收费。\n4. 原有模型不会自动切换。验证通过后再切换业务模型，回退时重新绑定原协议并新建任务。\n\n仅在不能上传插件时使用「请求协议 → 新建协议 → 高级 JSON」：粘贴完整 `manifest.json`，基本信息中的协议标识另填 `subrouter-nb3-image`。不要修改表单中显示的默认路径或请求格式。第 4 步选择创建阶段，使用下面两段示例分别替换示例请求和响应，校验后发布并绑定。示例校验不调用供应商。\n\n示例请求：\n\n```json\n{\"capability\":\"image\",\"model\":\"gemini-nano-banana-3\",\"prompt\":\"保留主体，更换背景\",\"aspectRatio\":\"1024x1024\",\"images\":[{\"kind\":\"image\",\"role\":\"edit_source\",\"name\":\"reference.png\",\"url\":\"https://example.com/reference.png\"}]}\n```\n\n示例响应：\n\n```json\n{\"data\":[{\"url\":\"https://example.com/result.png\"}]}\n```\n\n---\n\n# 接口说明\n\n使用渠道 Bearer 鉴权，单次请求一张结果。没有参考图时 POST `/v1/images/generations`，使用 JSON；有参考图时 POST `/v1/images/edits`，使用 multipart 文件，单图字段 `image`，多图按顺序重复 `image[]`。多图数量和兼容性需按实际线路验收。不要求公开存储桶，已上传资源的读取和出站请求由宿主处理。\n\n`size` 使用精确像素，方形示例为 `1024x1024`、`2048x2048`、`4096x4096` 和 `8192x8192`。档位需由宿主预设换算，自动时省略；不发送独立 `resolution` 和 `quality`。请求 PNG，启用透明背景时发送 `background=transparent`。按 `data[].url` 或 `data[].b64_json` 解析同步结果。未声明异步回查、蒙版和自动重提。\n\n<!-- OPEN_AI_CANVAS_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"subrouter-nb3-image\",\n  \"name\": \"SubRouter Nano Banana 3\",\n  \"version\": \"1.0.0\",\n  \"author\": \"本地定制\",\n  \"description\": \"SubRouter 4k-image：文生图使用 JSON，有参考图时自动改用文件上传。\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"runtime\": {\n    \"backend\": \"declarative\"\n  },\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"subrouter-nb3-image\",\n        \"label\": \"SubRouter Nano Banana 3\",\n        \"capabilities\": [\n          \"image\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"requiresPublicMediaUrls\": false,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"imageParameters\": [\n          {\n            \"name\": \"size\",\n            \"label\": \"画幅 / 尺寸\",\n            \"type\": \"string\",\n            \"binding\": \"aspectRatio\",\n            \"encoding\": \"pixels\",\n            \"pricing\": true\n          },\n          {\n            \"name\": \"imageResolution\",\n            \"label\": \"分辨率\",\n            \"type\": \"string\",\n            \"binding\": \"resolution\",\n            \"enabled\": false,\n            \"pricing\": true\n          },\n          {\n            \"name\": \"count\",\n            \"label\": \"生成数量\",\n            \"type\": \"integer\",\n            \"binding\": \"imageCount\",\n            \"min\": 1,\n            \"max\": 1,\n            \"default\": 1\n          },\n          {\n            \"name\": \"transparentBackground\",\n            \"label\": \"透明背景\",\n            \"type\": \"boolean\",\n            \"binding\": \"transparentBackground\",\n            \"default\": false,\n            \"enabled\": false\n          }\n        ],\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"上游模型 ID 为 gemini-nano-banana-3。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"prompt\",\n            \"description\": \"生成或编辑图片的提示词。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"image / image[]\",\n            \"description\": \"不传时文生图，传入时按顺序上传参考图文件。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"size\",\n            \"description\": \"精确像素尺寸，例如 1024x1024。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$ref\": \"request.model\"\n                },\n                \"gemini-nano-banana-3\"\n              ]\n            },\n            \"message\": \"请将上游模型 ID 设为 gemini-nano-banana-3。\"\n          },\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$ref\": \"request.imageCount\"\n                },\n                [\n                  0,\n                  1\n                ]\n              ]\n            },\n            \"message\": \"每次请求仅生成一张图片。\"\n          },\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$len\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$ref\": \"request.images\"\n                      },\n                      \"as\": \"media\",\n                      \"where\": {\n                        \"$eq\": [\n                          {\n                            \"$ref\": \"media.role\"\n                          },\n                          \"mask\"\n                        ]\n                      }\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"当前线路未确认支持蒙版编辑，请使用普通参考图。\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/v1/images/generations\",\n          \"pathTemplate\": {\n            \"$if\": {\n              \"condition\": {\n                \"$gt\": [\n                  {\n                    \"$len\": {\n                      \"$ref\": \"request.images\"\n                    }\n                  },\n                  0\n                ]\n              },\n              \"then\": \"/v1/images/edits\",\n              \"else\": \"/v1/images/generations\"\n            }\n          },\n          \"contentType\": \"application/json\",\n          \"contentTypeTemplate\": {\n            \"$if\": {\n              \"condition\": {\n                \"$gt\": [\n                  {\n                    \"$len\": {\n                      \"$ref\": \"request.images\"\n                    }\n                  },\n                  0\n                ]\n              },\n              \"then\": \"multipart/form-data\",\n              \"else\": \"application/json\"\n            }\n          },\n          \"files\": [\n            {\n              \"name\": \"image\",\n              \"source\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$eq\": [\n                      {\n                        \"$len\": {\n                          \"$ref\": \"request.images\"\n                        }\n                      },\n                      1\n                    ]\n                  },\n                  \"then\": {\n                    \"$ref\": \"request.images\"\n                  },\n                  \"else\": null\n                }\n              }\n            },\n            {\n              \"name\": \"image[]\",\n              \"source\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$ref\": \"request.images\"\n                        }\n                      },\n                      1\n                    ]\n                  },\n                  \"then\": {\n                    \"$sortByOrder\": {\n                      \"$ref\": \"request.images\"\n                    }\n                  },\n                  \"else\": null\n                }\n              }\n            }\n          ],\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"prompt\": {\n              \"$ref\": \"request.prompt\"\n            },\n            \"n\": 1,\n            \"size\": {\n              \"$omitEmpty\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$trim\": {\n                            \"$ref\": \"request.aspectRatio\"\n                          }\n                        }\n                      },\n                      [\n                        \"\",\n                        \"auto\"\n                      ]\n                    ]\n                  },\n                  \"then\": null,\n                  \"else\": {\n                    \"$ref\": \"request.aspectRatio\"\n                  }\n                }\n              }\n            },\n            \"background\": {\n              \"$omitEmpty\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$eq\": [\n                      {\n                        \"$ref\": \"request.extra.transparentBackground\"\n                      },\n                      \"true\"\n                    ]\n                  },\n                  \"then\": \"transparent\",\n                  \"else\": null\n                }\n              }\n            },\n            \"output_format\": \"png\"\n          }\n        },\n        \"response\": {\n          \"status\": \"succeeded\",\n          \"images\": {\n            \"$map\": {\n              \"from\": {\n                \"$ref\": \"response.data\"\n              },\n              \"as\": \"item\",\n              \"in\": {\n                \"url\": {\n                  \"$omitEmpty\": {\n                    \"$ref\": \"item.url\"\n                  }\n                },\n                \"b64_json\": {\n                  \"$omitEmpty\": {\n                    \"$ref\": \"item.b64_json\"\n                  }\n                }\n              }\n            }\n          },\n          \"usage\": {\n            \"$ref\": \"response.usage\"\n          },\n          \"errorPaths\": [\n            \"error.code\",\n            \"error.message\"\n          ],\n          \"messagePaths\": [\n            \"error.message\"\n          ]\n        }\n      }\n    ]\n  },\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\"\n}\n```\n<!-- OPEN_AI_CANVAS_MANIFEST_CONTRACT_END -->\n"
+}
