@@ -79,7 +79,7 @@ export function VerificationFields({
     const targetReady = (sms ? Boolean(value.phone.trim()) : true) && (email ? Boolean(value.email.trim()) : true) && (purpose !== "bind" || Boolean(password));
     const codeLabel = sms ? t("auth.verification.smsCode") : t("auth.verification.emailCode");
     return (
-        <div className="space-y-4">
+        <div className="auth-verification-fields">
             {sms && (
                 <label className="block space-y-2">
                     <span className="auth-scene-label text-xs font-medium">手机号</span>
