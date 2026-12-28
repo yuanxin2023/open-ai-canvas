@@ -398,6 +398,7 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | 用户和管理员 | `handler/auth.go` | `internal/auth`、`internal/app/admin.go`（经 `service` 别名） |
 | 管理后台批量操作 | `handler/auth.go` | `internal/app/admin.go`、`repository/admin_audit.go`、`repository/analytics.go` |
 | 管理后台存储资源 | `handler/admin_storage.go` | `internal/app/admin_storage.go`、`repository/admin_storage.go` |
+| 平台 COS 内网传输 | `handler/admin_setting_routes.go`、`web/src/pages/admin/settings/storage-settings-page.tsx` | `app/settings.go`、`app/storage_location.go` 负责配置与测试，`app/resource_oss.go` 处理历史资源归属，`storage/cos_internal.go` 和 `storage/objects.go` 分离内网传输与公网签名。 |
 | 会员卡 | `handler/membership.go`、商品运营中的 `membership-cards-panel.tsx`、套餐中心 `components/layout/workspace-package-center.tsx` | `app/membership.go` 以商品权限管理销售和只读分组选择，`repository/membership.go` 在原支付事务内排期，`database/migration_membership.go` 使用附属账本第 5 项。`components/payment/membership.tsx` 展示时段并刷新分组准入，不修改模型价格。 |
 | 商品签到权益 | 商品运营、会员卡配置与套餐卡片 | `model/checkin.go` 保存商品和订单权益快照；`app/checkin.go` 校验额度及天数，`app/credit_policy.go` 发放与展示用户实际额度；`repository/payment.go` 在下单和到账事务保存快照及有效期，`repository/checkin.go` 查询最高有效额度；`database/migration_product_checkin.go` 使用附属账本第 6 项，历史订单不补权益。 |
 | 资源与请求策略 | `handler/auth.go`、`handler/security.go` | `internal/platform`、`internal/app/upload_quota.go`、`storage_quota.go`、`coordination.go` |

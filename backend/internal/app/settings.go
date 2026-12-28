@@ -44,6 +44,7 @@ func supportedOSSProvider(provider string) bool {
 }
 
 type OSSSettingRequest struct {
+	COSInternal       bool   `json:"cosInternal"`
 	Enabled           bool   `json:"enabled"`
 	Provider          string `json:"provider"`
 	Region            string `json:"region"`
@@ -64,6 +65,7 @@ type OSSSettingRequest struct {
 }
 
 type PublicOSSSetting struct {
+	COSInternal             bool       `json:"cosInternal"`
 	Enabled                 bool       `json:"enabled"`
 	Provider                string     `json:"provider"`
 	Region                  string     `json:"region"`
@@ -127,8 +129,8 @@ func (s *Service) UpdateOSSSetting(actor *model.User, req OSSSettingRequest) (*P
 		}
 	}
 	next = archiveOSSProviderCredentials(next, currentValue)
-	if next.Provider == s3Provider && next.Enabled {
-		location, err := s.requireTestedS3Location("platform", "", next)
+	if (next.Provider == s3Provider || next.COSInternal) && next.Enabled {
+		location, err := s.requireTestedLocation("platform", "", next)
 		if err != nil {
 			return nil, err
 		}
@@ -152,7 +154,21 @@ func (s *Service) UpdateOSSSetting(actor *model.User, req OSSSettingRequest) (*P
 	if currentSetting != nil {
 		setting.CreatedAt = currentSetting.CreatedAt
 	}
-	if err := s.repo.SaveSystemSetting(&setting); err != nil {
+	if next.COSInternal {
+		stored.StorageLocationID = ""
+		stored.COSInternal = false
+		snapshot, encodeErr := json.Marshal(stored)
+		if encodeErr != nil {
+			return nil, encodeErr
+		}
+		err = s.repo.SaveTestedPlatformStorage(&setting, next.StorageLocationID, storageTestDigest(next), string(snapshot))
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, BadAuthRequest("存储配置已变化，请重新测试内网连接")
+		}
+	} else {
+		err = s.repo.SaveSystemSetting(&setting)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if next.Provider == s3Provider && next.StorageLocationID != "" {
@@ -194,6 +210,9 @@ func (s *Service) UpdateUserOSSSetting(actor *model.User, req OSSSettingRequest)
 	if actor == nil {
 		return nil, Unauthorized("请先登录")
 	}
+	if req.COSInternal {
+		return nil, Forbidden("COS 内网传输仅限平台存储")
+	}
 	_, currentValue, err := s.readUserOSSSetting(actor.ID)
 	if err != nil {
 		return nil, err
@@ -210,7 +229,7 @@ func (s *Service) UpdateUserOSSSetting(actor *model.User, req OSSSettingRequest)
 		return nil, Forbidden("平台管理员尚未允许个人对象存储")
 	}
 	if next.Provider == s3Provider && next.Enabled {
-		location, err := s.requireTestedS3Location("user", actor.ID, next)
+		location, err := s.requireTestedLocation("user", actor.ID, next)
 		if err != nil {
 			return nil, err
 		}
@@ -593,6 +612,7 @@ func isTaskSecretField(key string) bool {
 
 func ossSettingFromRequest(req OSSSettingRequest, current ossSettingValue) (ossSettingValue, error) {
 	next := normalizeOSSSetting(ossSettingValue{
+		COSInternal:     req.COSInternal,
 		Enabled:         req.Enabled,
 		Provider:        strings.TrimSpace(req.Provider),
 		Region:          strings.TrimSpace(req.Region),
@@ -614,6 +634,17 @@ func ossSettingFromRequest(req OSSSettingRequest, current ossSettingValue) (ossS
 	}
 	if !supportedOSSProvider(next.Provider) {
 		return next, BadAuthRequest(unsupportedOSSProviderMessage)
+	}
+	if next.COSInternal {
+		if !next.Enabled || next.Provider != tencentCOSProvider {
+			return next, BadAuthRequest("COS 内网传输仅适用于已启用的腾讯云 COS")
+		}
+		if _, err := storage.COSInternalURL(next); err != nil {
+			return next, BadAuthRequest(err.Error())
+		}
+		if _, err := storage.CosBucketBaseURL(next); err != nil || !strings.HasPrefix(next.Endpoint, "https://") {
+			return next, BadAuthRequest("请保留有效的 HTTPS 公网签名 Endpoint")
+		}
 	}
 	if next.Provider == s3Provider {
 		switch next.S3Preset {
@@ -707,6 +738,7 @@ func defaultOSSSetting() ossSettingValue {
 
 func (s *Service) publicOSSSetting(setting *model.SystemSetting, value ossSettingValue, scope string, ownerID string) (PublicOSSSetting, error) {
 	result := PublicOSSSetting{
+		COSInternal:        value.COSInternal,
 		Enabled:            value.Enabled,
 		Provider:           value.Provider,
 		Region:             value.Region,
@@ -733,6 +765,9 @@ func (s *Service) publicOSSSetting(setting *model.SystemSetting, value ossSettin
 	}
 	if err := s.populateStorageLocationPublic(&result, scope, ownerID, value.StorageLocationID); err != nil {
 		return PublicOSSSetting{}, err
+	}
+	if value.COSInternal && result.TestedDigest != storageTestDigest(value) {
+		result.TestedAt, result.TestedDigest = nil, ""
 	}
 	return result, nil
 }
@@ -781,6 +816,9 @@ func storageLocationDigest(value ossSettingValue) string {
 
 func storageTestDigest(value ossSettingValue) string {
 	payload := strings.Join([]string{storageLocationDigest(value), value.AccessKeyID, value.AccessKeySecret, value.SessionToken}, "\x00")
+	if value.COSInternal {
+		payload += "\x00cos-internal"
+	}
 	sum := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(sum[:])
 }

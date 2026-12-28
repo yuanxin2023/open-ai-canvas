@@ -401,6 +401,7 @@ export type UserPromptPreference = {
 };
 
 export type AdminOSSSetting = {
+    cosInternal: boolean;
     enabled: boolean;
     provider: OSSProvider;
     s3Preset: S3Preset;

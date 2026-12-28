@@ -81,6 +81,26 @@ func (r *Repository) SaveStorageLocation(location *model.StorageLocation) error 
 	return r.db.Save(location).Error
 }
 
+// 测试草稿只登记结果，避免把尚未保存的凭据写进历史资源正在使用的位置。
+func (r *Repository) RecordStorageLocationTest(location *model.StorageLocation) error {
+	return r.db.Model(location).Select("TestedAt", "TestedDigest").Updates(location).Error
+}
+
+func (r *Repository) SaveTestedPlatformStorage(setting *model.SystemSetting, locationID, digest, snapshot string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&model.StorageLocation{}).
+			Where("id = ? AND scope = ? AND owner_id = ? AND tested_digest = ?", locationID, "platform", "", digest).
+			Update("value_json", snapshot)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Save(setting).Error
+	})
+}
+
 func (r *Repository) ActivateStorageLocation(scope string, ownerID string, id string, active bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&model.StorageLocation{}).Where("scope = ? AND owner_id = ? AND active = ?", scope, ownerID, true).Update("active", false).Error; err != nil {

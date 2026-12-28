@@ -59,6 +59,9 @@ func (s *Service) TestUserOSSSetting(actor *model.User, req OSSSettingRequest) (
 }
 
 func (s *Service) testOSSSetting(scope string, ownerID string, actorID string, req OSSSettingRequest, current ossSettingValue) (*OSSConnectionTestResult, error) {
+	if req.COSInternal && scope != "platform" {
+		return nil, Forbidden("COS 内网传输仅限平台存储")
+	}
 	req.Enabled = true
 	value, err := ossSettingFromRequest(req, current)
 	if err != nil {
@@ -93,10 +96,19 @@ func (s *Service) testOSSSetting(scope string, ownerID string, actorID string, r
 	now := time.Now()
 	location.TestedDigest = storageTestDigest(value)
 	location.TestedAt = &now
-	if err := s.repo.SaveStorageLocation(location); err != nil {
+	if value.COSInternal {
+		err = s.repo.RecordStorageLocationTest(location)
+	} else {
+		err = s.repo.SaveStorageLocation(location)
+	}
+	if err != nil {
 		return nil, err
 	}
-	return &OSSConnectionTestResult{OK: true, Message: "连接测试通过", TestedAt: now, TestedDigest: location.TestedDigest}, nil
+	message := "连接测试通过"
+	if value.COSInternal {
+		message = "COS 内网写入、分段读取和删除测试通过"
+	}
+	return &OSSConnectionTestResult{OK: true, Message: message, TestedAt: now, TestedDigest: location.TestedDigest}, nil
 }
 
 func verifyOSSConnection(value ossSettingValue, testKey string) error {
@@ -106,6 +118,9 @@ func verifyOSSConnection(value ossSettingValue, testKey string) error {
 	testValue := value
 	testValue.CDNBaseURL = ""
 	if _, err := putOSSObject(testValue, testKey, "application/octet-stream", int64(len(payload)), bytes.NewReader(payload)); err != nil {
+		if value.COSInternal {
+			return WrapAppError(http.StatusBadGateway, "COS 内网写入测试失败，请检查同地域 VPC、腾讯云 DNS、桶名称和访问凭据。未回退公网", err)
+		}
 		return storageConnectionTestError(testValue.Provider, "写入", err)
 	}
 	stream, err := getOSSObjectRange(testValue, testKey, "bytes=0-3")
@@ -226,6 +241,8 @@ func (s *Service) upsertStorageLocation(scope string, ownerID string, value ossS
 		return nil, err
 	}
 	stored.Enabled = true
+	// 路由属于当前平台配置，资源位置快照不能固化内网开关。
+	stored.COSInternal = false
 	stored.StorageLocationID = ""
 	encoded, err := json.Marshal(stored)
 	if err != nil {
@@ -262,16 +279,20 @@ func (s *Service) storageLocationValue(id string) (*model.StorageLocation, ossSe
 	return location, normalizeOSSSetting(value), nil
 }
 
-func (s *Service) requireTestedS3Location(scope string, ownerID string, value ossSettingValue) (*model.StorageLocation, error) {
-	location, err := s.repo.StorageLocationByDigest(scope, ownerID, s3Provider, storageLocationDigest(value))
+func (s *Service) requireTestedLocation(scope string, ownerID string, value ossSettingValue) (*model.StorageLocation, error) {
+	label := "S3"
+	if value.COSInternal {
+		label = "腾讯云 COS 内网"
+	}
+	location, err := s.repo.StorageLocationByDigest(scope, ownerID, value.Provider, storageLocationDigest(value))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, BadAuthRequest("S3 关键配置尚未通过连接测试")
+			return nil, BadAuthRequest(label + " 关键配置尚未通过连接测试")
 		}
 		return nil, err
 	}
 	if location.TestedAt == nil || location.TestedDigest != storageTestDigest(value) {
-		return nil, BadAuthRequest("S3 关键配置或凭据已变化，请重新连接测试")
+		return nil, BadAuthRequest(label + " 关键配置或凭据已变化，请重新连接测试")
 	}
 	return location, nil
 }

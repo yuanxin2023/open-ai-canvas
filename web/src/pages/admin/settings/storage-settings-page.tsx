@@ -59,6 +59,7 @@ export default function StorageSettingsPage() {
     // 初始渲染的输入框可能停留在回填前的空状态。回填后递增该计数强制整页重渲染。
     const [backfillTick, setBackfillTick] = useState(0);
     const [form] = Form.useForm<OSSFormValues>();
+    const cosInternal = Form.useWatch("cosInternal", form);
     const requestVersionRef = useRef(0);
     const navigationConfirmOpenRef = useRef(false);
     const navigationTriggerRef = useRef<HTMLElement | null>(null);
@@ -330,16 +331,16 @@ export default function StorageSettingsPage() {
                         </span>
                         <div>
                             <strong>{dirty ? "有未保存的存储调整" : `当前使用：${storageProviderLabel(draftMode)}`}</strong>
-                            <p>{dirty ? "保存后仅影响新增资源。" : formatSettingTime(setting.updatedAt, "使用系统默认值")}</p>
+                            <p>{dirty ? (draftMode === "tencent" ? "内网开关同时影响当前桶中的历史素材。" : "保存后仅影响新增资源。") : formatSettingTime(setting.updatedAt, "使用系统默认值")}</p>
                         </div>
                     </div>
                     <div className="admin-storage-command-actions">
                         {dirty ? (
-                            <Button icon={<RotateCcw className="size-4" />} disabled={saving} onClick={resetDraft}>
+                            <Button icon={<RotateCcw className="size-4" />} disabled={saving || testing} onClick={resetDraft}>
                                 撤销调整
                             </Button>
                         ) : null}
-                        <Button icon={<RefreshCw className="size-4" />} loading={refreshing} disabled={saving} onClick={requestRefresh}>
+                        <Button icon={<RefreshCw className="size-4" />} loading={refreshing} disabled={saving || testing} onClick={requestRefresh}>
                             刷新状态
                         </Button>
                     </div>
@@ -369,7 +370,7 @@ export default function StorageSettingsPage() {
                                         role="radio"
                                         aria-checked={draftMode === item.mode}
                                         className={cn("admin-storage-mode-choice", draftMode === item.mode && "is-selected")}
-                                        disabled={loading || refreshing || saving}
+                                        disabled={loading || refreshing || saving || testing}
                                         onClick={() => requestModeChange(item.mode)}
                                     >
                                         <span className="admin-storage-mode-icon">{item.mode === "local" ? <HardDrive className="size-4" aria-hidden="true" /> : <Cloud className="size-4" aria-hidden="true" />}</span>
@@ -389,7 +390,7 @@ export default function StorageSettingsPage() {
                             </div>
                             <div className="admin-storage-history-note">
                                 <ShieldCheck className="size-4" aria-hidden="true" />
-                                <span>选择后继续完成第 2 步并保存。保存只改变新增资源；历史资源仍按自身记录的 provider、Endpoint 和 Bucket 读取。</span>
+                                <span>选择后继续完成第 2 步并保存。更换存储位置只影响新增资源，已有素材保留原来的存储位置。</span>
                             </div>
                         </div>
                     </SettingsSectionCard>
@@ -411,15 +412,23 @@ export default function StorageSettingsPage() {
                             <>
                                 <div className="admin-storage-footer-note">
                                     <BadgeCheck className="size-4" aria-hidden="true" />
-                                    <span>{formatSettingTime(setting.updatedAt, "尚未保存平台存储配置")} · 保存不会自动连接存储服务，建议先执行连接测试</span>
+                                    <span>
+                                        {formatSettingTime(setting.updatedAt, "尚未保存平台存储配置")} · {draftMode === "tencent" && cosInternal ? "启用内网传输前，请先通过连接测试" : "保存不会自动连接存储服务，建议先执行连接测试"}
+                                    </span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
                                     {dirty ? (
-                                        <Button icon={<RotateCcw className="size-4" />} disabled={saving} onClick={resetDraft}>
+                                        <Button icon={<RotateCcw className="size-4" />} disabled={saving || testing} onClick={resetDraft}>
                                             撤销
                                         </Button>
                                     ) : null}
-                                    <Button type="primary" icon={<Save className="size-4" />} loading={saving} disabled={!dirty || loading || refreshing} onClick={() => void submitSave()}>
+                                    <Button
+                                        type="primary"
+                                        icon={<Save className="size-4" />}
+                                        loading={saving}
+                                        disabled={!dirty || loading || refreshing || testing || (draftMode === "tencent" && cosInternal && (testStale || !testResult?.ok))}
+                                        onClick={() => void submitSave()}
+                                    >
                                         保存修改
                                     </Button>
                                 </div>
@@ -431,7 +440,7 @@ export default function StorageSettingsPage() {
                             form={form}
                             layout="vertical"
                             requiredMark={false}
-                            disabled={loading || refreshing || saving}
+                            disabled={loading || refreshing || saving || testing}
                             onValuesChange={(changedValues) => {
                                 const values = form.getFieldsValue(true);
                                 setDraftMode(values.mode || "local");
@@ -532,7 +541,7 @@ export default function StorageSettingsPage() {
                                                     <Form.Item name="pathPrefix" noStyle>
                                                         <Input autoComplete="off" placeholder={`例如：${brandSlug}`} />
                                                     </Form.Item>
-                                                    <Button disabled={saving || refreshing || form.getFieldValue("pathPrefix") === brandSlug} onClick={useBrandPathPrefix}>
+                                                    <Button disabled={saving || refreshing || testing || form.getFieldValue("pathPrefix") === brandSlug} onClick={useBrandPathPrefix}>
                                                         使用品牌标识
                                                     </Button>
                                                 </div>
@@ -541,11 +550,20 @@ export default function StorageSettingsPage() {
                                     </div>
 
                                     <div className="admin-storage-form-section">
-                                        <FormSectionTitle icon={<Globe2 className="size-4" />} title="连接与读取出口" description="Endpoint 用于服务端写入；CDN 或绑定域名只决定浏览器读取出口。" />
+                                        <FormSectionTitle
+                                            icon={<Globe2 className="size-4" />}
+                                            title="连接与读取出口"
+                                            description={draftMode === "tencent" ? "浏览器和模型继续使用原有的签名地址或 CDN。开启内网传输时请保留原 Endpoint。" : "Endpoint 用于服务端写入，CDN 或绑定域名只决定浏览器读取出口。"}
+                                        />
+                                        {draftMode === "tencent" && (
+                                            <Form.Item name="cosInternal" label="服务端内网传输" valuePropName="checked" extra="仅适用于同地域腾讯云服务器。后端通过内网读写当前桶，历史素材同样生效。内网不可用时不会自动改走公网，关闭后恢复原路径。">
+                                                <Switch checkedChildren="开启" unCheckedChildren="关闭" />
+                                            </Form.Item>
+                                        )}
                                         <div className="admin-storage-form-grid">
                                             <Form.Item
                                                 name="endpoint"
-                                                label={draftMode === "qiniu" ? "上传 Endpoint" : "Endpoint"}
+                                                label={draftMode === "qiniu" ? "上传 Endpoint" : draftMode === "tencent" && cosInternal ? "公网签名 Endpoint" : "Endpoint"}
                                                 extra={
                                                     draftMode === "s3"
                                                         ? getS3PresetHints(form.getFieldValue("s3Preset") || "custom").help
@@ -628,10 +646,18 @@ export default function StorageSettingsPage() {
                                         ) : null}
                                     </div>
                                     <div className="admin-storage-form-section">
-                                        <FormSectionTitle icon={<Wifi className="size-4" />} title="连接验证" description="使用当前草稿执行最小读写测试；测试不会保存配置，也不会迁移已有资源。" />
+                                        <FormSectionTitle
+                                            icon={<Wifi className="size-4" />}
+                                            title="连接验证"
+                                            description={
+                                                draftMode === "tencent" && cosInternal
+                                                    ? "使用 Bucket 和 Region 生成内网访问域名，验证临时对象的写入、分段读取和删除。测试不会切换线上配置。"
+                                                    : "使用当前草稿执行最小读写测试，测试不会保存配置，也不会迁移已有资源。"
+                                            }
+                                        />
                                         <div className="flex flex-wrap items-center gap-3">
                                             <Button icon={<Wifi className="size-4" />} loading={testing} disabled={saving || refreshing} onClick={() => void testConnection()}>
-                                                测试连接
+                                                {draftMode === "tencent" && cosInternal ? "测试内网连接" : "测试连接"}
                                             </Button>
                                             <ConnectionTestStatus result={testResult} stale={testStale} />
                                         </div>

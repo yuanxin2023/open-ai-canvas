@@ -55,6 +55,9 @@ func (s *Service) prepareDatabaseBackupStorage(ctx context.Context, actor *model
 			err = BadAuthRequest("平台对象存储尚未启用，请配置独立存储或选择仅本地")
 		}
 	case "independent":
+		if req.Independent.COSInternal {
+			return BackupStorageConfig{}, BadAuthRequest("COS 内网传输仅限平台存储")
+		}
 		previousValue := defaultOSSSetting()
 		if previous.LocationID != "" {
 			previousValue, err = s.databaseBackupLocation(ctx, previous.LocationID)

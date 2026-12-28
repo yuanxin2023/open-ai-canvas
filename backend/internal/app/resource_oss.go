@@ -84,6 +84,10 @@ func (s *Service) ossSettingForResource(userID string, resource *model.Resource)
 			if currentErr != nil {
 				return ossSettingValue{}, currentErr
 			}
+			// 同地域同桶的历史素材共享内网通道，签名域名和密钥仍来自原位置。
+			setting.COSInternal = location != nil && location.Scope == "platform" &&
+				current.Enabled && current.COSInternal && current.Provider == tencentCOSProvider &&
+				setting.Region == current.Region && setting.Bucket == current.Bucket
 			// 密钥固定在资源绑定的历史版本；只有存储位置完全一致时，才允许沿用当前 CDN。
 			if resourceStorageMatches(current, resource) {
 				setting.CDNBaseURL = current.CDNBaseURL
@@ -106,6 +110,9 @@ func (s *Service) ossSettingForResource(userID string, resource *model.Resource)
 	}
 	resourceProvider := strings.ToLower(strings.TrimSpace(resource.Provider))
 	resourceMatchesSetting := resourceStorageMatches(setting, resource)
+	if !resourceMatchesSetting {
+		setting.COSInternal = false
+	}
 	setting, err = ossSettingForProvider(setting, firstNonEmpty(resource.Provider, setting.Provider))
 	if err != nil {
 		return ossSettingValue{}, err

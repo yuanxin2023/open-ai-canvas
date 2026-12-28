@@ -17,6 +17,7 @@ export type OSSFormValues = {
     cdnAuthMode: "" | "public" | "qiniu" | string;
     requireCDN: boolean;
     allowPrivateProxy: boolean;
+    cosInternal: boolean;
     bucket: string;
     accessKeyId: string;
     accessKeySecret: string;
@@ -37,6 +38,7 @@ export type StoragePayload = Pick<
     | "cdnAuthMode"
     | "requireCDN"
     | "allowPrivateProxy"
+    | "cosInternal"
     | "bucket"
     | "accessKeyId"
     | "accessKeySecret"
@@ -58,6 +60,7 @@ export function formValues(setting: AdminOSSSetting): OSSFormValues {
         cdnAuthMode: setting.cdnAuthMode || "",
         requireCDN: setting.requireCDN === true,
         allowPrivateProxy: setting.allowPrivateProxy === true,
+        cosInternal: setting.cosInternal,
         bucket: setting.bucket || "",
         accessKeyId: setting.accessKeyId || "",
         accessKeySecret: "",
@@ -78,6 +81,7 @@ export function providerDraftValues(mode: Exclude<StorageMode, "local">, setting
             cdnAuthMode: setting.cdnAuthMode || "",
             requireCDN: setting.requireCDN === true,
             allowPrivateProxy: setting.allowPrivateProxy === true,
+            cosInternal: setting.cosInternal,
             bucket: setting.bucket || "",
             accessKeyId: setting.accessKeyId || "",
             accessKeySecret: "",
@@ -94,6 +98,7 @@ export function providerDraftValues(mode: Exclude<StorageMode, "local">, setting
         cdnAuthMode: "",
         requireCDN: false,
         allowPrivateProxy: false,
+        cosInternal: false,
         bucket: "",
         accessKeyId: "",
         accessKeySecret: "",
@@ -121,6 +126,7 @@ export function normalizeStoragePayload(values: Partial<OSSFormValues>, setting:
         cdnAuthMode: values.cdnAuthMode || "",
         requireCDN: values.requireCDN === true,
         allowPrivateProxy: values.allowPrivateProxy === true,
+        cosInternal: mode === "tencent" && values.cosInternal === true,
         bucket,
         accessKeyId: values.accessKeyId?.trim() || "",
         accessKeySecret: values.accessKeySecret?.trim() || "",
@@ -145,6 +151,8 @@ export function validateStorageDraft(values: OSSFormValues, setting: AdminOSSSet
     const draft = normalizeStoragePayload(values, setting);
     if (!draft.enabled) return validatePublicBaseURL(draft.publicBaseUrl);
     if (!draft.bucket) return "请填写对象存储 Bucket";
+    if (draft.cosInternal && !draft.region) return "COS 内网传输需要填写 Region";
+    if (draft.cosInternal && !draft.endpoint.startsWith("https://")) return "COS 内网传输需要保留 HTTPS 公网签名 Endpoint";
     if (!draft.endpoint)
         return draft.provider === "tencent"
             ? "请填写腾讯云 COS Region 或 Endpoint"
@@ -180,7 +188,24 @@ export function validatePublicBaseURL(value: string) {
 
 export function storageResponseMatches(setting: AdminOSSSetting, expected: StoragePayload) {
     const actual = normalizeStoragePayload(formValues(setting), setting);
-    const fields: Array<keyof StoragePayload> = ["enabled", "provider", "region", "endpoint", "cdnBaseUrl", "cdnAuthMode", "requireCDN", "allowPrivateProxy", "bucket", "accessKeyId", "publicBaseUrl", "pathPrefix", "s3Preset", "pathStyle", "allowUserS3"];
+    const fields: Array<keyof StoragePayload> = [
+        "enabled",
+        "provider",
+        "region",
+        "endpoint",
+        "cosInternal",
+        "cdnBaseUrl",
+        "cdnAuthMode",
+        "requireCDN",
+        "allowPrivateProxy",
+        "bucket",
+        "accessKeyId",
+        "publicBaseUrl",
+        "pathPrefix",
+        "s3Preset",
+        "pathStyle",
+        "allowUserS3",
+    ];
     if (expected.accessKeySecret && !setting.hasAccessKeySecret) return false;
     if (expected.sessionToken && !setting.hasSessionToken) return false;
     return fields.every((key) => actual[key] === expected[key]);
@@ -199,6 +224,7 @@ export function isAdminOSSSetting(value: unknown): value is AdminOSSSetting {
         typeof setting.cdnAuthMode === "string" &&
         typeof setting.requireCDN === "boolean" &&
         typeof setting.allowPrivateProxy === "boolean" &&
+        typeof setting.cosInternal === "boolean" &&
         typeof setting.bucket === "string" &&
         typeof setting.accessKeyId === "string" &&
         typeof setting.hasAccessKeySecret === "boolean" &&
@@ -260,6 +286,7 @@ export function trimTrailingSlash(value: string) {
 export function connectionInput(values: Partial<OSSFormValues>) {
     return normalizeOSSConnectionTestInput({
         provider: !values.mode || values.mode === "local" ? ("aliyun" as const) : values.mode,
+        cosInternal: values.cosInternal,
         s3Preset: values.s3Preset,
         region: values.region,
         endpoint: values.endpoint,

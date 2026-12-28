@@ -67,6 +67,42 @@ paths:
           $ref: "#/components/responses/Envelope"
         "401":
           $ref: "#/components/responses/Error"
+  /admin/settings/oss:
+    get:
+      tags: [admin]
+      summary: 读取平台存储配置
+      description: setting.cosInternal 表示腾讯云 COS 服务端内网传输是否开启，默认为 false。需要存储服务管理权限。
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [admin]
+      summary: 保存平台存储配置
+      description: 提交完整配置。仅腾讯云 COS 支持 cosInternal=true，开启前须通过相同位置、凭据和传输方式的读写测试。endpoint 继续用于公网签名。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlatformStorageInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/settings/oss/test:
+    post:
+      tags: [admin]
+      summary: 测试平台对象存储连接
+      description: 使用平台存储草稿。cosInternal=true 时通过同地域 COS 内网写入、分段读取并删除临时对象，不切换已保存的传输方式。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlatformStorageInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
   /admin/settings/database-backup:
     get:
       tags: [admin]
@@ -8783,6 +8819,27 @@ components:
           required: [email]
           properties:
             email: { type: string, format: email }
+    PlatformStorageInput:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        provider: { type: string, enum: [aliyun, tencent, qiniu, volcengine, s3] }
+        region: { type: string }
+        bucket: { type: string }
+        endpoint: { type: string }
+        cosInternal: { type: boolean, default: false, description: 仅腾讯云 COS 平台存储可用 }
+        cdnBaseUrl: { type: string }
+        cdnAuthMode: { type: string, enum: ['', public, qiniu] }
+        requireCDN: { type: boolean }
+        allowPrivateProxy: { type: boolean }
+        pathPrefix: { type: string }
+        publicBaseUrl: { type: string }
+        s3Preset: { type: string }
+        pathStyle: { type: boolean }
+        allowUserS3: { type: boolean }
+        accessKeyId: { type: string }
+        accessKeySecret: { type: string, writeOnly: true }
+        sessionToken: { type: string, writeOnly: true }
     DatabaseBackupSettingRequest:
       type: object
       required: [enabled, schedule, storage, localKeepCount, remoteKeepCount, maxRateMiB, timeoutMinutes, revision]

@@ -21,6 +21,7 @@ type Settings struct {
 	Provider          string           `json:"provider"`
 	Region            string           `json:"region"`
 	Endpoint          string           `json:"endpoint"`
+	COSInternal       bool             `json:"cosInternal,omitempty"`
 	CDNBaseURL        string           `json:"cdnBaseUrl"`
 	Bucket            string           `json:"bucket"`
 	AccessKeyID       string           `json:"accessKeyId"`

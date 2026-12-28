@@ -113,7 +113,7 @@ func GetOSSObjectRange(setting Settings, objectKey string, rangeHeader string) (
 	// know CDNBaseURL. The application delivery policy uses GetOriginObjectRange
 	// for an explicit private-proxy fallback, so a missing CDN auth mode never
 	// turns that fallback into an accidental CDN request.
-	if setting.CDNBaseURL != "" && (setting.Delivery.CDNAuthMode == "" || CDNEnabled(setting)) {
+	if !setting.COSInternal && setting.CDNBaseURL != "" && (setting.Delivery.CDNAuthMode == "" || CDNEnabled(setting)) {
 		return getCDNObjectRange(setting, objectKey, rangeHeader)
 	}
 	return GetOriginObjectRange(setting, objectKey, rangeHeader)
@@ -474,6 +474,8 @@ func signedCOSObjectURL(setting Settings, objectKey string, signing objectURLSig
 	if !expiresAt.After(time.Now()) {
 		return "", errors.New("COS 签名有效期必须晚于当前时间")
 	}
+	// 浏览器和模型始终使用资源原有的公网签名域名。
+	setting.COSInternal = false
 	client, err := NewCOSClient(setting, transferTimeout(setting))
 	if err != nil {
 		return "", err
@@ -610,11 +612,21 @@ func QiniuRegion(region string) *qiniuStorage.Region {
 }
 
 func NewCOSClient(setting Settings, timeout time.Duration) (*cos.Client, error) {
-	bucketURL, err := CosBucketBaseURL(setting)
+	var bucketURL *url.URL
+	var err error
+	httpClient := outbound.OutboundHTTPClient(timeout)
+	if setting.COSInternal {
+		bucketURL, err = COSInternalURL(setting)
+		httpClient.Transport = cosInternalTransport
+		httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return errors.New("COS 内网请求不允许重定向")
+		}
+	} else {
+		bucketURL, err = CosBucketBaseURL(setting)
+	}
 	if err != nil {
 		return nil, err
 	}
-	httpClient := outbound.OutboundHTTPClient(timeout)
 	httpClient.Transport = &cos.AuthorizationTransport{SecretID: setting.AccessKeyID, SecretKey: setting.AccessKeySecret, Transport: httpClient.Transport}
 	return cos.NewClient(&cos.BaseURL{BucketURL: bucketURL}, httpClient), nil
 }

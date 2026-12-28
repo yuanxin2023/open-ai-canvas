@@ -5,6 +5,7 @@ export type S3Preset = "aws" | "r2" | "b2" | "rustfs" | "custom";
 export const DEFAULT_OSS_PATH_PREFIX = "open-ai-canvas";
 
 export type OSSConnectionTestInput = {
+    cosInternal?: boolean;
     provider: OSSProvider;
     s3Preset?: S3Preset;
     region: string;
@@ -63,7 +64,7 @@ const S3_PRESET_HINTS: Record<S3Preset, { region: string; endpoint: string; help
     },
 };
 
-const CONNECTION_FIELDS = new Set(["provider", "s3Preset", "region", "endpoint", "cdnBaseUrl", "bucket", "accessKeyId", "accessKeySecret", "sessionToken", "pathPrefix", "pathStyle"]);
+const CONNECTION_FIELDS = new Set(["provider", "s3Preset", "region", "endpoint", "cosInternal", "cdnBaseUrl", "bucket", "accessKeyId", "accessKeySecret", "sessionToken", "pathPrefix", "pathStyle"]);
 
 // 火山引擎 TOS 官方地域，见 https://docs.volcengine.com/docs/6349/107356 。
 export const VOLCENGINE_TOS_REGION_HINT = "cn-beijing、cn-shanghai、cn-guangzhou、cn-hongkong、ap-southeast-1、ap-southeast-3";
@@ -122,6 +123,7 @@ export function validateOSSConnectionDraft(input: OSSConnectionTestDraft) {
 
 export function normalizeOSSConnectionTestInput(input: OSSConnectionTestDraft): OSSConnectionTestInput {
     return {
+        cosInternal: input.provider === "tencent" && input.cosInternal === true,
         provider: input.provider,
         s3Preset: input.s3Preset || "custom",
         region: trimConnectionValue(input.region),
