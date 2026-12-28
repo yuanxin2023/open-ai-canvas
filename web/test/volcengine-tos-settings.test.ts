@@ -46,6 +46,7 @@ describe("Volcengine TOS storage settings", () => {
             cdnAuthMode: "",
             requireCDN: false,
             allowPrivateProxy: false,
+            cosInternal: false,
             bucket: "assets",
             accessKeyId: "access-id",
             hasAccessKeySecret: true,
