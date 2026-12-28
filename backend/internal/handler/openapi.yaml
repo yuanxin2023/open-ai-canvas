@@ -379,6 +379,18 @@ paths:
             text/csv:
               schema: { type: string, format: binary }
         '403': { $ref: '#/components/responses/Error' }
+  /admin/payments/orders/{id}:
+    delete:
+      tags: [admin, payments]
+      summary: 隐藏已关闭支付订单
+      description: 仅允许状态为 closed 的订单。订单记录及支付、入账、对账和审计数据保留，只从后台列表和导出中隐藏。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /admin/payments/reconciliations/export.csv:
     get:
       tags: [admin, payments]

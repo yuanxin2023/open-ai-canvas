@@ -6,7 +6,7 @@ import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } fro
 import { Switch } from "@/pages/admin/ui/controls";
 import type { ColumnsType } from "antd/es/table";
 import dayjs, { type Dayjs } from "dayjs";
-import { Eye, RefreshCw, Search, Settings2, XCircle } from "lucide-react";
+import { Eye, RefreshCw, Search, Settings2, Trash2, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
@@ -15,6 +15,7 @@ import { paymentOrderStatus } from "@/lib/payment-order-status";
 import { formatCredits } from "@/constant/credits";
 import {
     closeAdminPaymentOrder,
+    deleteAdminPaymentOrder,
     exportAdminPaymentOrders,
     exportAdminPaymentReconciliations,
     exportAdminPaymentReconciliationItems,
@@ -68,7 +69,7 @@ type AdminPaymentView = "providers" | "orders" | "reconciliation";
 
 const paymentPageMeta: Record<AdminPaymentView, { title: string; description: string }> = {
     providers: { title: "支付渠道", description: "管理系统支付适配器" },
-    orders: { title: "支付订单", description: "查询支付订单并同步或关闭未完成订单" },
+    orders: { title: "支付订单", description: "查询支付订单，关闭未完成订单或隐藏已关闭订单" },
     reconciliation: { title: "支付对账", description: "执行并查看支付渠道 T+1 对账" },
 };
 
@@ -281,6 +282,29 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
         });
     };
 
+    const deleteOrder = (order: PaymentOrder) => {
+        modal.confirm({
+            title: "删除已关闭订单？",
+            content: "订单只会从后台列表隐藏，支付、入账、对账和审计记录会保留。此操作不可在后台恢复。",
+            okText: "确认删除",
+            cancelText: "取消",
+            okButtonProps: { danger: true },
+            onOk: async () => {
+                setOrderActionId(order.id);
+                try {
+                    await deleteAdminPaymentOrder(order.id);
+                    message.success("订单已从后台隐藏");
+                    await loadOrders();
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : "删除订单失败");
+                    throw error;
+                } finally {
+                    setOrderActionId("");
+                }
+            },
+        });
+    };
+
     const runReconciliation = async () => {
         if (!billProviderId || !billDate) return;
         setRunningBill(true);
@@ -471,6 +495,14 @@ export default function AdminPaymentsPage({ view = "providers" }: { view?: Admin
                             danger: true,
                             disabled: Boolean(orderActionId) || !["created", "pending", "create_failed", "closing"].includes(order.status),
                             onClick: () => closeOrder(order),
+                        },
+                        {
+                            key: "delete",
+                            label: "删除订单",
+                            icon: <Trash2 className="size-3.5" />,
+                            danger: true,
+                            disabled: Boolean(orderActionId) || order.status !== "closed",
+                            onClick: () => deleteOrder(order),
                         },
                     ]}
                 />

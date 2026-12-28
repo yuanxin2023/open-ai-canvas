@@ -331,6 +331,30 @@ func (r *Repository) HideClosedPaymentOrderForUser(userID, id string) error {
 	})
 }
 
+func (r *Repository) HideClosedPaymentOrderForAdmin(id string, audit *model.AdminAuditEvent) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		order, err := lockPaymentOrder(tx, "id = ? AND admin_hidden_at IS NULL", strings.TrimSpace(id))
+		if err != nil {
+			return err
+		}
+		if order.Status != model.PaymentOrderClosed {
+			return ErrPaymentOrderStateConflict
+		}
+		if err := tx.Model(order).UpdateColumn("admin_hidden_at", time.Now()).Error; err != nil {
+			return err
+		}
+		if audit != nil {
+			return tx.Create(audit).Error
+		}
+		return nil
+	})
+}
+
+func (r *Repository) AdminPaymentOrder(id string) (*model.PaymentOrder, error) {
+	var order model.PaymentOrder
+	return &order, r.db.First(&order, "id = ? AND admin_hidden_at IS NULL", strings.TrimSpace(id)).Error
+}
+
 func (r *Repository) PaymentOrderByIdempotency(userID, idempotencyKey string) (*model.PaymentOrder, error) {
 	var order model.PaymentOrder
 	return &order, r.db.First(&order, "user_id = ? AND idempotency_key = ?", strings.TrimSpace(userID), strings.TrimSpace(idempotencyKey)).Error
@@ -766,7 +790,7 @@ func (r *Repository) ClaimUnconfirmedPaymentOrderQuery(id string, cutoff time.Ti
 }
 
 func (r *Repository) paymentOrderQuery(filter PaymentOrderFilter) *gorm.DB {
-	query := r.db.Model(&model.PaymentOrder{})
+	query := r.db.Model(&model.PaymentOrder{}).Where("admin_hidden_at IS NULL")
 	if normalized := strings.TrimSpace(filter.Status); normalized != "" && normalized != "all" {
 		query = query.Where("status = ?", normalized)
 	}

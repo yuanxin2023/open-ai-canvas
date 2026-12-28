@@ -294,6 +294,10 @@ export function closeAdminPaymentOrder(id: string) {
     return http.post<{ order: PaymentOrder }>(`/admin/payments/orders/${encodeURIComponent(id)}/close`);
 }
 
+export function deleteAdminPaymentOrder(id: string) {
+    return http.delete<{ ok: boolean }>(`/admin/payments/orders/${encodeURIComponent(id)}`);
+}
+
 export type PaymentReconciliationStatus = "running" | "completed" | "failed";
 
 export type PaymentReconciliationResult = "unchecked" | "invalid_bill_record" | "matched" | "recovered" | "local_order_not_found" | "provider_record_missing" | "amount_mismatch" | "trade_no_mismatch" | "credit_failed";

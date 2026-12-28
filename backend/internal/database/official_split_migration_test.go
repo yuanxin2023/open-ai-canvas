@@ -90,7 +90,15 @@ func TestClosedPaymentOrderVisibilityMigrationPreservesHistory(t *testing.T) {
 	if err := db.Exec("ALTER TABLE payment_orders DROP COLUMN user_hidden_at").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("DELETE FROM yingce_schema_migrations WHERE version = 9").Error; err != nil {
+	if db.Migrator().HasIndex(&model.PaymentOrder{}, "AdminHiddenAt") {
+		if err := db.Migrator().DropIndex(&model.PaymentOrder{}, "AdminHiddenAt"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Exec("ALTER TABLE payment_orders DROP COLUMN admin_hidden_at").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("DELETE FROM yingce_schema_migrations WHERE version >= 9").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec("INSERT INTO payment_orders (id, status, amount_fen) VALUES (?, ?, ?)", "old", model.PaymentOrderClosed, 100).Error; err != nil {
@@ -105,10 +113,10 @@ func TestClosedPaymentOrderVisibilityMigrationPreservesHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saved model.PaymentOrder
-	if err := db.Select("id", "status", "amount_fen", "user_hidden_at").First(&saved, "id = ?", "old").Error; err != nil {
+	if err := db.Select("id", "status", "amount_fen", "user_hidden_at", "admin_hidden_at").First(&saved, "id = ?", "old").Error; err != nil {
 		t.Fatal(err)
 	}
-	if saved.Status != model.PaymentOrderClosed || saved.AmountFen != 100 || saved.UserHiddenAt != nil {
+	if saved.Status != model.PaymentOrderClosed || saved.AmountFen != 100 || saved.UserHiddenAt != nil || saved.AdminHiddenAt != nil {
 		t.Fatalf("old closed order changed: %+v", saved)
 	}
 }

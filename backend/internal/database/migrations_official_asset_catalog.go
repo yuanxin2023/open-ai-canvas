@@ -40,6 +40,17 @@ var yingceSchemaMigrations = []migration{
 		}
 		return tx.Migrator().AddColumn(&model.PaymentOrder{}, "UserHiddenAt")
 	}},
+	{version: 10, name: "admin_hide_closed_payment_orders", checksum: "sha256:yingce-admin-hide-closed-payment-orders-v1", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasColumn(&model.PaymentOrder{}, "AdminHiddenAt") {
+			if err := tx.Migrator().AddColumn(&model.PaymentOrder{}, "AdminHiddenAt"); err != nil {
+				return err
+			}
+		}
+		if !tx.Migrator().HasIndex(&model.PaymentOrder{}, "AdminHiddenAt") {
+			return tx.Migrator().CreateIndex(&model.PaymentOrder{}, "AdminHiddenAt")
+		}
+		return nil
+	}},
 }
 
 // The independent catalog ledger never moves or renumbers the site's primary history.

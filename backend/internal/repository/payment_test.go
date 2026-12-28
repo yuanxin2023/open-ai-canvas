@@ -59,6 +59,38 @@ func TestCompletePaymentOrderGrantsCreditsExactlyOnce(t *testing.T) {
 	}
 }
 
+func TestHideClosedPaymentOrderForAdminKeepsOrderHistoryAndFiltersAdminList(t *testing.T) {
+	db := openPaymentTestDB(t)
+	repo := New(db)
+	closed := model.PaymentOrder{ID: "admin-hidden-closed", UserID: "user-1", IdempotencyKey: "admin-hidden-closed", MerchantOrderNo: "admin-hidden-closed", Status: model.PaymentOrderClosed}
+	open := model.PaymentOrder{ID: "admin-hidden-open", UserID: "user-1", IdempotencyKey: "admin-hidden-open", MerchantOrderNo: "admin-hidden-open", Status: model.PaymentOrderPending}
+	if err := db.Create(&[]model.PaymentOrder{closed, open}).Error; err != nil {
+		t.Fatal(err)
+	}
+	audit := &model.AdminAuditEvent{ID: "admin-hidden-audit", ActorUserID: "admin", Action: "payment.order.delete", TargetType: "payment_order", TargetID: closed.ID, Summary: "隐藏已关闭支付订单"}
+	if err := repo.HideClosedPaymentOrderForAdmin(closed.ID, audit); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := repo.PaymentOrder(closed.ID)
+	if err != nil || saved.AdminHiddenAt == nil || saved.Status != model.PaymentOrderClosed {
+		t.Fatalf("saved hidden order = %#v, error = %v", saved, err)
+	}
+	if _, err := repo.AdminPaymentOrder(closed.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("hidden admin order lookup error = %v", err)
+	}
+	items, total, err := repo.AdminPaymentOrders(PaymentOrderFilter{}, 10, 0)
+	if err != nil || total != 1 || len(items) != 1 || items[0].ID != open.ID {
+		t.Fatalf("admin order list = %#v total=%d error=%v", items, total, err)
+	}
+	var auditCount int64
+	if err := db.Model(&model.AdminAuditEvent{}).Where("id = ?", audit.ID).Count(&auditCount).Error; err != nil || auditCount != 1 {
+		t.Fatalf("admin audit count = %d, error = %v", auditCount, err)
+	}
+	if err := repo.HideClosedPaymentOrderForAdmin(open.ID, nil); !errors.Is(err, ErrPaymentOrderStateConflict) {
+		t.Fatalf("open order deletion error = %v", err)
+	}
+}
+
 func TestActivePaymentOrderCountForPluginScopesVersionAndState(t *testing.T) {
 	db := openPaymentTestDB(t)
 	repo := New(db)

@@ -748,7 +748,10 @@ func (s *Service) AdminQueryPaymentOrder(ctx context.Context, actor *model.User,
 	if err := s.RequireAdminPermission(actor, model.AdminPermissionPaymentOrders); err != nil {
 		return nil, err
 	}
-	order, err := s.repo.PaymentOrder(id)
+	order, err := s.repo.AdminPaymentOrder(id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("订单不存在")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -759,7 +762,10 @@ func (s *Service) AdminQueryPaymentOrder(ctx context.Context, actor *model.User,
 	if err := s.queryPaymentOrder(ctx, order); err != nil {
 		return nil, err
 	}
-	order, err = s.repo.PaymentOrder(id)
+	order, err = s.repo.AdminPaymentOrder(id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("订单不存在")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -771,7 +777,10 @@ func (s *Service) AdminClosePaymentOrder(ctx context.Context, actor *model.User,
 	if err := s.RequireAdminPermission(actor, model.AdminPermissionPaymentOrders); err != nil {
 		return nil, err
 	}
-	order, err := s.repo.PaymentOrder(id)
+	order, err := s.repo.AdminPaymentOrder(id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("订单不存在")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -782,13 +791,49 @@ func (s *Service) AdminClosePaymentOrder(ctx context.Context, actor *model.User,
 	if err := s.closePaymentOrder(ctx, order); err != nil {
 		return nil, err
 	}
-	order, err = s.repo.PaymentOrder(id)
+	order, err = s.repo.AdminPaymentOrder(id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("订单不存在")
+	}
 	if err != nil {
 		return nil, err
 	}
 	view := paymentOrderView(*order)
 	return &view, nil
 }
+
+func (s *Service) AdminDeletePaymentOrder(actor *model.User, id string) error {
+	if err := s.RequireAdminPermission(actor, model.AdminPermissionPaymentOrders); err != nil {
+		return err
+	}
+	id = strings.TrimSpace(id)
+	order, err := s.repo.AdminPaymentOrder(id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return NotFound("订单不存在或已删除")
+	}
+	if err != nil {
+		return err
+	}
+	if order.Status != model.PaymentOrderClosed {
+		return NewAppError(http.StatusConflict, "仅可删除已关闭的订单，请先关闭订单")
+	}
+	audit, err := newAdminAuditEvent(actor, "payment.order.delete", "payment_order", id, "从后台隐藏已关闭支付订单", map[string]any{"status": order.Status, "userId": order.UserID})
+	if err != nil {
+		return err
+	}
+	if err := s.repo.HideClosedPaymentOrderForAdmin(id, audit); err != nil {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return NotFound("订单不存在或已删除")
+		case errors.Is(err, repository.ErrPaymentOrderStateConflict):
+			return NewAppError(http.StatusConflict, "仅可删除已关闭的订单，请刷新后重试")
+		default:
+			return err
+		}
+	}
+	return nil
+}
+
 func paymentProviderSupports(providerID, permission string) bool {
 	manifest, _, ok := paymentManifestContributionForProvider(providerID)
 	return ok && paymentManifestHasPermission(manifest, permission)
